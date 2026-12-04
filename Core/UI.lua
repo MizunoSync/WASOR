@@ -2552,7 +2552,7 @@ UI.getOrCreateWindow = function(catName, defaultX, defaultY)
 
     if UI._attachCarbonBg then
         local colCarbon = UI._attachCarbonBg(bodyFrame, 2, 0.04, 0.26, 0)
-        if colCarbon then colCarbon.Size = UDim2.new(1, 0, 1, -6) end
+        if colCarbon then colCarbon.Size = UDim2.new(1, 0, 1, -4) end
     end
 
     -- Minimalist aesthetic corner micro-particle emitter at SharpEdge
@@ -2584,7 +2584,7 @@ UI.getOrCreateWindow = function(catName, defaultX, defaultY)
 
     local list = Instance.new("ScrollingFrame")
     list.Name = "List"
-    list.Size = UDim2.new(1, 0, 1, -6)
+    list.Size = UDim2.new(1, 0, 1, -4)
     list.Position = UDim2.new(0, 0, 0, 0)
     list.BackgroundTransparency = 1
     list.BorderSizePixel = 0
@@ -2595,7 +2595,7 @@ UI.getOrCreateWindow = function(catName, defaultX, defaultY)
     styleScrollBar(list, 3)
 
     local listPadding = Instance.new("UIPadding")
-    listPadding.PaddingTop = UDim.new(0, 2); listPadding.PaddingBottom = UDim.new(0, 3)
+    listPadding.PaddingTop = UDim.new(0, 2); listPadding.PaddingBottom = UDim.new(0, 0)
     listPadding.PaddingLeft = UDim.new(0, 0); listPadding.PaddingRight = UDim.new(0, 0)
     listPadding.Parent = list
 
@@ -2614,7 +2614,7 @@ UI.getOrCreateWindow = function(catName, defaultX, defaultY)
     local function computeDesiredWinHeight()
         local headerH = 22
         if winData.Collapsed then return headerH end
-        local listExtraH = 12 -- 5px listPadding + 6px bottom margin for list (1,-6) + 1px subpixel buffer
+        local listExtraH = 6 -- 2px PaddingTop + 4px bottom margin for list (1,-4), matches canvas height 1:1
         local totalH = listExtraH
         local visCount = 0
         for _, child in ipairs(list:GetChildren()) do
