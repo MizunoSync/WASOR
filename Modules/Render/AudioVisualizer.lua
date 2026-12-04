@@ -138,7 +138,7 @@ end
 
 local function isVoiceSound(sound)
     local nameLower = string.lower(sound.Name)
-    if string.find(nameLower, "voice") or string.find(nameLower, "audioemitter") or string.find(nameLower, "speech") then
+    if string.find(nameLower, "voice", 1, true) or string.find(nameLower, "audioemitter", 1, true) or string.find(nameLower, "speech", 1, true) then
         return true
     end
     if sound:GetAttribute("Voice") == true or sound:GetAttribute("IsVoice") == true then
@@ -149,6 +149,102 @@ local function isVoiceSound(sound)
         return true
     end
     return false
+end
+
+local FOOTSTEP_KEYWORDS = {
+    "footstep", "step", "walk", "running", "jump", "land", "splash",
+    "climb", "swim", "freefall", "died", "gettingup", "fall", "whoosh",
+    "swing", "slash", "punch", "hit", "hover", "click", "ui_", "button"
+}
+local MUSIC_KEYWORDS = {
+    "music", "bgm", "song", "track", "soundtrack", "theme", "radio",
+    "beat", "melody", "ost", "club", "dj", "stereo", "boombox", "ambient"
+}
+
+local function isInAnyPlayerCharacter(inst)
+    local cur = inst
+    while cur and cur ~= Workspace do
+        if cur:IsA("Model") and cur:FindFirstChildOfClass("Humanoid") then
+            return true
+        end
+        cur = cur.Parent
+    end
+    return false
+end
+
+local function isFootstepOrCharSound(sound)
+    local cur = sound
+    while cur do
+        local n = string.lower(cur.Name)
+        if n == "rbxcharactersounds" or n == "wasor" then return true end
+        cur = cur.Parent
+    end
+    if isInAnyPlayerCharacter(sound) and not isVoiceSound(sound) then
+        return true
+    end
+    local nameLower = string.lower(sound.Name)
+    for _, kw in ipairs(FOOTSTEP_KEYWORDS) do
+        if string.find(nameLower, kw, 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+local function isMusicTrack(sound)
+    if isVoiceSound(sound) or isFootstepOrCharSound(sound) then
+        return false
+    end
+    if sound.Looped == true then return true end
+    local okLen, len = pcall(function() return sound.TimeLength end)
+    if okLen and type(len) == "number" and len >= 10 then
+        return true
+    end
+    local cur = sound
+    while cur do
+        local n = string.lower(cur.Name)
+        for _, kw in ipairs(MUSIC_KEYWORDS) do
+            if string.find(n, kw, 1, true) then
+                return true
+            end
+        end
+        if cur == SoundService then return true end
+        cur = cur.Parent
+    end
+    return false
+end
+
+local function shouldSampleGameSound(sound)
+    if isFootstepOrCharSound(sound) then
+        return (S.AudioVisIncludeFootsteps == true)
+    end
+    if S.AudioVisMusicOnly == false then
+        return true
+    end
+    if isMusicTrack(sound) then
+        return true
+    end
+    return (S.AudioVisIncludeSFX == true)
+end
+
+local function isSoundAudibleNow(snd)
+    if not snd.Parent or not snd.IsPlaying or snd.Volume <= 0.01 then
+        return false
+    end
+    local p = snd.Parent
+    if p and (p:IsA("BasePart") or p:IsA("Attachment")) then
+        local srcPos = p:IsA("Attachment") and p.WorldPosition or p.Position
+        local cam = Workspace.CurrentCamera
+        local head = localPlayer and localPlayer.Character and localPlayer.Character:FindFirstChild("Head")
+        local refPos = (head and head.Position) or (cam and cam.CFrame.Position)
+        if refPos then
+            local maxRoll = math.max(snd.RollOffMaxDistance or 10000, 60)
+            if (srcPos - refPos).Magnitude > maxRoll then
+                return false
+            end
+        end
+    end
+    return true
 end
 
 local function registerSound(sound)
@@ -168,11 +264,14 @@ local function registerSound(sound)
     end
 end
 
-local function getHighestLoudness(soundList)
+local function getHighestLoudness(soundList, isVoice)
+    if isVoice and not (S.AudioVisIncludeVoices == true) then
+        return 0
+    end
     local maxLoudness = 0
     for i = #soundList, 1, -1 do
         local snd = soundList[i]
-        if snd.Parent and snd.IsPlaying and snd.Volume > 0 then
+        if isSoundAudibleNow(snd) and (isVoice or shouldSampleGameSound(snd)) then
             local loud = snd.PlaybackLoudness
             if loud > maxLoudness then maxLoudness = loud end
         end
@@ -511,8 +610,8 @@ local function startVisualizer()
 
         dt = math.clamp(dt, 0.001, 0.05)
 
-        local rawGame = getHighestLoudness(trackedGameSounds)
-        local rawVoice = getHighestLoudness(trackedVoiceSounds)
+        local rawGame = getHighestLoudness(trackedGameSounds, false)
+        local rawVoice = getHighestLoudness(trackedVoiceSounds, true)
 
         local normGame = math.clamp((rawGame / 650) * SENSITIVITY, 0, 1.4)
         local normVoice = math.clamp((rawVoice / 500) * SENSITIVITY, 0, 1.4)
@@ -699,6 +798,25 @@ end, function(drawer)
         addSliderOption(drawer, "Sensitivity", 2, 30, math.floor(SENSITIVITY * 10), function(val)
             SENSITIVITY = val / 10
             S.AudioVisualizerSensitivity = SENSITIVITY
+            saveConfig()
+        end)
+    end
+
+    if addToggleOption then
+        addToggleOption(drawer, "Focus: Game Music Only", S.AudioVisMusicOnly ~= false, function(v)
+            S.AudioVisMusicOnly = v
+            saveConfig()
+        end)
+        addToggleOption(drawer, "Add: General Game SFX", S.AudioVisIncludeSFX == true, function(v)
+            S.AudioVisIncludeSFX = v
+            saveConfig()
+        end)
+        addToggleOption(drawer, "Add: Footsteps & Char SFX", S.AudioVisIncludeFootsteps == true, function(v)
+            S.AudioVisIncludeFootsteps = v
+            saveConfig()
+        end)
+        addToggleOption(drawer, "Add: Player Voice Audio", S.AudioVisIncludeVoices == true, function(v)
+            S.AudioVisIncludeVoices = v
             saveConfig()
         end)
     end

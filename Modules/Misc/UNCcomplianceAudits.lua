@@ -27,4 +27,4 @@ registerModule("Misc", "Map and Executor tests", 720, 50, false, false, nil, fun
     addButtonOption(drawer, "Run Myriad Executor Test", function() runExternalScript("Myriad Test", "https://raw.githubusercontent.com/VenezzaX/Usefulthings/refs/heads/main/MyriadTest.lua", 79035306837882) end)
     addButtonOption(drawer, "Teleport to SUNC Test Game", function() teleportToPlace(90441122676618) end)
     addButtonOption(drawer, "Teleport to Myriad Test Game", function() teleportToPlace(79035306837882) end)
-end, true, 220, 250)
+end, true, 250, 304)

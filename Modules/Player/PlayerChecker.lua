@@ -45,14 +45,14 @@ local function getWasorAccent()
 end
 
 local Palette = {
-	Bg = Color3.fromRGB(20, 20, 24),
-	TopBar = Color3.fromRGB(18, 18, 22),
-	Surface = Color3.fromRGB(26, 26, 32),
-	Inset = Color3.fromRGB(16, 16, 20),
-	Hover = Color3.fromRGB(34, 34, 42),
-	Selected = Color3.fromRGB(36, 36, 48),
-	Border = Color3.fromRGB(38, 38, 46),
-	BorderSubtle = Color3.fromRGB(48, 48, 56),
+	Bg = Color3.fromRGB(10, 10, 14),
+	TopBar = Color3.fromRGB(10, 10, 14),
+	Surface = Color3.fromRGB(16, 17, 23),
+	Inset = Color3.fromRGB(12, 13, 18),
+	Hover = Color3.fromRGB(24, 25, 34),
+	Selected = Color3.fromRGB(28, 30, 44),
+	Border = Color3.fromRGB(38, 40, 52),
+	BorderSubtle = Color3.fromRGB(48, 50, 64),
 	Accent = getWasorAccent(),
 	Text = Color3.fromRGB(240, 240, 245),
 	Muted = Color3.fromRGB(160, 160, 170),
@@ -206,9 +206,14 @@ local MainFrame = create("Frame", {
 	BorderSizePixel = 0,
 	ClipsDescendants = true,
 	Visible = false,
+	ZIndex = 1,
 }, ScreenGui)
 addCorner(MainFrame, 6)
 addStroke(MainFrame, Palette.Border, 1)
+
+if VH and VH.UI and VH.UI._attachCarbonBg then
+	VH.UI._attachCarbonBg(MainFrame, 1, 0.14, 0.34, 32)
+end
 
 local AnimScale = create("UIScale", {
 	Scale = 1,
@@ -219,6 +224,7 @@ local TopBar = create("Frame", {
 	Size = UDim2.new(1, 0, 0, 32),
 	BackgroundColor3 = Palette.TopBar,
 	BorderSizePixel = 0,
+	ZIndex = 3,
 }, MainFrame)
 addCorner(TopBar, 6)
 
@@ -227,13 +233,15 @@ local TopBarFill = create("Frame", {
 	Position = UDim2.new(0, 0, 1, -8),
 	BackgroundColor3 = Palette.TopBar,
 	BorderSizePixel = 0,
+	ZIndex = 3,
 }, TopBar)
 
 local TopAccentLine = create("Frame", {
-	Size = UDim2.new(1, 0, 0, 2),
-	Position = UDim2.new(0, 0, 1, -2),
-	BackgroundColor3 = Palette.Accent,
+	Size = UDim2.new(1, 0, 0, 1),
+	Position = UDim2.new(0, 0, 1, -1),
+	BackgroundColor3 = Palette.Border,
 	BorderSizePixel = 0,
+	ZIndex = 4,
 }, TopBar)
 
 local TitleIcon = create("Frame", {
@@ -317,13 +325,17 @@ local Content = create("Frame", {
 	Position = UDim2.new(0, 0, 0, 32),
 	BackgroundTransparency = 1,
 	BorderSizePixel = 0,
+	ZIndex = 2,
 }, MainFrame)
 
 local Sidebar = create("Frame", {
 	Name = "Sidebar",
-	Size = UDim2.new(0, 195, 1, 0),
+	Size = UDim2.new(0, 190, 1, -12),
+	Position = UDim2.new(0, 6, 0, 6),
 	BackgroundColor3 = Palette.Inset,
+	BackgroundTransparency = 0.24,
 	BorderSizePixel = 0,
+	ZIndex = 3,
 }, Content)
 addCorner(Sidebar, 6)
 addStroke(Sidebar, Palette.Border, 1)
@@ -378,8 +390,8 @@ local RosterHeader = create("TextLabel", {
 }, Sidebar)
 
 local RosterScroll = create("ScrollingFrame", {
-	Size = UDim2.new(1, -12, 1, -66),
-	Position = UDim2.new(0, 6, 0, 60),
+	Size = UDim2.new(1, -10, 1, -64),
+	Position = UDim2.new(0, 6, 0, 58),
 	BackgroundTransparency = 1,
 	BorderSizePixel = 0,
 	ScrollBarThickness = 3,
@@ -387,6 +399,7 @@ local RosterScroll = create("ScrollingFrame", {
 	CanvasSize = UDim2.new(0, 0, 0, 0),
 	AutomaticCanvasSize = Enum.AutomaticSize.Y,
 }, Sidebar)
+addPadding(RosterScroll, 2, 6, 0, 6)
 
 create("UIListLayout", {
 	SortOrder = Enum.SortOrder.LayoutOrder,
@@ -395,16 +408,17 @@ create("UIListLayout", {
 
 local InspectorPane = create("ScrollingFrame", {
 	Name = "InspectorPane",
-	Size = UDim2.new(1, -195, 1, 0),
-	Position = UDim2.new(0, 195, 0, 0),
+	Size = UDim2.new(1, -200, 1, 0),
+	Position = UDim2.new(0, 200, 0, 0),
 	BackgroundTransparency = 1,
 	BorderSizePixel = 0,
 	ScrollBarThickness = 4,
 	ScrollBarImageColor3 = Palette.BorderSubtle,
 	CanvasSize = UDim2.new(0, 0, 0, 0),
 	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	ZIndex = 3,
 }, Content)
-addPadding(InspectorPane, 10, 10, 10, 10)
+addPadding(InspectorPane, 8, 10, 8, 10)
 
 create("UIListLayout", {
 	SortOrder = Enum.SortOrder.LayoutOrder,
@@ -546,6 +560,7 @@ local function createSection(order, titleText)
 		Size = UDim2.new(1, 0, 0, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundColor3 = Palette.Surface,
+		BackgroundTransparency = 0.16,
 		BorderSizePixel = 0,
 	}, InspectorPane)
 	addCorner(box, 6)
@@ -737,6 +752,7 @@ local function inspectTarget(targetPlayer, targetUserId)
 	ValFollowers.Text = followersText
 	ValMembership.Text = membershipText
 	ValVerified.Text = verifiedText .. " / " .. banText
+	ValVerified.TextColor3 = Palette.Text
 	ValLocale.Text = localeText
 	ValTeam.Text = teamFollowText
 	BioLabel.Text = bioText
@@ -1103,17 +1119,21 @@ end
 
 bind(MinBtn.MouseButton1Click, function()
 	Minimized = not Minimized
-	if Minimized then
+	local curMin = Minimized
+	if curMin then
+		Content.Visible = false
 		TweenService:Create(MainFrame, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 			Size = UDim2.new(0, 660, 0, 32),
 		}):Play()
-		Content.Visible = false
 		MinBtn.Text = "+"
 	else
-		Content.Visible = true
-		TweenService:Create(MainFrame, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		local tw = TweenService:Create(MainFrame, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 			Size = UDim2.new(0, 660, 0, 440),
-		}):Play()
+		})
+		tw:Play()
+		task.delay(0.05, function()
+			if not Minimized and Content then Content.Visible = true end
+		end)
 		MinBtn.Text = "-"
 	end
 end)
@@ -1139,11 +1159,14 @@ end)
 
 local function updateDynamicTheme()
 	local activeAccent = getWasorAccent()
+	local S = VH and VH.State and VH.State.S
+	local isGlass = S and S.UITransparencyMode == "See-Through"
+	MainFrame.BackgroundTransparency = isGlass and 0.24 or 0.02
+	Sidebar.BackgroundTransparency = isGlass and 0.48 or 0.24
 	if Palette.Accent == activeAccent then
 		return
 	end
 	Palette.Accent = activeAccent
-	TopAccentLine.BackgroundColor3 = activeAccent
 	TitleIcon.BackgroundColor3 = activeAccent
 	SearchGo.BackgroundColor3 = activeAccent
 	AvatarStroke.Color = activeAccent

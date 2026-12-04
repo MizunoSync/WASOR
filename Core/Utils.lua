@@ -8,9 +8,170 @@ Utils.getChar = function() return Services.LP.Character end
 Utils.getHRP = function() local c = Utils.getChar(); return c and (c:FindFirstChild("HumanoidRootPart") or c:FindFirstChild("Torso") or c.PrimaryPart) end
 Utils.getHum = function() local c = Utils.getChar(); return c and c:FindFirstChildOfClass("Humanoid") end
 
-Utils.notify = function(msg, color)
+Utils.registerCleanup = function(key, fn)
+    VH.CleanupCallbacks = VH.CleanupCallbacks or {}
+    VH.CleanupCallbacks[key] = fn
+end
+
+Utils.getClosestPlayer = function(maxDist)
+    local myHRP = Utils.getHRP()
+    if not myHRP then return nil end
+    local best, bestDist = nil, maxDist or math.huge
+    for _, p in ipairs(Services.Players:GetPlayers()) do
+        if p ~= Services.LP and p.Character then
+            local hrp = p.Character:FindFirstChild("HumanoidRootPart") or p.Character:FindFirstChild("Torso") or p.Character.PrimaryPart
+            local hum = p.Character:FindFirstChildOfClass("Humanoid")
+            if hrp and hum and hum.Health > 0 then
+                local d = (hrp.Position - myHRP.Position).Magnitude
+                if d < bestDist then
+                    bestDist = d
+                    best = p
+                end
+            end
+        end
+    end
+    return best
+end
+
+Utils.findPlayer = function(query, allowClosestFallback)
+    if type(query) ~= "string" then
+        return allowClosestFallback and Utils.getClosestPlayer() or nil
+    end
+    local q = query:gsub("^%s+", ""):gsub("%s+$", ""):lower()
+    if q == "" then
+        return allowClosestFallback and Utils.getClosestPlayer() or nil
+    end
+    for _, p in ipairs(Services.Players:GetPlayers()) do
+        if p ~= Services.LP then
+            if p.Name:lower() == q or p.DisplayName:lower() == q then
+                return p
+            end
+        end
+    end
+    for _, p in ipairs(Services.Players:GetPlayers()) do
+        if p ~= Services.LP then
+            if p.Name:lower():sub(1, #q) == q or p.DisplayName:lower():sub(1, #q) == q then
+                return p
+            end
+        end
+    end
+    for _, p in ipairs(Services.Players:GetPlayers()) do
+        if p ~= Services.LP then
+            if p.Name:lower():find(q, 1, true) or p.DisplayName:lower():find(q, 1, true) then
+                return p
+            end
+        end
+    end
+    return allowClosestFallback and Utils.getClosestPlayer() or nil
+end
+
+local repHolder = nil
+local function getRepHolder()
+    if repHolder and repHolder.Parent then return repHolder end
+    local p = Instance.new("Part")
+    p.Name = "WASOR_RepHolder"
+    p.Size = Vector3.new(0.2, 0.2, 0.2)
+    p.Transparency = 1
+    p.Anchored = true
+    p.CanCollide = false
+    p.CanQuery = false
+    p.CanTouch = false
+    p.CFrame = CFrame.new(0, -1e6, 0)
+    p.Parent = Services.Workspace
+    repHolder = p
+    return p
+end
+
+Utils.setRepRoot = function(root, target)
+    if not root or type(sethiddenproperty) ~= "function" then return false end
+    if target ~= nil then
+        local okHandle, handle = pcall(function()
+            local box = getRepHolder()
+            box:SetAttribute("r", target)
+            return box:GetAttribute("r")
+        end)
+        if okHandle and handle ~= nil then
+            local okRef = pcall(sethiddenproperty, root, "PhysicsRepRootRef", handle)
+            if okRef then return true end
+        end
+    else
+        pcall(sethiddenproperty, root, "PhysicsRepRootRef", nil)
+    end
+    local okPart = pcall(sethiddenproperty, root, "PhysicsRepRootPart", target)
+    return okPart
+end
+
+local activeWeldRide = nil
+Utils.stopWeldRide = function(key)
+    if not activeWeldRide then return end
+    if key and activeWeldRide.key ~= key then return end
+    local ride = activeWeldRide
+    activeWeldRide = nil
+    if ride.jumpConn then pcall(function() ride.jumpConn:Disconnect() end) end
+    if ride.physConn then pcall(function() ride.physConn:Disconnect() end) end
+    if ride.followConn then pcall(function() ride.followConn:Disconnect() end) end
+    local r = Utils.getHRP()
+    if r then Utils.setRepRoot(r, nil) end
+    local hum = Utils.getHum()
+    if hum then pcall(function() hum.Sit = false end) end
+    if ride.onStop then pcall(ride.onStop) end
+end
+
+Utils.startWeldRide = function(opts)
+    Utils.stopWeldRide()
+    local target = opts and opts.target
+    if not target or target == Services.LP or not target.Character then return false end
+    local hum = Utils.getHum()
+    local root = Utils.getHRP()
+    if not hum or not root then return false end
+
+    hum.Sit = true
+    local ride = { key = opts.key, onStop = opts.onStop }
+    activeWeldRide = ride
+
+    ride.physConn = Services.RunService.Heartbeat:Connect(function()
+        if activeWeldRide ~= ride or not State.uiRunning then return end
+        local myR = Utils.getHRP()
+        local tChar = target.Parent == Services.Players and target.Character
+        if myR and tChar then
+            local repTarget = opts.getRepTarget and opts.getRepTarget(tChar) or (tChar:FindFirstChild("HumanoidRootPart") or tChar.PrimaryPart)
+            if repTarget then
+                Utils.setRepRoot(myR, repTarget)
+            end
+        end
+    end)
+
+    ride.followConn = Services.RunService.PreSimulation:Connect(function()
+        if activeWeldRide ~= ride or not State.uiRunning then return end
+        local curHum = Utils.getHum()
+        local curRoot = Utils.getHRP()
+        local tChar = target.Parent == Services.Players and target.Character
+        if not curHum or not curHum.Sit or not curRoot or not tChar then
+            task.defer(Utils.stopWeldRide, ride.key)
+            return
+        end
+        local goalCF = opts.getGoalCFrame and opts.getGoalCFrame(tChar)
+        if not goalCF then
+            task.defer(Utils.stopWeldRide, ride.key)
+            return
+        end
+        curRoot.CFrame = goalCF
+        curRoot.AssemblyLinearVelocity = Vector3.zero
+        curRoot.AssemblyAngularVelocity = Vector3.zero
+    end)
+
+    ride.jumpConn = Services.UserInputService.JumpRequest:Connect(function()
+        if activeWeldRide == ride then
+            Utils.stopWeldRide(ride.key)
+        end
+    end)
+
+    return true
+end
+
+Utils.notify = function(msg, color, iconOrUserId)
     if VH.UI and VH.UI.showToast then
-        VH.UI.showToast(msg, color)
+        VH.UI.showToast(msg, color, iconOrUserId)
     else
         print("[WASOR] Notification:", tostring(msg))
     end
@@ -214,15 +375,19 @@ end
 Utils.processUISpoofText = function(obj)
     if not obj or not obj:IsA("Instance") then return end
     local S = State.S
+    local data = S.UISpoofObjects and S.UISpoofObjects[obj]
     local txt = nil
     pcall(function() txt = obj.Text end)
     if not txt or type(txt) ~= "string" or txt == "" then return end
 
+    if data and data.OriginalText == nil then
+        data.OriginalText = txt
+    end
+    local sourceText = (data and data.OriginalText) or txt
+
     local newName = (S.CustomUIText and S.CustomUIText ~= "") and S.CustomUIText or S.SessionSpoofName or State.SessionSpoofName or "Guest_1337"
     local username = Services.LP.Name
     local displayName = Services.LP.DisplayName
-
-    local result = txt
 
     local function replaceCaseInsensitive(str, target, replacement)
         if not target or target == "" then return str end
@@ -247,15 +412,22 @@ Utils.processUISpoofText = function(obj)
         end
     end
 
-    if displayName and displayName ~= "" then
-        result = replaceCaseInsensitive(result, displayName, newName)
-    end
-    if username and username ~= "" then
-        result = replaceCaseInsensitive(result, username, newName)
+    local result = sourceText
+    local targets = {}
+    if displayName and displayName ~= "" then table.insert(targets, displayName) end
+    if username and username ~= "" and username:lower() ~= (displayName or ""):lower() then table.insert(targets, username) end
+    table.sort(targets, function(a, b) return #a > #b end)
+    for _, t in ipairs(targets) do
+        result = replaceCaseInsensitive(result, t, newName)
     end
 
     if result ~= txt then
+        if data then
+            data.Updating = true
+            data.LastSpoofedText = result
+        end
         pcall(function() obj.Text = result end)
+        if data then data.Updating = false end
     end
 end
 
@@ -301,22 +473,24 @@ end
 Utils.applyCustomIdle = function(char)
     local S = State.S
     if not char then return end; local hum = char:FindFirstChildOfClass("Humanoid"); if not hum then return end
-    if S.CustomIdleTrack then S.CustomIdleTrack:Stop() S.CustomIdleTrack = nil end
+    if S.CustomIdleTrack then pcall(function() S.CustomIdleTrack:Stop() end); S.CustomIdleTrack = nil end
 
     if S.CustomIdleAnim then
-        local animId = S.CustomIdleID
-        if not animId or animId == "" then animId = State.animPresets[math.random(1, #State.animPresets)]; S.CustomIdleID = animId end
+        local animId = tostring(S.CustomIdleID or "")
+        if animId:match("^%d+$") then animId = "rbxassetid://" .. animId end
+        if animId == "" then animId = State.animPresets[math.random(1, #State.animPresets)]; S.CustomIdleID = animId end
         local anim = Instance.new("Animation"); anim.AnimationId = animId
-        local success, track = pcall(function() return hum:LoadAnimation(anim) end)
+        local animator = hum:FindFirstChildOfClass("Animator") or hum
+        local success, track = pcall(function() return animator:LoadAnimation(anim) end)
         if success and track then
             S.CustomIdleTrack = track; S.CustomIdleTrack.Looped = true
-            S.CustomIdleTrack.Priority = Enum.AnimationPriority.Idle; S.CustomIdleTrack:Play()
+            S.CustomIdleTrack.Priority = Enum.AnimationPriority.Action; S.CustomIdleTrack:Play()
         else
             Utils.notify("Failed to load animation. Fallback applied.", Color3.fromRGB(218, 38, 38))
             S.CustomIdleID = "rbxassetid://507766666"
             local fallbackAnim = Instance.new("Animation"); fallbackAnim.AnimationId = S.CustomIdleID
-            local fbSuccess, fbTrack = pcall(function() return hum:LoadAnimation(fallbackAnim) end)
-            if fbSuccess and fbTrack then S.CustomIdleTrack = fbTrack; S.CustomIdleTrack.Looped = true; S.CustomIdleTrack.Priority = Enum.AnimationPriority.Idle; S.CustomIdleTrack:Play() end
+            local fbSuccess, fbTrack = pcall(function() return animator:LoadAnimation(fallbackAnim) end)
+            if fbSuccess and fbTrack then S.CustomIdleTrack = fbTrack; S.CustomIdleTrack.Looped = true; S.CustomIdleTrack.Priority = Enum.AnimationPriority.Action; S.CustomIdleTrack:Play() end
         end
     end
 end
@@ -513,6 +687,62 @@ Utils.toggleNoFog = function(v)
 end
 Utils.toggleClearVision = Utils.toggleNoFog
 
+State.originalBlurs = State.originalBlurs or setmetatable({}, { __mode = "k" })
+State.noBlurConns = State.noBlurConns or {}
+
+Utils.toggleNoBlur = function(v)
+    local S = State.S
+    S.NoBlur = v
+    for _, con in ipairs(State.noBlurConns) do
+        pcall(function() con:Disconnect() end)
+    end
+    State.noBlurConns = {}
+
+    local function isBlurFx(obj)
+        return obj and (obj:IsA("BlurEffect") or obj:IsA("DepthOfFieldEffect")) and obj.Name ~= "WeAreSkiddingBlur"
+    end
+
+    local function suppressBlurObj(obj)
+        if not isBlurFx(obj) then return end
+        pcall(function()
+            if State.originalBlurs[obj] == nil then
+                State.originalBlurs[obj] = obj.Enabled
+            end
+            obj.Enabled = false
+        end)
+    end
+
+    if v then
+        if Services.Lighting then
+            for _, d in ipairs(Services.Lighting:GetDescendants()) do suppressBlurObj(d) end
+            table.insert(State.noBlurConns, Services.Lighting.DescendantAdded:Connect(function(d)
+                if S.NoBlur then suppressBlurObj(d) end
+            end))
+        end
+        pcall(function()
+            local cam = Services.Camera
+            if cam then
+                for _, d in ipairs(cam:GetDescendants()) do suppressBlurObj(d) end
+            end
+        end)
+        if Services.Workspace then
+            for _, d in ipairs(Services.Workspace:GetDescendants()) do suppressBlurObj(d) end
+            table.insert(State.noBlurConns, Services.Workspace.DescendantAdded:Connect(function(d)
+                if S.NoBlur then suppressBlurObj(d) end
+            end))
+        end
+    else
+        for obj, wasEnabled in pairs(State.originalBlurs) do
+            pcall(function()
+                if obj and obj.Parent then
+                    obj.Enabled = wasEnabled
+                end
+            end)
+        end
+        State.originalBlurs = setmetatable({}, { __mode = "k" })
+    end
+end
+
 Utils.isMouseOverHubUI = function()
     local UI = VH.UI
     local State = VH.State
@@ -675,7 +905,7 @@ Utils.setupAutoRejoin = function()
             local errMsg = ""
             pcall(function() errMsg = Services.GuiService:GetErrorMessage() end)
             if errMsg:lower():find("teleport") and not errMsg:lower():find("disconnected") then
-                Utils.notify("[WASOR 4.9] Teleport message: " .. errMsg .. " (UI preserved)", Color3.fromRGB(218, 170, 42))
+                Utils.notify("[WASOR 5.0] Teleport message: " .. errMsg .. " (UI preserved)", Color3.fromRGB(218, 170, 42))
                 return
             end
             pcall(function()
@@ -694,7 +924,7 @@ Utils.setupAutoRejoin = function()
     end)
     pcall(function()
         local tpFailConn = Services.TeleportService.TeleportInitFailed:Connect(function(_, result, err)
-            Utils.notify("[WASOR 4.9] Teleport Failed: " .. tostring(err or result) .. " (UI preserved)", Color3.fromRGB(218, 38, 38))
+            Utils.notify("[WASOR 5.0] Teleport Failed: " .. tostring(err or result) .. " (UI preserved)", Color3.fromRGB(218, 38, 38))
         end)
         table.insert(S.Connections, tpFailConn)
     end)
@@ -890,16 +1120,23 @@ Utils.teleportToHRP = function(targetHRP, method, speed, callback)
 end
 
 Utils.spectatePlayer = function(target)
+    if target and State.isFreecam and Utils.disableFreecam then
+        Utils.disableFreecam()
+    end
     State.currentSpectateTarget = target
     local CoreGui = (type(gethui) == "function" and gethui()) or Services.CoreGui or (Services.LP and Services.LP:FindFirstChild("PlayerGui"))
     local oldHud = CoreGui and CoreGui:FindFirstChild("WasorSpectateHud")
     if oldHud then oldHud:Destroy() end
+    State.spectateHudSubLabel = nil
 
     if target and target.Character then
         local hum = target.Character:FindFirstChildOfClass("Humanoid")
         if hum then
-            Services.Camera.CameraType = Enum.CameraType.Custom
-            Services.Camera.CameraSubject = hum
+            local cam = Services.Camera or (Services.Workspace and Services.Workspace.CurrentCamera)
+            if cam then
+                cam.CameraType = Enum.CameraType.Custom
+                cam.CameraSubject = hum
+            end
 
             local hud = Instance.new("ScreenGui")
             hud.Name = "WasorSpectateHud"
@@ -908,8 +1145,8 @@ Utils.spectatePlayer = function(target)
             hud.Parent = CoreGui
 
             local frame = Instance.new("Frame")
-            frame.Size = UDim2.new(0, 320, 0, 48)
-            frame.Position = UDim2.new(0.5, -160, 1, -80)
+            frame.Size = UDim2.new(0, 340, 0, 48)
+            frame.Position = UDim2.new(0.5, -170, 1, -80)
             frame.BackgroundColor3 = Color3.fromRGB(20, 20, 24)
             frame.BorderSizePixel = 0
             frame.Parent = hud
@@ -929,7 +1166,7 @@ Utils.spectatePlayer = function(target)
             Instance.new("UICorner", av).CornerRadius = UDim.new(0, 6)
 
             local info = Instance.new("Frame")
-            info.Size = UDim2.new(1, -160, 1, 0)
+            info.Size = UDim2.new(1, -162, 1, 0)
             info.Position = UDim2.new(0, 48, 0, 0)
             info.BackgroundTransparency = 1
             info.Parent = frame
@@ -951,11 +1188,14 @@ Utils.spectatePlayer = function(target)
             subL.Position = UDim2.new(0, 0, 0, 24)
             subL.BackgroundTransparency = 1
             subL.Font = Enum.Font.Gotham
-            subL.Text = string.format("@%s • %.0f HP", target.Name, hum.Health)
+            local tName = target.Team and target.Team.Name or "Neutral"
+            subL.Text = string.format("@%s • %d/%d HP • %s", target.Name, math.floor(hum.Health), math.floor(hum.MaxHealth), tName)
             subL.TextSize = 9
             subL.TextColor3 = Color3.fromRGB(46, 204, 113)
             subL.TextXAlignment = Enum.TextXAlignment.Left
+            subL.TextTruncate = Enum.TextTruncate.AtEnd
             subL.Parent = info
+            State.spectateHudSubLabel = subL
 
             local btnPrev = Instance.new("TextButton")
             btnPrev.Size = UDim2.new(0, 26, 0, 26)
@@ -1014,15 +1254,24 @@ Utils.spectatePlayer = function(target)
             btnNext.MouseButton1Click:Connect(function() cycleSpectate(1) end)
             btnStop.MouseButton1Click:Connect(function() Utils.spectatePlayer(nil) end)
 
+            if VH.UI and VH.UI.refreshSpectateSelector then
+                task.defer(VH.UI.refreshSpectateSelector)
+            end
             return
         end
     end
 
-    Services.Camera.CameraType = Enum.CameraType.Custom
-    local myChar = Services.LP.Character
-    local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
-    if myHum then Services.Camera.CameraSubject = myHum end
+    local cam = Services.Camera or (Services.Workspace and Services.Workspace.CurrentCamera)
+    if cam then
+        cam.CameraType = Enum.CameraType.Custom
+        local myChar = Services.LP.Character
+        local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+        if myHum then cam.CameraSubject = myHum end
+    end
     State.currentSpectateTarget = nil
+    if VH.UI and VH.UI.refreshSpectateSelector then
+        task.defer(VH.UI.refreshSpectateSelector)
+    end
 end
 
 Utils.resetCameraToSelf = function() Utils.spectatePlayer(nil) end
@@ -1030,13 +1279,17 @@ Utils.resetCameraToSelf = function() Utils.spectatePlayer(nil) end
 Utils.enableFreecam = function()
     local S = State.S
     if State.isFreecam then return end
+    if State.currentSpectateTarget then
+        Utils.spectatePlayer(nil)
+    end
     State.isFreecam = true
+    if VH.UI and VH.UI.syncFreecamToggle then pcall(VH.UI.syncFreecamToggle, true) end
 
-    local char = Services.LP.Character
     local hrp = Utils.getHRP()
     if hrp then hrp.Anchored = true end
 
-    local camera = Services.Camera
+    local camera = Services.Camera or (Services.Workspace and Services.Workspace.CurrentCamera)
+    if not camera then State.isFreecam = false; return end
     camera.CameraType = Enum.CameraType.Scriptable
 
     local rx, ry, _ = camera.CFrame:ToOrientation()
@@ -1093,8 +1346,9 @@ Utils.enableFreecam = function()
 
     tpBtn.MouseButton1Click:Connect(function()
         local myRoot = Utils.getHRP()
-        if myRoot then
-            myRoot.CFrame = camera.CFrame
+        local curCam = Services.Camera or (Services.Workspace and Services.Workspace.CurrentCamera)
+        if myRoot and curCam then
+            myRoot.CFrame = curCam.CFrame
             Utils.notify("Teleported character to camera position!", Color3.fromRGB(46, 204, 113))
         end
     end)
@@ -1142,7 +1396,20 @@ Utils.enableFreecam = function()
         end
     end)
 
-    State.freecamConnection = Services.RunService.RenderStepped:Connect(function(dt)
+    local lastTick = os.clock()
+    pcall(function() Services.RunService:UnbindFromRenderStep("VoidFreecamUpdate") end)
+    Services.RunService:BindToRenderStep("VoidFreecamUpdate", Enum.RenderPriority.Camera.Value + 1, function()
+        if not State.isFreecam or not State.uiRunning then return end
+        local nowT = os.clock()
+        local dt = math.clamp(nowT - lastTick, 0.001, 0.05)
+        lastTick = nowT
+
+        local curCam = Services.Camera or (Services.Workspace and Services.Workspace.CurrentCamera)
+        if not curCam then return end
+        if curCam.CameraType ~= Enum.CameraType.Scriptable then
+            curCam.CameraType = Enum.CameraType.Scriptable
+        end
+
         local isRmbDown = UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
         if isRmbDown then
             UIS.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
@@ -1168,24 +1435,28 @@ Utils.enableFreecam = function()
         local worldMove = (rotCFrame.RightVector * rawMove.X) + (Vector3.new(0, 1, 0) * rawMove.Y) + (rotCFrame.LookVector * (-rawMove.Z))
         camPos = camPos + worldMove * (baseSpeed * dt)
 
-        camera.CFrame = CFrame.new(camPos) * rotCFrame
+        curCam.CFrame = CFrame.new(camPos) * rotCFrame
     end)
 end
 
 Utils.disableFreecam = function()
     if not State.isFreecam then return end
     State.isFreecam = false
+    if VH.UI and VH.UI.syncFreecamToggle then pcall(VH.UI.syncFreecamToggle, false) end
 
+    pcall(function() Services.RunService:UnbindFromRenderStep("VoidFreecamUpdate") end)
     if State.freecamConnection then State.freecamConnection:Disconnect(); State.freecamConnection = nil end
     if State.freecamInputBeganConn then State.freecamInputBeganConn:Disconnect(); State.freecamInputBeganConn = nil end
     if State.freecamInputEndedConn then State.freecamInputEndedConn:Disconnect(); State.freecamInputEndedConn = nil end
 
     Services.UserInputService.MouseBehavior = Enum.MouseBehavior.Default
-    Services.Camera.CameraType = Enum.CameraType.Custom
-
-    local char = Services.LP.Character
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if hum then Services.Camera.CameraSubject = hum end
+    local cam = Services.Camera or (Services.Workspace and Services.Workspace.CurrentCamera)
+    if cam then
+        cam.CameraType = Enum.CameraType.Custom
+        local char = Services.LP.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if hum then cam.CameraSubject = hum end
+    end
 
     local hrp = Utils.getHRP()
     if hrp then hrp.Anchored = false end
@@ -1250,6 +1521,44 @@ Utils.removeOverhead = function(p)
     end)
 end
 
+State.origDisplayDistTypes = State.origDisplayDistTypes or setmetatable({}, { __mode = "k" })
+
+Utils.syncRobloxNametagVisibility = function()
+    local S = State.S
+    local hideForNames = (S.ESPNames == true) and (S.ShowNamesHideRoblox ~= false)
+    local hideForOverheads = (S.OverheadInfo == true)
+    local hideAllOthers = (S.HideNametags == true)
+
+    for _, p in ipairs(Services.Players:GetPlayers()) do
+        if p ~= Services.LP and p.Character then
+            local hum = p.Character:FindFirstChildOfClass("Humanoid")
+            if hum then
+                local isTeammate = Services.LP and p.Team and Services.LP.Team and p.Team == Services.LP.Team
+                local teamBlockedOver = hideForOverheads and S.OverheadTeamCheck and isTeammate
+                local teamBlockedNames = hideForNames and S.ESPTeamCheck and isTeammate
+                local shouldHide = hideAllOthers
+                    or (hideForOverheads and not teamBlockedOver and hum.Health > 0)
+                    or (hideForNames and not teamBlockedNames)
+                pcall(function()
+                    if shouldHide then
+                        if State.origDisplayDistTypes[hum] == nil and hum.DisplayDistanceType ~= Enum.HumanoidDisplayDistanceType.None then
+                            State.origDisplayDistTypes[hum] = hum.DisplayDistanceType
+                        elseif State.origDisplayDistTypes[hum] == nil then
+                            State.origDisplayDistTypes[hum] = Enum.HumanoidDisplayDistanceType.Viewer
+                        end
+                        if hum.DisplayDistanceType ~= Enum.HumanoidDisplayDistanceType.None then
+                            hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+                        end
+                    elseif State.origDisplayDistTypes[hum] ~= nil then
+                        hum.DisplayDistanceType = State.origDisplayDistTypes[hum]
+                        State.origDisplayDistTypes[hum] = nil
+                    end
+                end)
+            end
+        end
+    end
+end
+
 Utils.createOverhead = function(p)
     local S = State.S
     if not S.OverheadInfo then return end
@@ -1268,6 +1577,13 @@ Utils.createOverhead = function(p)
         return
     end
 
+    local maxDist = S.OverheadMaxDistance or 300
+    local myRef = Utils.getHRP() or (Services.LP and Services.LP.Character and Services.LP.Character:FindFirstChild("Head"))
+    local cam = Services.Camera or (Services.Workspace and Services.Workspace.CurrentCamera)
+    local refPos = myRef and myRef.Position or (cam and cam.CFrame.Position)
+    local playerDist = refPos and (head.Position - refPos).Magnitude or 0
+    local withinRange = (playerDist <= maxDist)
+
     local bill = head:FindFirstChild("VoidOverheadTag")
     if not bill then
         bill = Instance.new("BillboardGui")
@@ -1275,7 +1591,8 @@ Utils.createOverhead = function(p)
         bill.Size = UDim2.new(0, 140, 0, 36)
         bill.StudsOffset = Vector3.new(0, 3, 0)
         bill.AlwaysOnTop = true
-        bill.MaxDistance = S.OverheadMaxDistance or 300
+        bill.MaxDistance = math.huge
+        bill.Enabled = withinRange
         bill.Adornee = head
 
         local bg = Instance.new("Frame")
@@ -1339,7 +1656,7 @@ Utils.createOverhead = function(p)
         subLbl.TextSize = 9
         subLbl.TextColor3 = Color3.fromRGB(180, 180, 190)
         subLbl.TextXAlignment = Enum.TextXAlignment.Center
-        subLbl.Text = string.format("%d HP", math.floor(hum.Health))
+        subLbl.Text = string.format("%d HP | %d studs", math.floor(hum.Health), math.round(playerDist))
         subLbl.Parent = bg
 
         bill.Parent = head
@@ -1349,7 +1666,8 @@ Utils.createOverhead = function(p)
         local lastUp = bill:GetAttribute("LastUpdate") or 0
         if (now - lastUp) >= 0.1 then
             bill:SetAttribute("LastUpdate", now)
-            bill.MaxDistance = S.OverheadMaxDistance or 300
+            bill.MaxDistance = math.huge
+            bill.Enabled = withinRange
             local bg = bill:FindFirstChild("BG")
             if bg then
                 local barBg = bg:FindFirstChild("BarBG")
@@ -1361,9 +1679,7 @@ Utils.createOverhead = function(p)
                 end
                 local subLbl = bg:FindFirstChild("SubLbl")
                 if subLbl then
-                    local cam = Services.Camera or (Services.Workspace and Services.Workspace.CurrentCamera)
-                    local dist = cam and math.round((head.Position - cam.CFrame.Position).Magnitude) or 0
-                    subLbl.Text = string.format("%d HP | %d studs", math.floor(hum.Health), dist)
+                    subLbl.Text = string.format("%d HP | %d studs", math.floor(hum.Health), math.round(playerDist))
                 end
             end
         end
@@ -1397,6 +1713,7 @@ Utils.refreshOverheads = function()
             end
         end
     end
+    Utils.syncRobloxNametagVisibility()
 end
 
 Utils.updateFlyVelocity = function()

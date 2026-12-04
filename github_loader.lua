@@ -1,6 +1,6 @@
 local _loaderNow = tick()
 if _G.WASOR_Loading == true and _G.WASOR_LoadingTime and (_loaderNow - _G.WASOR_LoadingTime) < 15 then
-    warn("[WASOR 4.9] Injection already in progress. Aborting duplicate execution.")
+    warn("[WASOR 5.0] Injection already in progress. Aborting duplicate execution.")
     return
 end
 
@@ -330,7 +330,7 @@ if isReloadingSession then
     _G.WASOR_Loaded = nil
     _G.WASOR_Reloading = nil
     _G.WASOR_IsReloading = nil
-    print("[WASOR 4.9] Existing instance detected. Cleaned up and reloading...")
+    print("[WASOR 5.0] Existing instance detected. Cleaned up and reloading...")
 end
 
 if _G.VoidHub and type(_G.VoidHub) == "table" and _G.VoidHub.Cleanup and _G.VoidHub.Cleanup.cleanupAll then
@@ -405,6 +405,7 @@ pcall(function()
 end)
 
 _G.VoidHub = {}
+if getgenv then pcall(function() getgenv().VoidHub = _G.VoidHub end) end
 
 local Wallpapers = {
     "https://i.pinimg.com/736x/3d/60/f1/3d60f1d1d3d16d222b0e9944cc26c631.jpg",
@@ -792,6 +793,8 @@ local Modules = {
     "Modules/Combat/FlingPlayer",
     "Modules/Combat/FlingAll",
     "Modules/Combat/WalkFling",
+    "Modules/Combat/AnnoyPlayer",
+    "Modules/Combat/AntiKnockback",
 
     "Modules/Player/ResetCharacter",
     "Modules/Player/InstantRespawn",
@@ -809,6 +812,9 @@ local Modules = {
     "Modules/Player/PlayerChecker",
     "Modules/Player/HatDrop",
     "Modules/Player/ReturnByDeath",
+    "Modules/Player/AntiTrip",
+    "Modules/Player/Fakeout",
+    "Modules/Player/NilCharacter",
 
     "Modules/Movement/SpeedModification",
     "Modules/Movement/SprintSpeedBoost",
@@ -835,6 +841,12 @@ local Modules = {
     "Modules/Movement/AntiSit",
     "Modules/Movement/HeadSit",
     "Modules/Movement/AirSwim",
+    "Modules/Movement/FlashbackRewind",
+    "Modules/Movement/SkyPush",
+    "Modules/Movement/BackpackCarry",
+    "Modules/Movement/ShoulderSit",
+    "Modules/Movement/Dash",
+    "Modules/Movement/Drift",
 
     "Modules/Render/ESPBoxOutlines",
     "Modules/Render/ESPPreview",
@@ -851,6 +863,7 @@ local Modules = {
     "Modules/Render/NetworkUserTags",
     "Modules/Render/MapXRay",
     "Modules/Render/NoFog",
+    "Modules/Render/ClearVision",
     "Modules/Render/No3DRendering",
     "Modules/Render/LagReducer",
     "Modules/Render/FullBrightMode",
@@ -862,6 +875,8 @@ local Modules = {
     "Modules/Render/AudioVisualizer",
     "Modules/Render/ViewportESP",
     "Modules/Render/HeadsUpOverheads",
+    "Modules/Render/UltraShaders",
+    "Modules/Render/NPCESP",
 
     "Modules/World/InstantPrompts",
     "Modules/World/FireAllPrompts",
@@ -876,6 +891,7 @@ local Modules = {
     "Modules/World/DestroySeats",
     "Modules/World/AntiVoidNet",
     "Modules/World/FireTouchinterests",
+    "Modules/World/Blackhole",
 
     "Modules/Misc/ServerControls",
     "Modules/Misc/FavoritesManager",
@@ -890,7 +906,10 @@ local Modules = {
     "Modules/Misc/NetworkChatHub",
     "Modules/Misc/SaveGame",
     "Modules/Misc/MusicPlayer",
-    "Modules/Misc/RobloxVersion"
+    "Modules/Misc/RobloxVersion",
+    "Modules/Misc/AdonisBypass",
+    "Modules/Misc/ChatEdit",
+    "Modules/Misc/VCBooster"
 }
 
 local hasFileSystem = (writefile and readfile and isfile and makefolder and isfolder)
@@ -1213,13 +1232,6 @@ local initSuccess, initErr = pcall(function()
     if _G.VoidHub and _G.VoidHub.UI and _G.VoidHub.UI.updateAllModuleVisuals then
         pcall(_G.VoidHub.UI.updateAllModuleVisuals)
     end
-
-    local c = _G.VoidHub and _G.VoidHub.UI and _G.VoidHub.UI.GetMainContainer and _G.VoidHub.UI.GetMainContainer()
-    if c and _G.VoidHub.State and _G.VoidHub.State.uiVisible ~= false then
-        if _G.VoidHub.State.S and _G.VoidHub.State.S.EulaAccepted == true then
-            c.Visible = true
-        end
-    end
 end)
 
 if BarFill then BarFill.Size = UDim2.new(1, 0, 1, 0) end
@@ -1281,6 +1293,10 @@ if LoadingScreenGui and LoadingScreenGui.Parent then
     if useCache then
         pcall(function() LoadingScreenGui:Destroy() end)
         LoadingScreenGui = nil
+        _G.WASOR_Loading = false
+        if _G.VoidHub and _G.VoidHub.UI and _G.VoidHub.UI.startPostLoadSequence then
+            pcall(_G.VoidHub.UI.startPostLoadSequence)
+        end
     else
         task.spawn(function()
             pcall(function()
@@ -1305,7 +1321,16 @@ if LoadingScreenGui and LoadingScreenGui.Parent then
                 LoadingScreenGui:Destroy()
                 LoadingScreenGui = nil
             end)
+            _G.WASOR_Loading = false
+            if _G.VoidHub and _G.VoidHub.UI and _G.VoidHub.UI.startPostLoadSequence then
+                pcall(_G.VoidHub.UI.startPostLoadSequence)
+            end
         end)
+    end
+else
+    _G.WASOR_Loading = false
+    if _G.VoidHub and _G.VoidHub.UI and _G.VoidHub.UI.startPostLoadSequence then
+        pcall(_G.VoidHub.UI.startPostLoadSequence)
     end
 end
 

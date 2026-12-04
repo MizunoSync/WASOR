@@ -122,4 +122,4 @@ registerModule("Misc", "Console Viewer", 720, 50, false, false, nil, function(dr
     end)
 
     rebuildConsole()
-end, true, 380, 360)
+end, true, 396, 446)

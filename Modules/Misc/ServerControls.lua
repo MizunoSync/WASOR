@@ -30,4 +30,4 @@ registerModule("Misc", "Server Options", 720, 50, false, false, nil, function(dr
     addButtonOption(drawer, "Copy Server JobId", function() local setclip = setclipboard or writeclipboard or toclipboard or print; pcall(function() setclip(game.JobId) end); notify("Server JobId copied to clipboard!", Color3.fromRGB(50, 195, 75)) end)
     local rRegion = addInfoRowOption(drawer, "Region Location", "Loading..."); local rPing = addInfoRowOption(drawer, "Connection Ping", "--"); local rPlayers = addInfoRowOption(drawer, "Player Count Status", "--"); local rAge = addInfoRowOption(drawer, "Instance Uptime Age", "--")
     serverStatsLabels.region = rRegion.Label; serverStatsLabels.ping = rPing.Label; serverStatsLabels.players = rPlayers.Label; serverStatsLabels.age = rAge.Label
-end, true, 200, 240)
+end, true, 236, 356)

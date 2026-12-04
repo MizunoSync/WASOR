@@ -9,6 +9,7 @@ local LP = Services.LP
 local notify = Utils.notify
 local registerModule = UI.registerModule
 local addButtonOption = UI.addButtonOption
+local addToggleOption = UI.addToggleOption
 local saveConfig = VH.Config.saveConfig
 
 local musicPlayerUrl = "https://raw.githubusercontent.com/VenezzaX/xzypmusicplayerfun/refs/heads/main/musicplayer.lua"
@@ -172,6 +173,133 @@ local function fetchLatestSource()
     return code
 end
 
+local NOVOLINE_LYRICS_HELPER = [[
+function Lyrics.novolineClean(s)
+    s = tostring(s or "")
+    s = s:gsub("%b()", ""):gsub("%b[]", "")
+    s = s:gsub("%s+[Ff]t%.?%s.*$", ""):gsub("%s+[Ff]eat%.?%s.*$", "")
+    s = s:gsub("%s+%-%s+[Rr]emaster.*$", ""):gsub("%s+%-%s+[Ss]ped [Uu]p.*$", ""):gsub("%s+%-%s+[Ss]lowed.*$", "")
+    return (s:gsub("%s+", " "):match("^%s*(.-)%s*$") or "")
+end
+
+function Lyrics.fetchFromNovolineLrclib(ident, audioDur, songObj)
+    if not httpRequest then return nil end
+    local AGENT = "Novoline (https://gitlab.com/PrismSoftworks/novoline)"
+    local LRCLIB = "https://lrclib.net/api"
+
+    local rawTitle = (ident and ident.title and ident.title ~= "" and ident.title) or (songObj and songObj.name) or ""
+    local rawArtist = (ident and ident.artistReliable and ident.artist) or (songObj and songObj.creator) or ""
+    local title = Lyrics.novolineClean(rawTitle)
+    local artist = Lyrics.novolineClean(rawArtist)
+    if title == "" then return nil end
+    if Lyrics.isGenericChannel and Lyrics.isGenericChannel(artist) then
+        artist = ""
+    end
+
+    local function nvGet(url)
+        local res = safeGet(url, { ["User-Agent"] = AGENT, ["Accept"] = "application/json" })
+        if res and res.Body then
+            local ok, data = pcall(function() return SRV.Http:JSONDecode(res.Body) end)
+            if ok and type(data) == "table" then return data end
+        end
+        return nil
+    end
+
+    local function nvShape(rec)
+        if type(rec) ~= "table" or rec.instrumental then return nil end
+        if type(rec.syncedLyrics) == "string" and #rec.syncedLyrics > 15 then
+            local parsed, st = Lyrics.parseLrc(rec.syncedLyrics, audioDur)
+            if st == "OK" and #parsed >= 3 then
+                return { cues = parsed, synced = true }
+            end
+        end
+        if type(rec.plainLyrics) == "string" and #rec.plainLyrics >= 15 then
+            local aligned, st = Lyrics.alignPlainLyrics(rec.plainLyrics, audioDur, nil)
+            if st == "OK" and #aligned >= 3 then
+                return { cues = aligned, synced = false }
+            end
+        end
+        return nil
+    end
+
+    local q = "track_name=" .. SRV.Http:UrlEncode(title)
+    if artist ~= "" then
+        q = q .. "&artist_name=" .. SRV.Http:UrlEncode(artist)
+    end
+
+    if artist ~= "" and audioDur and audioDur > 0 then
+        local direct = nvGet(LRCLIB .. "/get?" .. q .. "&duration=" .. tostring(math.floor(audioDur + 0.5)))
+        local hit = nvShape(direct)
+        if hit and hit.cues and #hit.cues >= 4 then
+            return hit
+        end
+    end
+
+    local list = nvGet(LRCLIB .. "/search?" .. (artist ~= "" and q or ("q=" .. SRV.Http:UrlEncode(title))))
+    if type(list) ~= "table" then return nil end
+
+    local bestHit, bestScore = nil, nil
+    for _, rec in ipairs(list) do
+        if type(rec) == "table" then
+            local hit = nvShape(rec)
+            if hit and hit.cues and #hit.cues >= 4 then
+                local score = (hit.synced and 100 or 0) + math.min(40, #hit.cues)
+                if audioDur and audioDur > 0 and tonumber(rec.duration) then
+                    score = score - math.min(60, math.abs(tonumber(rec.duration) - audioDur))
+                end
+                if not bestScore or score > bestScore then
+                    bestHit = hit
+                    bestScore = score
+                end
+            end
+        end
+    end
+    return bestHit
+end
+]]
+
+local NOVOLINE_LYRICS_FALLBACK = [[
+        -- SOURCE E2: Novoline LRCLIB Fallback Provider
+        if not finalCues and httpRequest and _G.WASOR_NovolineLyricsEnabled ~= false and Lyrics.fetchFromNovolineLrclib then
+            local nvHit = Lyrics.fetchFromNovolineLrclib(ident, Sound.TimeLength, songObj)
+            if nvHit and nvHit.cues and #nvHit.cues >= 3 then
+                finalCues = nvHit.cues
+                finalBadge = nvHit.synced and "LRCLIB (Novoline)" or "LRCLIB Plain (Novoline)"
+                finalTag = nvHit.synced and "nv-lrclib" or "nv-lrclib-plain"
+            end
+        end
+
+]]
+
+local function patchMusicPlayerCode(code)
+    if type(code) ~= "string" or code == "" then return code end
+    if code:find("fetchFromNovolineLrclib", 1, true) then return code end
+    _G.WASOR_NovolineLyricsEnabled = (S.MusicNovolineLyrics ~= false)
+
+    local patched = code
+    local loadAnchor = "function Lyrics.loadForSong(songObj, forceRefresh)"
+    local idxLoad = patched:find(loadAnchor, 1, true)
+    if idxLoad then
+        patched = patched:sub(1, idxLoad - 1) .. NOVOLINE_LYRICS_HELPER .. "\n" .. patched:sub(idxLoad)
+    end
+
+    local negAnchor = 'if State.noLyrics[cacheKey] then'
+    local idxNeg = patched:find(negAnchor, 1, true)
+    if idxNeg then
+        patched = patched:sub(1, idxNeg - 1)
+            .. 'if State.noLyrics[cacheKey] and not (_G.WASOR_NovolineLyricsEnabled ~= false and tostring(State.noLyrics[cacheKey]) == "UNKNOWN") then'
+            .. patched:sub(idxNeg + #negAnchor)
+    end
+
+    local sourceFAnchor = "-- SOURCE F: Speech-to-Text"
+    local idxF = patched:find(sourceFAnchor, 1, true)
+    if idxF then
+        patched = patched:sub(1, idxF - 1) .. NOVOLINE_LYRICS_FALLBACK .. patched:sub(idxF)
+    end
+
+    return patched
+end
+
 local function runMusicPlayer(forceReload)
     if isLoading then return end
     purgeLegacyFilesAndGuis(forceReload == true)
@@ -189,6 +317,7 @@ local function runMusicPlayer(forceReload)
     task.spawn(function()
         local code = fetchLatestSource()
         if code and code ~= "" and type(loadstring) == "function" then
+            code = patchMusicPlayerCode(code)
             local fn, err = loadstring(code)
             if fn then
                 local ok, runErr = pcall(fn)
@@ -251,6 +380,23 @@ end, function(drawer)
             local sound = getMusicSound()
             if sound then sound:Stop() end
         end)
+    end)
+
+    addToggleOption(drawer, "Novoline LRCLIB Provider", S.MusicNovolineLyrics ~= false, function(v)
+        S.MusicNovolineLyrics = v
+        _G.WASOR_NovolineLyricsEnabled = v
+        saveConfig()
+        notify("Novoline LRCLIB Provider: " .. (v and "ON" or "OFF"), State.currentThemeColor)
+    end)
+
+    addButtonOption(drawer, "Re-verify Track Lyrics", function()
+        local xp = type(getgenv) == "function" and getgenv().xzypPlayer or nil
+        if xp and xp.ReverifyLyrics then
+            pcall(xp.ReverifyLyrics)
+            notify("Re-fetching lyrics (with Novoline LRCLIB)...", Color3.fromRGB(130, 80, 255))
+        else
+            notify("Open Music Player and play a track first!", Color3.fromRGB(241, 196, 15))
+        end
     end)
 
     addButtonOption(drawer, "Force Update (GitHub)", function()

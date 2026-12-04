@@ -36,8 +36,24 @@ local function getSpoofContainers()
     return containers
 end
 
+local function isInsideWasorGui(obj)
+    local cur = obj
+    while cur do
+        local n = cur.Name
+        if n == "MeteorRobloxGUI" or n == "DiscordNetworkHub" or n == "WasorAccountInspector" or n == "WasorSpectateHud" or n == "WasorFreecamHud" or n == "WASOR_RewindGui" or n == "WASOR_PaperDollHUD" then
+            return true
+        end
+        if cur == (_G.WASOR_ScreenGui) then
+            return true
+        end
+        cur = cur.Parent
+    end
+    return false
+end
+
 local function hookObject(obj)
     if not S.RandomizeUIText then return end
+    if isInsideWasorGui(obj) then return end
     S.UISpoofObjects = S.UISpoofObjects or {}
     if S.UISpoofObjects[obj] then return end
 
@@ -56,14 +72,19 @@ local function hookObject(obj)
     local displayName = string.lower(LP.DisplayName)
 
     if string.find(lowerText, username, 1, true) or string.find(lowerText, displayName, 1, true) then
-        local data = {}
+        local data = { OriginalText = txt, Updating = false }
         pcall(function()
             data.Conn = obj:GetPropertyChangedSignal("Text"):Connect(function()
+                if data.Updating then return end
                 if not S.RandomizeUIText or not obj or not obj.Parent then
                     if data.Conn then data.Conn:Disconnect() end
                     if data.DestConn then data.DestConn:Disconnect() end
                     S.UISpoofObjects[obj] = nil
                     return
+                end
+                local curTxt = obj.Text
+                if curTxt ~= data.LastSpoofedText then
+                    data.OriginalText = curTxt
                 end
                 processUISpoofText(obj)
             end)
@@ -100,6 +121,13 @@ local function clearHooks()
     for obj, data in pairs(S.UISpoofObjects or {}) do
         if data.Conn then pcall(function() data.Conn:Disconnect() end) end
         if data.DestConn then pcall(function() data.DestConn:Disconnect() end) end
+        if obj and obj.Parent and data.OriginalText ~= nil then
+            pcall(function()
+                data.Updating = true
+                obj.Text = data.OriginalText
+                data.Updating = false
+            end)
+        end
     end
     S.UISpoofObjects = {}
 
@@ -137,7 +165,12 @@ local function startSpoofer()
     end)
 end
 
-registerModule("Player", "UI Name Spoof", 160, 50, true, S.RandomizeUIText, function(v)
+    Utils.registerCleanup("UINameSpoof", function()
+        S.RandomizeUIText = false
+        clearHooks()
+    end)
+
+    registerModule("Player", "UI Name Spoof", 160, 50, true, S.RandomizeUIText, function(v)
     S.RandomizeUIText = v
     if v then
         startSpoofer()
@@ -146,7 +179,7 @@ registerModule("Player", "UI Name Spoof", 160, 50, true, S.RandomizeUIText, func
     end
     saveConfig()
 end, function(drawer)
-    addTextboxOption(drawer, "Custom Spoof Text (Blank for Guest)", S.CustomUIText, function(txt)
+    local spoofBox = addTextboxOption(drawer, "Custom Spoof Text (Blank for Guest)", S.CustomUIText, function(txt)
         S.CustomUIText = txt
         for obj, _ in pairs(S.UISpoofObjects or {}) do
             if obj and obj.Parent then processUISpoofText(obj) end
@@ -154,6 +187,8 @@ end, function(drawer)
         scanAllContainers()
         saveConfig()
     end)
+    S.CustomUIText = S.CustomUIText or ""
+    if spoofBox and spoofBox.Set then spoofBox.Set(S.CustomUIText) end
 end, false)
 
 if S.RandomizeUIText then

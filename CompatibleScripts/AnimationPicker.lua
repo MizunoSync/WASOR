@@ -57,21 +57,20 @@ cleanAllPreviousInstances({
 	"StudioAnimationHub"
 })
 
-local VH = _G.VoidHub
+local VH = _G.VoidHub or (getgenv and getgenv().VoidHub) or (shared and shared.VoidHub)
 local isClassic = false
-local isWasorModern = false
+local isWasorModern = true
 
 if VH and VH.UI then
     if (VH.UI.themeColors and VH.UI.themeColors["Studio Classic"]) or (_G.WASOR_ScreenGui and _G.WASOR_ScreenGui:FindFirstChild("StudioTopRibbon")) then
         isClassic = true
-    else
-        isWasorModern = true
+        isWasorModern = false
     end
 end
 
 local StudioTheme
 if isWasorModern then
-    local curAccent = (VH.State and VH.State.currentThemeColor) or (VH.UI and VH.UI.themeColors and VH.UI.themeColors["Red"]) or Color3.fromRGB(218, 38, 38)
+    local curAccent = (VH and VH.State and VH.State.currentThemeColor) or (VH and VH.UI and VH.UI.themeColors and (VH.UI.themeColors["Red"] or VH.UI.themeColors["Galaxy"])) or Color3.fromRGB(218, 38, 38)
     StudioTheme = {
         isModern       = true,
         font           = Enum.Font.Gotham,
@@ -80,19 +79,19 @@ if isWasorModern then
         cornerRadius   = 6,
         borderSize     = 0,
         
-        windowBg       = Color3.fromRGB(18, 18, 22),
-        headerBg       = Color3.fromRGB(24, 24, 28),
-        panelBg        = Color3.fromRGB(22, 22, 26),
-        panelAlt       = Color3.fromRGB(16, 16, 18),
-        insetBg        = Color3.fromRGB(14, 14, 16),
-        categoryBg     = Color3.fromRGB(30, 30, 35),
-        cardBg         = Color3.fromRGB(26, 26, 30),
-        cardHover      = Color3.fromRGB(36, 36, 42),
-        border         = Color3.fromRGB(38, 38, 44),
-        borderSubtle   = Color3.fromRGB(48, 48, 54),
-        text           = Color3.fromRGB(240, 240, 245),
-        textMuted      = Color3.fromRGB(160, 160, 170),
-        textDim        = Color3.fromRGB(115, 115, 125),
+        windowBg       = Color3.fromRGB(9, 10, 14),
+        headerBg       = Color3.fromRGB(13, 14, 20),
+        panelBg        = Color3.fromRGB(14, 15, 21),
+        panelAlt       = Color3.fromRGB(12, 13, 18),
+        insetBg        = Color3.fromRGB(9, 10, 15),
+        categoryBg     = Color3.fromRGB(20, 22, 30),
+        cardBg         = Color3.fromRGB(16, 17, 24),
+        cardHover      = Color3.fromRGB(25, 27, 38),
+        border         = Color3.fromRGB(36, 38, 48),
+        borderSubtle   = Color3.fromRGB(48, 50, 62),
+        text           = Color3.fromRGB(240, 242, 248),
+        textMuted      = Color3.fromRGB(160, 165, 178),
+        textDim        = Color3.fromRGB(115, 120, 132),
         
         blue           = curAccent,
         blueHover      = Color3.fromRGB(math.clamp(math.floor(curAccent.R * 255 + 25), 0, 255), math.clamp(math.floor(curAccent.G * 255 + 25), 0, 255), math.clamp(math.floor(curAccent.B * 255 + 25), 0, 255)),
@@ -114,9 +113,9 @@ if isWasorModern then
 else
     StudioTheme = {
         isModern       = false,
-        font           = ThemeFont,
-        fontBold       = ThemeFontBold,
-        fontSemibold   = ThemeFontSemibold,
+        font           = Enum.Font.SourceSans,
+        fontBold       = Enum.Font.SourceSansBold,
+        fontSemibold   = Enum.Font.SourceSansSemibold,
         cornerRadius   = 0,
         borderSize     = 1,
         
@@ -151,9 +150,9 @@ else
         Bulk           = Color3.fromRGB(230, 180, 50),
     }
 end
-local ThemeFont = StudioTheme.font
-local ThemeFontSemibold = StudioTheme.fontSemibold
-local ThemeFontBold = StudioTheme.fontBold
+local ThemeFont = StudioTheme.font or Enum.Font.Gotham
+local ThemeFontSemibold = StudioTheme.fontSemibold or Enum.Font.GothamMedium
+local ThemeFontBold = StudioTheme.fontBold or Enum.Font.GothamBold
 
 
 -- Popular bundle IDs for instant fallback loading (All animation data & metadata is pulled live from Roblox)
@@ -328,11 +327,92 @@ local function makeStudioButton(parent, text, w, h, bg, fg)
 	return b
 end
 
+local CTheme = {
+	CARBON_URL = "https://i.imgur.com/y7SdbnI.png",
+	CARBON_PATHS = { "WASOR_Assets/carbon_bg.png", "WASOR/WASOR_Assets/carbon_bg.png", "WASORCLASSIC/WASOR_Assets/carbon_bg.png", "carbon_bg.png" },
+	targets = {},
+	accentTargets = {},
+	running = true,
+	assetCache = nil,
+}
+function CTheme.getCarbonAsset()
+	if CTheme.assetCache then return CTheme.assetCache end
+	if getcustomasset and isfile and readfile then
+		for _, p in ipairs(CTheme.CARBON_PATHS) do
+			local ok, ex = pcall(isfile, p)
+			if ok and ex then
+				local okA, uri = pcall(getcustomasset, p)
+				if okA and uri then CTheme.assetCache = uri; return uri end
+			end
+		end
+	end
+	if writefile and getcustomasset and game.HttpGet then
+		local ok, raw = pcall(function() return game:HttpGet(CTheme.CARBON_URL, true) end)
+		if ok and raw and #raw > 200 then
+			pcall(function() if makefolder and not isfolder("WASOR_Assets") then makefolder("WASOR_Assets") end end)
+			pcall(writefile, "WASOR_Assets/carbon_bg.png", raw)
+			local okA, uri = pcall(getcustomasset, "WASOR_Assets/carbon_bg.png")
+			if okA and uri then CTheme.assetCache = uri; return uri end
+		end
+	end
+	return nil
+end
+function CTheme.applyOutline(obj)
+	if not StudioTheme.isModern or not obj or (not obj:IsA("TextLabel") and not obj:IsA("TextButton")) then return end
+	local curS = VH and VH.State and VH.State.S
+	local mode = (curS and curS.UITextOutlineMode) or "Black Outline"
+	pcall(function()
+		if mode == "None" or mode == "None (No Outline)" then
+			obj.TextStrokeTransparency = 1
+		elseif mode == "Match Theme" or mode == "Match Menu Theme" then
+			obj.TextStrokeColor3 = StudioTheme.blue
+			obj.TextStrokeTransparency = 0.45
+		else
+			obj.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+			obj.TextStrokeTransparency = 0.28
+		end
+	end)
+end
+function CTheme.attachCarbon(parent, yOff, zIdx, classicT, glassT)
+	if not parent or not StudioTheme.isModern then return nil end
+	local img = Instance.new("ImageLabel")
+	img.Name = "CarbonBg"
+	img.Size = UDim2.new(1, 0, 1, -(yOff or 0))
+	img.Position = UDim2.new(0, 0, 0, yOff or 0)
+	img.BackgroundTransparency = 1
+	img.BorderSizePixel = 0
+	img.ScaleType = Enum.ScaleType.Crop
+	img.ImageColor3 = Color3.fromRGB(255, 255, 255)
+	local curS = VH and VH.State and VH.State.S
+	local isGlass = curS and curS.UITransparencyMode == "See-Through"
+	img.ImageTransparency = isGlass and (glassT or 0.24) or (classicT or 0.04)
+	img.ZIndex = zIdx or 1
+	img.Visible = false
+	img.Parent = parent
+	Instance.new("UICorner", img).CornerRadius = UDim.new(0, 8)
+	table.insert(CTheme.targets, { img = img, classic = classicT or 0.04, glass = glassT or 0.24 })
+	task.spawn(function()
+		local asset = CTheme.getCarbonAsset()
+		if asset and img and img.Parent then
+			img.Image = asset
+			local sNow = VH and VH.State and VH.State.S
+			local gNow = sNow and sNow.UITransparencyMode == "See-Through"
+			img.Visible = (not sNow) or (sNow.PanelCarbonBg ~= false)
+			img.ImageTransparency = gNow and (glassT or 0.24) or (classicT or 0.04)
+		end
+	end)
+	return img
+end
+
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "StudioAnimPackHub"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ScreenGui.Parent = targetGuiParent
+if StudioTheme.isModern then
+	for _, d in ipairs(ScreenGui:GetDescendants()) do CTheme.applyOutline(d) end
+	ScreenGui.DescendantAdded:Connect(CTheme.applyOutline)
+end
 
 local MainFrame = Instance.new("Frame")
 MainFrame.Name = "MainFrame"
@@ -344,7 +424,8 @@ if StudioTheme.isModern then
     Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 8)
     local s = Instance.new("UIStroke", MainFrame)
     s.Color = StudioTheme.border
-    s.Thickness = 1
+    s.Thickness = 1.2
+    table.insert(CTheme.accentTargets, s)
 else
     MainFrame.BorderSizePixel = 1
     MainFrame.BorderColor3 = StudioTheme.border
@@ -353,14 +434,21 @@ MainFrame.Visible = false
 MainFrame.Active = true
 MainFrame.ClipsDescendants = true
 MainFrame.Parent = ScreenGui
+CTheme.attachCarbon(MainFrame, 26, 1, 0.04, 0.24)
 
 local TopBar = Instance.new("Frame")
 TopBar.Name = "TopBar"
 TopBar.Size = UDim2.new(1, 0, 0, 26)
 TopBar.BackgroundColor3 = StudioTheme.headerBg
-TopBar.BorderSizePixel = 1
+TopBar.BorderSizePixel = StudioTheme.isModern and 0 or 1
 TopBar.BorderColor3 = StudioTheme.border
 TopBar.Parent = MainFrame
+if StudioTheme.isModern then
+	Instance.new("UICorner", TopBar).CornerRadius = UDim.new(0, 8)
+	local tbFill = Instance.new("Frame")
+	tbFill.Size = UDim2.new(1, 0, 0, 8); tbFill.Position = UDim2.new(0, 0, 1, -8)
+	tbFill.BackgroundColor3 = StudioTheme.headerBg; tbFill.BorderSizePixel = 0; tbFill.ZIndex = 1; tbFill.Parent = TopBar
+end
 
 local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -40, 1, 0)
@@ -371,18 +459,23 @@ Title.TextColor3 = StudioTheme.text
 Title.TextXAlignment = Enum.TextXAlignment.Left
 Title.Font = ThemeFontSemibold
 Title.TextSize = 13
+Title.ZIndex = 2
 Title.Parent = TopBar
 
 local CloseBtn = Instance.new("TextButton")
-CloseBtn.Size = UDim2.new(0, 26, 1, 0)
-CloseBtn.Position = UDim2.new(1, -26, 0, 0)
+CloseBtn.Size = StudioTheme.isModern and UDim2.new(0, 22, 0, 18) or UDim2.new(0, 26, 1, 0)
+CloseBtn.Position = StudioTheme.isModern and UDim2.new(1, -26, 0, 4) or UDim2.new(1, -26, 0, 0)
 CloseBtn.BackgroundColor3 = StudioTheme.headerBg
 CloseBtn.BorderSizePixel = 0
 CloseBtn.Text = "X"
 CloseBtn.TextColor3 = StudioTheme.textMuted
 CloseBtn.Font = ThemeFontBold
 CloseBtn.TextSize = 12
+CloseBtn.ZIndex = 2
 CloseBtn.Parent = TopBar
+if StudioTheme.isModern then
+	Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(0, 4)
+end
 
 CloseBtn.MouseEnter:Connect(function()
 	CloseBtn.BackgroundColor3 = StudioTheme.red
@@ -421,7 +514,8 @@ TabStrip.Name = "TabStrip"
 TabStrip.Size = UDim2.new(1, 0, 0, 26)
 TabStrip.Position = UDim2.new(0, 0, 0, 26)
 TabStrip.BackgroundColor3 = StudioTheme.tabInactive
-TabStrip.BorderSizePixel = 1
+TabStrip.BackgroundTransparency = StudioTheme.isModern and 0.28 or 0
+TabStrip.BorderSizePixel = StudioTheme.isModern and 0 or 1
 TabStrip.BorderColor3 = StudioTheme.border
 TabStrip.Parent = MainFrame
 
@@ -429,7 +523,8 @@ local CatalogTabBtn = Instance.new("TextButton")
 CatalogTabBtn.Size = UDim2.new(0.5, 0, 1, 0)
 CatalogTabBtn.Position = UDim2.new(0, 0, 0, 0)
 CatalogTabBtn.BackgroundColor3 = StudioTheme.tabActive
-CatalogTabBtn.BorderSizePixel = 1
+CatalogTabBtn.BackgroundTransparency = StudioTheme.isModern and 0.24 or 0
+CatalogTabBtn.BorderSizePixel = StudioTheme.isModern and 0 or 1
 CatalogTabBtn.BorderColor3 = StudioTheme.border
 CatalogTabBtn.Text = "Animation Packs"
 CatalogTabBtn.TextColor3 = StudioTheme.text
@@ -443,12 +538,14 @@ CatalogTabAccent.Position = UDim2.new(0, 0, 0, 0)
 CatalogTabAccent.BackgroundColor3 = StudioTheme.blue
 CatalogTabAccent.BorderSizePixel = 0
 CatalogTabAccent.Parent = CatalogTabBtn
+table.insert(CTheme.accentTargets, CatalogTabAccent)
 
 local FavTabBtn = Instance.new("TextButton")
 FavTabBtn.Size = UDim2.new(0.5, 0, 1, 0)
 FavTabBtn.Position = UDim2.new(0.5, 0, 0, 0)
 FavTabBtn.BackgroundColor3 = StudioTheme.tabInactive
-FavTabBtn.BorderSizePixel = 1
+FavTabBtn.BackgroundTransparency = StudioTheme.isModern and 0.35 or 0
+FavTabBtn.BorderSizePixel = StudioTheme.isModern and 0 or 1
 FavTabBtn.BorderColor3 = StudioTheme.border
 FavTabBtn.Text = "Favorites"
 FavTabBtn.TextColor3 = StudioTheme.textMuted
@@ -463,6 +560,7 @@ FavTabAccent.BackgroundColor3 = StudioTheme.blue
 FavTabAccent.BorderSizePixel = 0
 FavTabAccent.Visible = false
 FavTabAccent.Parent = FavTabBtn
+table.insert(CTheme.accentTargets, FavTabAccent)
 
 local FOOTER_H = 22
 local CatalogContainer = Instance.new("Frame")
@@ -502,9 +600,14 @@ FavTabBtn.MouseButton1Click:Connect(function() selectTab(false) end)
 local CatToolbar = Instance.new("Frame")
 CatToolbar.Size = UDim2.new(1, 0, 0, 32)
 CatToolbar.BackgroundColor3 = StudioTheme.panelAlt
-CatToolbar.BorderSizePixel = 1
+CatToolbar.BackgroundTransparency = StudioTheme.isModern and 0.25 or 0
+CatToolbar.BorderSizePixel = StudioTheme.isModern and 0 or 1
 CatToolbar.BorderColor3 = StudioTheme.border
 CatToolbar.Parent = CatalogContainer
+if StudioTheme.isModern then
+	Instance.new("UICorner", CatToolbar).CornerRadius = UDim.new(0, 5)
+	local ts = Instance.new("UIStroke", CatToolbar); ts.Color = StudioTheme.border; ts.Thickness = 1
+end
 
 local SearchBox = Instance.new("TextBox")
 SearchBox.Size = UDim2.new(0, 180, 0, 22)
@@ -530,9 +633,14 @@ RandomCatBtn.Position = UDim2.new(0, 270, 0, 5)
 local FavToolbar = Instance.new("Frame")
 FavToolbar.Size = UDim2.new(1, 0, 0, 32)
 FavToolbar.BackgroundColor3 = StudioTheme.panelAlt
-FavToolbar.BorderSizePixel = 1
+FavToolbar.BackgroundTransparency = StudioTheme.isModern and 0.25 or 0
+FavToolbar.BorderSizePixel = StudioTheme.isModern and 0 or 1
 FavToolbar.BorderColor3 = StudioTheme.border
 FavToolbar.Parent = FavContainer
+if StudioTheme.isModern then
+	Instance.new("UICorner", FavToolbar).CornerRadius = UDim.new(0, 5)
+	local fts = Instance.new("UIStroke", FavToolbar); fts.Color = StudioTheme.border; fts.Thickness = 1
+end
 
 local RandomFavBtn = makeStudioButton(FavToolbar, "Equip Random", 98, 22, StudioTheme.btnBg, StudioTheme.text)
 RandomFavBtn.Position = UDim2.new(0, 6, 0, 5)
@@ -545,10 +653,15 @@ local function CreateScrollFrame(parent)
 	Wrapper.Size = UDim2.new(1, 0, 1, -38)
 	Wrapper.Position = UDim2.new(0, 0, 0, 36)
 	Wrapper.BackgroundColor3 = StudioTheme.insetBg
-	Wrapper.BorderSizePixel = 1
+	Wrapper.BackgroundTransparency = StudioTheme.isModern and 0.42 or 0
+	Wrapper.BorderSizePixel = StudioTheme.isModern and 0 or 1
 	Wrapper.BorderColor3 = StudioTheme.border
 	Wrapper.ClipsDescendants = true
 	Wrapper.Parent = parent
+	if StudioTheme.isModern then
+		Instance.new("UICorner", Wrapper).CornerRadius = UDim.new(0, 6)
+		local ws = Instance.new("UIStroke", Wrapper); ws.Color = StudioTheme.border; ws.Thickness = 1
+	end
 
 	local Scroll = Instance.new("ScrollingFrame")
 	Scroll.Size = UDim2.new(1, -2, 1, -2)
@@ -586,9 +699,16 @@ Footer.Name = "StudioFooter"
 Footer.Size = UDim2.new(1, 0, 0, FOOTER_H)
 Footer.Position = UDim2.new(0, 0, 1, -FOOTER_H)
 Footer.BackgroundColor3 = StudioTheme.headerBg
-Footer.BorderSizePixel = 1
+Footer.BackgroundTransparency = 0
+Footer.BorderSizePixel = StudioTheme.isModern and 0 or 1
 Footer.BorderColor3 = StudioTheme.border
 Footer.Parent = MainFrame
+if StudioTheme.isModern then
+	Instance.new("UICorner", Footer).CornerRadius = UDim.new(0, 8)
+	local ftFill = Instance.new("Frame")
+	ftFill.Size = UDim2.new(1, 0, 0, 8); ftFill.Position = UDim2.new(0, 0, 0, 0)
+	ftFill.BackgroundColor3 = StudioTheme.headerBg; ftFill.BorderSizePixel = 0; ftFill.ZIndex = 1; ftFill.Parent = Footer
+end
 
 local StatusLabel = Instance.new("TextLabel")
 StatusLabel.BackgroundTransparency = 1
@@ -599,6 +719,7 @@ StatusLabel.TextColor3 = StudioTheme.textDim
 StatusLabel.TextSize = 11
 StatusLabel.Font = ThemeFont
 StatusLabel.TextXAlignment = Enum.TextXAlignment.Left
+StatusLabel.ZIndex = 2
 StatusLabel.Parent = Footer
 
 -- Dynamically pulls and extracts animation data from Roblox for ANY bundle ID or asset ID
@@ -843,12 +964,17 @@ local function CreatePackCard(pack, parentScroll)
 	local Card = Instance.new("Frame")
 	local numPackId = tonumber(pack.id)
 	local isSelected = (currentEquippedPackId and numPackId and numPackId == currentEquippedPackId)
-	Card.BackgroundColor3 = isSelected and Color3.fromRGB(32, 42, 58) or StudioTheme.cardBg
-	Card.BorderSizePixel = isSelected and 2 or 1
+	Card.BackgroundColor3 = isSelected and Color3.fromRGB(28, 34, 48) or StudioTheme.cardBg
+	Card.BackgroundTransparency = StudioTheme.isModern and 0.22 or 0
+	Card.BorderSizePixel = StudioTheme.isModern and 0 or (isSelected and 2 or 1)
 	Card.BorderColor3 = isSelected and StudioTheme.blue or StudioTheme.border
 	Card.ClipsDescendants = true
 	Card:SetAttribute("PackId", numPackId)
 	Card:SetAttribute("IsSelected", isSelected and true or false)
+	if StudioTheme.isModern then
+		Instance.new("UICorner", Card).CornerRadius = UDim.new(0, 6)
+		local cs = Instance.new("UIStroke", Card); cs.Color = isSelected and StudioTheme.blue or StudioTheme.border; cs.Thickness = isSelected and 1.5 or 1
+	end
 
 	local ActiveBadge = Instance.new("Frame")
 	ActiveBadge.Name = "ActiveBadge"
@@ -1243,8 +1369,12 @@ SearchBox.FocusLost:Connect(function(enterPressed)
 end)
 
 local keyConn = UserInputService.InputBegan:Connect(function(input, processed)
-	if not processed and input.KeyCode == Enum.KeyCode.Comma then
-		MainFrame.Visible = not MainFrame.Visible
+	if not processed then
+		local curS = VH and VH.State and VH.State.S
+		local bindKey = (curS and curS.AnimPickerKey) or Enum.KeyCode.Comma
+		if bindKey ~= Enum.KeyCode.Unknown and input.KeyCode == bindKey then
+			MainFrame.Visible = not MainFrame.Visible
+		end
 	end
 end)
 table.insert(activeConnections, keyConn)
@@ -1277,9 +1407,49 @@ local charConn = LocalPlayer.CharacterAdded:Connect(function(char)
 end)
 table.insert(activeConnections, charConn)
 
+if StudioTheme.isModern then
+	task.spawn(function()
+		local lastSig = ""
+		while CTheme.running and ScreenGui and ScreenGui.Parent do
+			task.wait(0.3)
+			local st = VH and VH.State
+			local curS = st and st.S
+			local c = st and st.currentThemeColor
+			local carbTint = (VH and VH.UI and VH.UI.getCarbonTintColor) and VH.UI.getCarbonTintColor() or Color3.fromRGB(255, 255, 255)
+			local sig = tostring(c) .. "|" .. tostring(carbTint) .. "|" .. tostring((not curS) or (curS.PanelCarbonBg ~= false)) .. "|" .. tostring(curS and curS.UITransparencyMode or "Classic") .. "|" .. tostring(curS and curS.UITextOutlineMode or "Black Outline")
+			if sig ~= lastSig then
+				lastSig = sig
+				if c and (c.R > 0 or c.G > 0 or c.B > 0) then StudioTheme.blue = c end
+				local showCarb = (not curS) or (curS.PanelCarbonBg ~= false)
+				local isGlass = curS and curS.UITransparencyMode == "See-Through"
+				if MainFrame and MainFrame.Parent then
+					MainFrame.BackgroundTransparency = isGlass and (showCarb and 0.14 or 0.24) or 0
+				end
+				for _, t in ipairs(CTheme.targets) do
+					if t.img and t.img.Parent then
+						t.img.Visible = showCarb and (t.img.Image ~= "")
+						t.img.ImageTransparency = isGlass and t.glass or t.classic
+						t.img.ImageColor3 = carbTint
+					end
+				end
+				for _, acc in ipairs(CTheme.accentTargets) do
+					if acc and acc.Parent then
+						if acc:IsA("UIStroke") then acc.Color = StudioTheme.border
+						else acc.BackgroundColor3 = StudioTheme.blue end
+					end
+				end
+				if ScreenGui then
+					for _, d in ipairs(ScreenGui:GetDescendants()) do CTheme.applyOutline(d) end
+				end
+			end
+		end
+	end)
+end
+
 FetchCatalog()
 
 env._AnimPackHubCleanup = function()
+	CTheme.running = false
 	for _, conn in ipairs(activeConnections) do
 		pcall(function() conn:Disconnect() end)
 	end

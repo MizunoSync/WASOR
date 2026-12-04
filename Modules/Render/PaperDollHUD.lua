@@ -942,17 +942,23 @@ local function initPaperDollHUD()
     local parentGui = Instance.new("ScreenGui")
     parentGui.Name = "WASOR_PaperDollHUD"
     parentGui.ResetOnSpawn = false
+    parentGui.IgnoreGuiInset = true
     parentGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     parentGui.Parent = getGuiParent()
     hudScreenGui = parentGui
 
     local baseW, baseH = 120, 160
     local scale = S.PaperDollScale or 1.0
+    if S.PaperDollX == 20 and S.PaperDollY == 60 then
+        S.PaperDollX = 16
+        S.PaperDollY = -20
+    end
 
     hudFrame = Instance.new("Frame")
     hudFrame.Name = "PaperDollContainer"
+    hudFrame.AnchorPoint = Vector2.new(0, 1)
     hudFrame.Size = UDim2.new(0, math.round(baseW * scale), 0, math.round(baseH * scale))
-    hudFrame.Position = UDim2.new(0, S.PaperDollX or 20, 0, S.PaperDollY or 60)
+    hudFrame.Position = UDim2.new(0, S.PaperDollX or 16, 1, S.PaperDollY or -20)
     hudFrame.BackgroundTransparency = 1
     hudFrame.BorderSizePixel = 0
     hudFrame.ClipsDescendants = false
@@ -1212,11 +1218,11 @@ end, function(drawer)
         if viewToggleBtn then viewToggleBtn.Text = "⟲ " .. S.PaperDollViewMode end
         saveConfig()
     end)
-    addButtonOption(drawer, "Reset HUD Position (Top-Left)", function()
-        S.PaperDollX = 20
-        S.PaperDollY = 60
+    addButtonOption(drawer, "Reset HUD Position (Bottom-Left)", function()
+        S.PaperDollX = 16
+        S.PaperDollY = -20
         if hudFrame then
-            hudFrame.Position = UDim2.new(0, 20, 0, 60)
+            hudFrame.Position = UDim2.new(0, 16, 1, -20)
         end
         saveConfig()
     end)

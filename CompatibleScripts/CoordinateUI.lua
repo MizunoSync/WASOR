@@ -64,21 +64,20 @@ local uiVisible = true
 local reopenButton = nil
 local activeConnections = {}
 
-local VH = _G.VoidHub
+local VH = _G.VoidHub or (getgenv and getgenv().VoidHub) or (shared and shared.VoidHub)
 local isClassic = false
-local isWasorModern = false
+local isWasorModern = true
 
 if VH and VH.UI then
     if (VH.UI.themeColors and VH.UI.themeColors["Studio Classic"]) or (_G.WASOR_ScreenGui and _G.WASOR_ScreenGui:FindFirstChild("StudioTopRibbon")) then
         isClassic = true
-    else
-        isWasorModern = true
+        isWasorModern = false
     end
 end
 
 local StudioTheme
 if isWasorModern then
-    local curAccent = (VH.State and VH.State.currentThemeColor) or (VH.UI and VH.UI.themeColors and VH.UI.themeColors["Red"]) or Color3.fromRGB(218, 38, 38)
+    local curAccent = (VH and VH.State and VH.State.currentThemeColor) or (VH and VH.UI and VH.UI.themeColors and (VH.UI.themeColors["Red"] or VH.UI.themeColors["Galaxy"])) or Color3.fromRGB(218, 38, 38)
     StudioTheme = {
         isModern       = true,
         font           = Enum.Font.Gotham,
@@ -87,19 +86,19 @@ if isWasorModern then
         cornerRadius   = 6,
         borderSize     = 0,
         
-        windowBg       = Color3.fromRGB(18, 18, 22),
-        headerBg       = Color3.fromRGB(24, 24, 28),
-        panelBg        = Color3.fromRGB(22, 22, 26),
-        panelAlt       = Color3.fromRGB(16, 16, 18),
-        insetBg        = Color3.fromRGB(14, 14, 16),
-        categoryBg     = Color3.fromRGB(30, 30, 35),
-        cardBg         = Color3.fromRGB(26, 26, 30),
-        cardHover      = Color3.fromRGB(36, 36, 42),
-        border         = Color3.fromRGB(38, 38, 44),
-        borderSubtle   = Color3.fromRGB(48, 48, 54),
-        text           = Color3.fromRGB(240, 240, 245),
-        textMuted      = Color3.fromRGB(160, 160, 170),
-        textDim        = Color3.fromRGB(115, 115, 125),
+        windowBg       = Color3.fromRGB(9, 10, 14),
+        headerBg       = Color3.fromRGB(13, 14, 20),
+        panelBg        = Color3.fromRGB(14, 15, 21),
+        panelAlt       = Color3.fromRGB(12, 13, 18),
+        insetBg        = Color3.fromRGB(9, 10, 15),
+        categoryBg     = Color3.fromRGB(20, 22, 30),
+        cardBg         = Color3.fromRGB(16, 17, 24),
+        cardHover      = Color3.fromRGB(25, 27, 38),
+        border         = Color3.fromRGB(36, 38, 48),
+        borderSubtle   = Color3.fromRGB(48, 50, 62),
+        text           = Color3.fromRGB(240, 242, 248),
+        textMuted      = Color3.fromRGB(160, 165, 178),
+        textDim        = Color3.fromRGB(115, 120, 132),
         
         blue           = curAccent,
         blueHover      = Color3.fromRGB(math.clamp(math.floor(curAccent.R * 255 + 25), 0, 255), math.clamp(math.floor(curAccent.G * 255 + 25), 0, 255), math.clamp(math.floor(curAccent.B * 255 + 25), 0, 255)),
@@ -121,9 +120,9 @@ if isWasorModern then
 else
     StudioTheme = {
         isModern       = false,
-        font           = ThemeFont,
-        fontBold       = ThemeFontBold,
-        fontSemibold   = ThemeFontSemibold,
+        font           = Enum.Font.SourceSans,
+        fontBold       = Enum.Font.SourceSansBold,
+        fontSemibold   = Enum.Font.SourceSansSemibold,
         cornerRadius   = 0,
         borderSize     = 1,
         
@@ -158,9 +157,89 @@ else
         Bulk           = Color3.fromRGB(230, 180, 50),
     }
 end
-local ThemeFont = StudioTheme.font
-local ThemeFontSemibold = StudioTheme.fontSemibold
-local ThemeFontBold = StudioTheme.fontBold
+local ThemeFont = StudioTheme.font or Enum.Font.Gotham
+local ThemeFontSemibold = StudioTheme.fontSemibold or Enum.Font.GothamMedium
+local ThemeFontBold = StudioTheme.fontBold or Enum.Font.GothamBold
+
+local CTheme = {
+	CARBON_URL = "https://i.imgur.com/y7SdbnI.png",
+	CARBON_PATHS = { "WASOR_Assets/carbon_bg.png", "WASOR/WASOR_Assets/carbon_bg.png", "WASORCLASSIC/WASOR_Assets/carbon_bg.png", "carbon_bg.png" },
+	targets = {},
+	running = true,
+	assetCache = nil,
+}
+function CTheme.getCarbonAsset()
+	if CTheme.assetCache then return CTheme.assetCache end
+	if getcustomasset and isfile and readfile then
+		for _, p in ipairs(CTheme.CARBON_PATHS) do
+			local ok, ex = pcall(isfile, p)
+			if ok and ex then
+				local okA, uri = pcall(getcustomasset, p)
+				if okA and uri then CTheme.assetCache = uri; return uri end
+			end
+		end
+	end
+	if writefile and getcustomasset and game.HttpGet then
+		local ok, raw = pcall(function() return game:HttpGet(CTheme.CARBON_URL, true) end)
+		if ok and raw and #raw > 200 then
+			pcall(function() if makefolder and not isfolder("WASOR_Assets") then makefolder("WASOR_Assets") end end)
+			pcall(writefile, "WASOR_Assets/carbon_bg.png", raw)
+			local okA, uri = pcall(getcustomasset, "WASOR_Assets/carbon_bg.png")
+			if okA and uri then CTheme.assetCache = uri; return uri end
+		end
+	end
+	return nil
+end
+function CTheme.applyOutline(obj)
+	if not StudioTheme.isModern or not obj or (not obj:IsA("TextLabel") and not obj:IsA("TextButton")) then return end
+	local curS = VH and VH.State and VH.State.S
+	local mode = (curS and curS.UITextOutlineMode) or "Black Outline"
+	pcall(function()
+		if mode == "None" or mode == "None (No Outline)" then
+			obj.TextStrokeTransparency = 1
+		elseif mode == "Match Theme" or mode == "Match Menu Theme" then
+			obj.TextStrokeColor3 = StudioTheme.blue
+			obj.TextStrokeTransparency = 0.45
+		else
+			obj.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+			obj.TextStrokeTransparency = 0.28
+		end
+	end)
+end
+function CTheme.attachCarbon(parent, yOff, zIdx, classicT, glassT)
+	if not parent or not StudioTheme.isModern then return nil end
+	local img = Instance.new("ImageLabel")
+	img.Name = "CarbonBg"
+	img.Size = UDim2.new(1, 0, 1, -(yOff or 0))
+	img.Position = UDim2.new(0, 0, 0, yOff or 0)
+	img.BackgroundTransparency = 1
+	img.BorderSizePixel = 0
+	img.ScaleType = Enum.ScaleType.Crop
+	img.ImageColor3 = Color3.fromRGB(255, 255, 255)
+	local curS = VH and VH.State and VH.State.S
+	local isGlass = curS and curS.UITransparencyMode == "See-Through"
+	img.ImageTransparency = isGlass and (glassT or 0.24) or (classicT or 0.04)
+	img.ZIndex = zIdx or 1
+	img.Visible = false
+	img.Parent = parent
+	Instance.new("UICorner", img).CornerRadius = UDim.new(0, 8)
+	table.insert(CTheme.targets, { img = img, classic = classicT or 0.04, glass = glassT or 0.24 })
+	task.spawn(function()
+		local asset = CTheme.getCarbonAsset()
+		if asset and img and img.Parent then
+			img.Image = asset
+			local sNow = VH and VH.State and VH.State.S
+			local gNow = sNow and sNow.UITransparencyMode == "See-Through"
+			img.Visible = (not sNow) or (sNow.PanelCarbonBg ~= false)
+			img.ImageTransparency = gNow and (glassT or 0.24) or (classicT or 0.04)
+		end
+	end)
+	return img
+end
+if StudioTheme.isModern and screenGui then
+	for _, d in ipairs(screenGui:GetDescendants()) do CTheme.applyOutline(d) end
+	screenGui.DescendantAdded:Connect(CTheme.applyOutline)
+end
 
 
 local TITLE_H = 26
@@ -366,7 +445,7 @@ if StudioTheme.isModern then
     Instance.new("UICorner", panel).CornerRadius = UDim.new(0, 8)
     local s = Instance.new("UIStroke", panel)
     s.Color = StudioTheme.border
-    s.Thickness = 1
+    s.Thickness = 1.2
 else
     panel.BorderSizePixel = 1
     panel.BorderColor3 = StudioTheme.border
@@ -374,6 +453,7 @@ end
 panel.Active = true
 panel.ClipsDescendants = true
 panel.Parent = screenGui
+CTheme.attachCarbon(panel, TITLE_H, 1, 0.04, 0.24)
 
 local sizeConstraint = Instance.new("UISizeConstraint")
 sizeConstraint.MinSize = Vector2.new(MIN_W, MIN_H)
@@ -384,9 +464,15 @@ local titleBar = Instance.new("Frame")
 titleBar.Name = "StudioTitleBar"
 titleBar.Size = UDim2.new(1, 0, 0, TITLE_H)
 titleBar.BackgroundColor3 = StudioTheme.headerBg
-titleBar.BorderSizePixel = 1
+titleBar.BorderSizePixel = StudioTheme.isModern and 0 or 1
 titleBar.BorderColor3 = StudioTheme.border
 titleBar.Parent = panel
+if StudioTheme.isModern then
+	Instance.new("UICorner", titleBar).CornerRadius = UDim.new(0, 8)
+	local tbFill = Instance.new("Frame")
+	tbFill.Size = UDim2.new(1, 0, 0, 8); tbFill.Position = UDim2.new(0, 0, 1, -8)
+	tbFill.BackgroundColor3 = StudioTheme.headerBg; tbFill.BorderSizePixel = 0; tbFill.ZIndex = 1; tbFill.Parent = titleBar
+end
 
 local title = Instance.new("TextLabel")
 title.BackgroundTransparency = 1
@@ -397,18 +483,23 @@ title.TextColor3 = StudioTheme.text
 title.TextSize = 13
 title.Font = ThemeFontSemibold
 title.TextXAlignment = Enum.TextXAlignment.Left
+title.ZIndex = 2
 title.Parent = titleBar
 
 local closeBtn = Instance.new("TextButton")
-closeBtn.Size = UDim2.new(0, 26, 1, 0)
-closeBtn.Position = UDim2.new(1, -26, 0, 0)
+closeBtn.Size = StudioTheme.isModern and UDim2.new(0, 22, 0, 18) or UDim2.new(0, 26, 1, 0)
+closeBtn.Position = StudioTheme.isModern and UDim2.new(1, -26, 0, 4) or UDim2.new(1, -26, 0, 0)
 closeBtn.BackgroundColor3 = StudioTheme.headerBg
 closeBtn.BorderSizePixel = 0
 closeBtn.Text = "X"
 closeBtn.TextColor3 = StudioTheme.textMuted
 closeBtn.Font = ThemeFontBold
 closeBtn.TextSize = 12
+closeBtn.ZIndex = 2
 closeBtn.Parent = titleBar
+if StudioTheme.isModern then
+	Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 4)
+end
 
 closeBtn.MouseEnter:Connect(function()
 	closeBtn.BackgroundColor3 = StudioTheme.red
@@ -453,7 +544,8 @@ local ribbon = Instance.new("Frame")
 ribbon.Name = "StudioRibbon"
 ribbon.Size = UDim2.new(1, 0, 0, RIBBON_H)
 ribbon.BackgroundColor3 = StudioTheme.panelAlt
-ribbon.BorderSizePixel = 1
+ribbon.BackgroundTransparency = StudioTheme.isModern and 0.24 or 0
+ribbon.BorderSizePixel = StudioTheme.isModern and 0 or 1
 ribbon.BorderColor3 = StudioTheme.border
 ribbon.Parent = content
 
@@ -502,7 +594,8 @@ local categoryBar = Instance.new("Frame")
 categoryBar.Size = UDim2.new(1, 0, 0, 20)
 categoryBar.Position = UDim2.new(0, 0, 0, RIBBON_H + 3)
 categoryBar.BackgroundColor3 = StudioTheme.panelBg
-categoryBar.BorderSizePixel = 1
+categoryBar.BackgroundTransparency = StudioTheme.isModern and 0.24 or 0
+categoryBar.BorderSizePixel = StudioTheme.isModern and 0 or 1
 categoryBar.BorderColor3 = StudioTheme.border
 categoryBar.Parent = content
 
@@ -532,10 +625,15 @@ listViewport.Name = "StudioListViewport"
 listViewport.Size = UDim2.new(1, 0, 1, -(RIBBON_H + 26))
 listViewport.Position = UDim2.new(0, 0, 0, RIBBON_H + 25)
 listViewport.BackgroundColor3 = StudioTheme.insetBg
-listViewport.BorderSizePixel = 1
+listViewport.BackgroundTransparency = StudioTheme.isModern and 0.38 or 0
+listViewport.BorderSizePixel = StudioTheme.isModern and 0 or 1
 listViewport.BorderColor3 = StudioTheme.border
 listViewport.ClipsDescendants = true
 listViewport.Parent = content
+if StudioTheme.isModern then
+	Instance.new("UICorner", listViewport).CornerRadius = UDim.new(0, 6)
+	local vs = Instance.new("UIStroke", listViewport); vs.Color = StudioTheme.border; vs.Thickness = 1
+end
 
 local rowsHolder = Instance.new("Frame")
 rowsHolder.Size = UDim2.new(1, 0, 1, 0)
@@ -567,9 +665,16 @@ footer.Name = "StudioFooter"
 footer.Size = UDim2.new(1, 0, 0, FOOTER_H)
 footer.Position = UDim2.new(0, 0, 1, -FOOTER_H)
 footer.BackgroundColor3 = StudioTheme.headerBg
-footer.BorderSizePixel = 1
+footer.BackgroundTransparency = 0
+footer.BorderSizePixel = StudioTheme.isModern and 0 or 1
 footer.BorderColor3 = StudioTheme.border
 footer.Parent = panel
+if StudioTheme.isModern then
+	Instance.new("UICorner", footer).CornerRadius = UDim.new(0, 8)
+	local ftFill = Instance.new("Frame")
+	ftFill.Size = UDim2.new(1, 0, 0, 8); ftFill.Position = UDim2.new(0, 0, 0, 0)
+	ftFill.BackgroundColor3 = StudioTheme.headerBg; ftFill.BorderSizePixel = 0; ftFill.ZIndex = 1; ftFill.Parent = footer
+end
 
 local saveStatus = Instance.new("TextLabel")
 saveStatus.BackgroundTransparency = 1
@@ -580,18 +685,21 @@ saveStatus.TextColor3 = StudioTheme.textDim
 saveStatus.TextSize = 11
 saveStatus.Font = ThemeFont
 saveStatus.TextXAlignment = Enum.TextXAlignment.Left
+saveStatus.ZIndex = 2
 saveStatus.Parent = footer
 
 local resizeGrip = Instance.new("TextButton")
 resizeGrip.Size = UDim2.new(0, 18, 0, 18)
 resizeGrip.AnchorPoint = Vector2.new(1, 1)
-resizeGrip.Position = UDim2.new(1, -1, 1, -1)
+resizeGrip.Position = StudioTheme.isModern and UDim2.new(1, -4, 1, -2) or UDim2.new(1, -1, 1, -1)
 resizeGrip.BackgroundColor3 = StudioTheme.headerBg
+resizeGrip.BackgroundTransparency = StudioTheme.isModern and 1 or 0
 resizeGrip.BorderSizePixel = 0
 resizeGrip.Text = "//"
 resizeGrip.TextColor3 = StudioTheme.textDim
 resizeGrip.TextSize = 11
 resizeGrip.Font = ThemeFontBold
+resizeGrip.ZIndex = 3
 resizeGrip.Parent = panel
 
 local resizing = false
@@ -978,7 +1086,41 @@ if not isMobile then
 	table.insert(activeConnections, keyConn)
 end
 
+if StudioTheme.isModern then
+	task.spawn(function()
+		local lastSig = ""
+		while CTheme.running and screenGui and screenGui.Parent do
+			task.wait(0.3)
+			local st = VH and VH.State
+			local curS = st and st.S
+			local c = st and st.currentThemeColor
+			local carbTint = (VH and VH.UI and VH.UI.getCarbonTintColor) and VH.UI.getCarbonTintColor() or Color3.fromRGB(255, 255, 255)
+			local sig = tostring(c) .. "|" .. tostring(carbTint) .. "|" .. tostring((not curS) or (curS.PanelCarbonBg ~= false)) .. "|" .. tostring(curS and curS.UITransparencyMode or "Classic") .. "|" .. tostring(curS and curS.UITextOutlineMode or "Black Outline")
+			if sig ~= lastSig then
+				lastSig = sig
+				if c and (c.R > 0 or c.G > 0 or c.B > 0) then StudioTheme.blue = c end
+				local showCarb = (not curS) or (curS.PanelCarbonBg ~= false)
+				local isGlass = curS and curS.UITransparencyMode == "See-Through"
+				if panel and panel.Parent then
+					panel.BackgroundTransparency = isGlass and (showCarb and 0.14 or 0.24) or 0
+				end
+				for _, t in ipairs(CTheme.targets) do
+					if t.img and t.img.Parent then
+						t.img.Visible = showCarb and (t.img.Image ~= "")
+						t.img.ImageTransparency = isGlass and t.glass or t.classic
+						t.img.ImageColor3 = carbTint
+					end
+				end
+				if screenGui then
+					for _, d in ipairs(screenGui:GetDescendants()) do CTheme.applyOutline(d) end
+				end
+			end
+		end
+	end)
+end
+
 env._CoordinateGuiCleanup = function()
+	CTheme.running = false
 	for _, conn in ipairs(activeConnections) do
 		pcall(function() conn:Disconnect() end)
 	end

@@ -19,6 +19,18 @@ local addButtonOption = UI.addButtonOption
 local saveConfig = VH.Config.saveConfig
 
 registerModule("Player", "Custom Idle Animation", 160, 50, true, S.CustomIdleAnim, function(v) S.CustomIdleAnim = v; if LP.Character then applyCustomIdle(LP.Character) end; saveConfig() end, function(drawer)
-    addTextboxOption(drawer, "Animation ID", "rbxassetid://507766666", function(txt) S.CustomIdleID = txt; if S.CustomIdleAnim and LP.Character then applyCustomIdle(LP.Character) end; saveConfig() end)
-    addButtonOption(drawer, "Load Random Preset", function() S.CustomIdleID = animPresets[math.random(1, #animPresets)]; if S.CustomIdleAnim and LP.Character then applyCustomIdle(LP.Character) end; saveConfig(); notify("Loaded random animation preset!", Color3.fromRGB(50, 195, 75)) end)
+    local idBox = addTextboxOption(drawer, "Animation ID", "rbxassetid://507766666", function(txt)
+        local cleaned = tostring(txt or ""):gsub("%s+", "")
+        if cleaned:match("^%d+$") then cleaned = "rbxassetid://" .. cleaned end
+        S.CustomIdleID = cleaned
+        if S.CustomIdleAnim and LP.Character then applyCustomIdle(LP.Character) end
+        saveConfig()
+    end, S.CustomIdleID or "")
+    addButtonOption(drawer, "Load Random Preset", function()
+        S.CustomIdleID = animPresets[math.random(1, #animPresets)]
+        if idBox and idBox.Set then idBox.Set(S.CustomIdleID) end
+        if S.CustomIdleAnim and LP.Character then applyCustomIdle(LP.Character) end
+        saveConfig()
+        notify("Loaded random animation preset!", Color3.fromRGB(50, 195, 75))
+    end)
 end, false)

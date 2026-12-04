@@ -13,7 +13,7 @@ local addKeybindOption = UI.addKeybindOption
 
 local saveConfig = VH.Config.saveConfig
 
-registerModule("Misc", "Settings & Keybinds", 720, 50, false, false, nil, function(drawer)
+registerModule("Misc", "Settings & Broad-Keybinds", 720, 50, false, false, nil, function(drawer)
     addToggleOption(drawer, "Auto-Reinject", S.AutoReinject, function(v) S.AutoReinject = v; saveConfig(); setupAutoReinject() end)
     addToggleOption(drawer, "Join/Leave Toasts", S.JoinLeaveToasts, function(v) S.JoinLeaveToasts = v; saveConfig() end)
     addKeybindOption(drawer, "Fly Bind", S.FlyKey, function(k) S.FlyKey = k; saveConfig() end)

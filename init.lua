@@ -1,6 +1,6 @@
 local _loaderNow = tick()
 if _G.WASOR_Loading == true and _G.WASOR_LoadingTime and (_loaderNow - _G.WASOR_LoadingTime) < 15 then
-    warn("[WASOR 4.9] Injection already in progress. Aborting duplicate execution.")
+    warn("[WASOR 5.0] Injection already in progress. Aborting duplicate execution.")
     return
 end
 
@@ -52,7 +52,7 @@ if isReloadingSession then
     _G.WASOR_Loaded = nil
     _G.WASOR_Reloading = nil
     _G.WASOR_IsReloading = nil
-    print("[WASOR 4.9] Existing instance detected. Cleaned up and reloading...")
+    print("[WASOR 5.0] Existing instance detected. Cleaned up and reloading...")
 end
 
 if _G.VoidHub and type(_G.VoidHub) == "table" and _G.VoidHub.Cleanup and _G.VoidHub.Cleanup.cleanupAll then
@@ -132,6 +132,7 @@ end)
 
 _G.VoidHub = {}
 local VH = _G.VoidHub
+if getgenv then pcall(function() getgenv().VoidHub = VH end) end
 
 local CoreModules = {
     "Core/Services",
@@ -208,6 +209,8 @@ local Modules = {
     "Modules/Combat/FlingPlayer",
     "Modules/Combat/FlingAll",
     "Modules/Combat/WalkFling",
+    "Modules/Combat/AnnoyPlayer",
+    "Modules/Combat/AntiKnockback",
 
     "Modules/Player/ResetCharacter",
     "Modules/Player/InstantRespawn",
@@ -225,6 +228,9 @@ local Modules = {
     "Modules/Player/HatDrop",
     "Modules/Player/ReturnByDeath",
     "Modules/Player/PlayerChecker",
+    "Modules/Player/AntiTrip",
+    "Modules/Player/Fakeout",
+    "Modules/Player/NilCharacter",
 
     "Modules/Movement/SpeedModification",
     "Modules/Movement/SprintSpeedBoost",
@@ -251,6 +257,12 @@ local Modules = {
     "Modules/Movement/AntiSit",
     "Modules/Movement/HeadSit",
     "Modules/Movement/AirSwim",
+    "Modules/Movement/FlashbackRewind",
+    "Modules/Movement/SkyPush",
+    "Modules/Movement/BackpackCarry",
+    "Modules/Movement/ShoulderSit",
+    "Modules/Movement/Dash",
+    "Modules/Movement/Drift",
 
     "Modules/Render/ESPBoxOutlines",
     "Modules/Render/ESPPreview",
@@ -267,6 +279,7 @@ local Modules = {
     "Modules/Render/NetworkUserTags",
     "Modules/Render/MapXRay",
     "Modules/Render/NoFog",
+    "Modules/Render/ClearVision",
     "Modules/Render/No3DRendering",
     "Modules/Render/LagReducer",
     "Modules/Render/FullBrightMode",
@@ -278,6 +291,8 @@ local Modules = {
     "Modules/Render/AudioVisualizer",
     "Modules/Render/ViewportESP",
     "Modules/Render/HeadsUpOverheads",
+    "Modules/Render/UltraShaders",
+    "Modules/Render/NPCESP",
 
     "Modules/World/InstantPrompts",
     "Modules/World/FireAllPrompts",
@@ -292,6 +307,7 @@ local Modules = {
     "Modules/World/DestroySeats",
     "Modules/World/AntiVoidNet",
     "Modules/World/FireTouchinterests",
+    "Modules/World/Blackhole",
 
     "Modules/Misc/ServerControls",
     "Modules/Misc/FavoritesManager",
@@ -306,7 +322,10 @@ local Modules = {
     "Modules/Misc/NetworkChatHub",
     "Modules/Misc/SaveGame",
     "Modules/Misc/MusicPlayer",
-    "Modules/Misc/RobloxVersion"
+    "Modules/Misc/RobloxVersion",
+    "Modules/Misc/AdonisBypass",
+    "Modules/Misc/ChatEdit",
+    "Modules/Misc/VCBooster"
 }
 
 local success, err = pcall(function()
@@ -332,11 +351,6 @@ local success, err = pcall(function()
     if VH.UI and VH.UI.updateAllModuleVisuals then
         pcall(VH.UI.updateAllModuleVisuals)
     end
-
-    local c = VH.UI and VH.UI.GetMainContainer and VH.UI.GetMainContainer()
-    if c and VH.State and VH.State.uiVisible ~= false and VH.State.S and VH.State.S.EulaAccepted == true then
-        c.Visible = true
-    end
 end)
 
 if not success then
@@ -352,3 +366,6 @@ _G.WASOR_Loading = false
 _G.WASOR_Loaded = true
 _G.WASOR_IsReloading = nil
 _G.WASOR_LoadingTime = nil
+if success and VH.UI and VH.UI.startPostLoadSequence then
+    pcall(VH.UI.startPostLoadSequence)
+end

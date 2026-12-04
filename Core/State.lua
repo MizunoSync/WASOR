@@ -49,6 +49,7 @@ State.currentThemeColor = Color3.fromRGB(0, 0, 0)
 State.currentThemeGradientColor = Color3.fromRGB(0, 0, 0)
 State.networkTagsRunning = false
 State.networkTagsPool = {}
+State.activeNetworkUsersInServer = {}
 
 State.animPresets = {
     "rbxassetid://507766666", "rbxassetid://3136051937", "rbxassetid://5554218935",
@@ -70,7 +71,7 @@ State.S = {
     UltraInstinct = false, UltraInstinctRadius = 12, UltraInstinctAntiClip = false, UltraInstinctSolidGround = false, UltraInstinctTeamCheck = false, UltraInstinctCooldown = 0, UltraInstinctOnlyApproaching = false,
     OverheadInfo = false, OverheadTeamCheck = false, OverheadMaxDistance = 300,
     AimbotActive = false, AimbotTeamCheck = false, AimbotIgnoreFriends = false, AimbotFOV = 120, AimbotSmooth = 5, AimbotPart = "Head",
-    AimbotVisibility = false, AimbotShowFOV = false, SilentAim = false, NoRecoil = false, TouchAura = false,
+    AimbotVisibility = false, AimbotShowFOV = false, SilentAim = false, NoRecoil = false,
     AimlockActive = false, AimlockSmooth = 1.5,
     FlingTarget = nil, FlingActive = false, FlingAllActive = false, WalkFling = false, FlingNoclip = true,
     FollowTarget = nil, FollowActive = false,
@@ -82,24 +83,47 @@ State.S = {
     AntiAFK = false, GhostTeleportToEnd = false,
     GodMode = false, KillAura = false, KillAuraRange = 15, AutoClicker = false, AutoClickerDelay = 2, AutoClickerInterval = 0.1, AutoInteract = false,
     AutoInteractRadius = 15, ToolMagnet = false, AutoJump = false, SavedWaypointCF = nil, AntiFling = false, AntiFlingDistance = 35, AntiFlingAbsorb = true,
-    DisabledModules = {}, DisabledModuleStyle = "Invisible", DisableModeWarningShown = false, SaveConfigBetweenTeleports = false, FlingContinuous = true, WalkFlingSpeed = 32, WallWalk = false, WallWalkKey = Enum.KeyCode.V, WallWalkShowButton = false, MapXrayTransparency = 50, ESPNameFormat = "Both", CameraMaxZoomEnabled = false, UltraInstinctWalkBackward = false, UltraInstinctDetectNPCs = true, UltraInstinctDetectProjectiles = true, UltraInstinctDetectTools = true, ChatHideOnModules = true, ModuleBinds = {}, ClickDeleteModifier = "LeftAlt", SprintKey = Enum.KeyCode.Unknown, AutoClickerKey = Enum.KeyCode.Unknown, KillAuraKey = Enum.KeyCode.Unknown, TriggerbotKey = Enum.KeyCode.Unknown, ClickTeleportKey = Enum.KeyCode.Unknown, ClickDeleteKey = Enum.KeyCode.Unknown, FreecamKey = Enum.KeyCode.Unknown, AirSwimKey = Enum.KeyCode.Unknown, FlyBypassKey = Enum.KeyCode.Unknown, ModuleDisableMode = false,
+    DisabledModules = {}, DisabledModuleStyle = "Invisible", DisableModeWarningShown = false, SaveConfigBetweenTeleports = false, FlingContinuous = true, WalkFlingSpeed = 32, WallWalk = false, WallWalkKey = Enum.KeyCode.Unknown, WallWalkShowButton = false, MapXrayTransparency = 50, ESPNameFormat = "Both", CameraMaxZoomEnabled = false, UltraInstinctWalkBackward = false, UltraInstinctDetectNPCs = true, UltraInstinctDetectProjectiles = true, UltraInstinctDetectTools = true, ChatHideOnModules = true, ModuleBinds = {}, ClickDeleteModifier = "LeftAlt", SprintKey = Enum.KeyCode.Unknown, AutoClickerKey = Enum.KeyCode.Unknown, KillAuraKey = Enum.KeyCode.Unknown, TriggerbotKey = Enum.KeyCode.Unknown, ClickTeleportKey = Enum.KeyCode.Unknown, ClickDeleteKey = Enum.KeyCode.Unknown, FreecamKey = Enum.KeyCode.Unknown, AirSwimKey = Enum.KeyCode.Unknown, FlyBypassKey = Enum.KeyCode.Unknown, EmoteHubKey = Enum.KeyCode.Comma, AnimPickerKey = Enum.KeyCode.Comma, ModuleDisableMode = false,
     SkyboxChangerActive = false, SkyboxMode = "All Same", SkyboxAsset = "", SkyboxFPS = 15,
     SkyboxFt = "", SkyboxBk = "", SkyboxLf = "", SkyboxRt = "", SkyboxUp = "", SkyboxDn = "",
     Climb = false, ClimbSpeed = 25, WallRun = false, FlyBypass = false, FlyBypassVersion = "V2", FlyBypassAutoNoclip = true, FlyBypassShiftBoost = true, InstantRespawn = false,
     PathfindingWalk = false, CustomIdleAnim = false, CustomIdleID = "rbxassetid://507766666",
     JoinLeaveToasts = true, ServerAgeHUD = false,
-    HideNametags = false, CustomNametag = false, CustomNametagText = "WeAreSkidding",
+    HideNametags = false, ShowNamesHideRoblox = true, CustomNametag = false, CustomNametagText = "WeAreSkidding",
     RandomizeUIText = false, CustomUIText = "", UISpoofObjects = {}, SpoofConn = nil,
     SessionSpoofName = "Guest_" .. math.random(1000, 9999),
-    MapXray = false, NoFog = false, ClearVision = false, FullBright = false, TimeCycle = false, TimeCycleSpeed = 1,
+    MapXray = false, NoFog = false, NoBlur = false, ClearVision = false, FullBright = false, TimeCycle = false, TimeCycleSpeed = 1,
     TimeOfDay = 14, CameraMaxZoom = 128, ViewModelFOV = 70,
     ClickDelete = false, CameraFOV = 70, ForceShiftLock = false, ESPColor = "Red", AntiAnchor = false,
     No3DRender = false, No3DRenderDisableCover = false, No3DRenderCustomCover = "", No3DRenderCapFPS = true, No3DRenderTargetFPS = 15, No3DRenderReduceQuality = true, FPSCap = 144, ClickTeleport = false, SprintEnabled = false, SprintSpeed = 35,
     HeadSitActive = false, HeadSitTargetPlayer = nil, HeadSitHeightOffset = 0, AirSwim = false, AirSwimSpeed = 35, AirSwimCameraRelative = true, HatDropScatter = false,
     ReturnByDeath = false, ReturnByDeathSound = true, ReturnByDeathVolume = 2, ReturnByDeathCustomId = "", ReturnByDeathPresetIdx = 1,
-    AudioVisualizer = false, AudioVisualizerMode = 1, AudioVisualizerThemeIdx = 1, AudioVisualizerSensitivity = 1.0, LoadingScreenMode = "Normal",
+    AudioVisualizer = false, AudioVisualizerMode = 1, AudioVisualizerThemeIdx = 1, AudioVisualizerSensitivity = 1.0, AudioVisMusicOnly = true, AudioVisIncludeSFX = false, AudioVisIncludeVoices = false, AudioVisIncludeFootsteps = false, LoadingScreenMode = "Normal",
     ViewportESP = false, ViewportESPKey = Enum.KeyCode.P, ViewportESPSkipTeam = false, ViewportESPAmbient = "Natural", ViewportESPLightColor = "White", ViewportESPOpacity = 100,
-    UIFont = "Gotham", UIScale = 1.0,
+    UIFont = "Gotham", UIScale = 1.0, UIAutoScale = true,
+    UISoundEnabled = true, UISoundVolume = 0.45, UITransparencyMode = "Classic", UIStyleChosen = false, PanelCarbonBg = true, CarbonTintEnabled = false, CarbonTintHex = "#FFFFFF", UITextOutlineMode = "Black Outline", ShowMobileToggle = true, ForceMobileToggle = false,
+    TutorialCompleted = false, TutorialLanguage = "EN", ShowTutorialOnStart = false,
+    MusicNovolineLyrics = true,
+    RewindActive = false, RewindLength = 60, RewindSpeed = 1, RewindKey = Enum.KeyCode.Unknown, RewindShowButtons = true,
+    UltraShadersActive = false, ShaderFollowMapTime = true, ShaderOverrideSky = true, ShaderDynamicExposure = true,
+    ShaderDynamicAmbience = true, ShaderSunRays = true, ShaderDOF = true, ShaderMaterialEnhance = true, ShaderAtmoHaze = true,
+    ShaderContrast = 20, ShaderSaturation = 14,
+    SkyPushActive = false, SkyPushSpeed = 34, SkyPushHeight = 36, SkyPushContinuous = false, SkyPushFollow = true,
+    SkyPushShowHUD = false, SkyPushLiftKey = Enum.KeyCode.E, SkyPushProneKey = Enum.KeyCode.X, SkyPushTargetName = "",
+    AdonisBypassed = false,
+    AnnoyActive = false, AnnoyTargetName = "", AnnoyRadius = 3, AnnoyInterval = 0.05,
+    AntiKnockbackActive = false, AntiKnockbackCapMult = 1.6, AntiKnockbackMaxY = 90,
+    AntiTripActive = false,
+    BackpackCarryActive = false, BackpackCarryTargetName = "",
+    BlackholeActive = false, BlackholeHeight = 10, BlackholeSpinSpeed = 45, BlackholePullStrength = 4,
+    ChatEditCover = ".",
+    DashActive = false, DashPower = 1.0, DashKey = Enum.KeyCode.X,
+    DriftActive = false, DriftSpeed = 1.0,
+    FakeoutDuration = 0.5,
+    NilCharActive = false,
+    NPCESPActive = false, NPCESPMaxDistance = 450, NPCESPGlowCount = 12, NPCESPShowHealth = true,
+    ShoulderSit2Active = false, ShoulderSit2TargetName = "",
+    VCBoosterActive = false, VCBoosterGain = 3.0,
     AntiSit = false, GraphicsReducer = false, AutoRejoin = false, MusicPlayerActive = false, RobloxVersion = false, RobloxVersionScaleX = 0, RobloxVersionOffsetX = 18, RobloxVersionScaleY = 1, RobloxVersionOffsetY = -18, NetworkChat = true, NetworkTags = true, ShowNetworkUsersHUD = true, ShowNetworkHeadTags = true, FreecamSpeed = 40, SpectateTPMethod = "Normal TP", SpectateTweenSpeed = 100, TracerOrigin = "Bottom",
     LagReducePotatoMode = true, LagReduceShadows = true, LagReduceDecals = true, LagReduceParticles = true, LagReduceEffects = true,
     FloatBody = nil, WaterPlat = nil, WaterRaycastParams = nil, TallWalkTrack = nil, TallIdleTrack = nil,
@@ -125,7 +149,8 @@ State.S = {
     FireTouchinterestsActive = false, FireTouchFilter = "", FireTouchDistance = 100,
     ESPPreviewActive = false, ESPPreviewKey = Enum.KeyCode.Unknown,
     PaperDollActive = false, PaperDollViewMode = "Front", PaperDollOnlyMoving = false,
-    PaperDollScale = 1.0, PaperDollX = 20, PaperDollY = 60, PaperDollKey = Enum.KeyCode.Unknown
+    PaperDollScale = 1.0, PaperDollX = 16, PaperDollY = -20, PaperDollKey = Enum.KeyCode.Unknown,
+    ConfigSchemaVersion = 5
 }
 
 State.serverStatsLabels = { region = nil, ping = nil, players = nil, age = nil }
@@ -165,7 +190,7 @@ State.updateGameDefaults = function(targetHum)
         local hum = targetHum or (char and (char:FindFirstChildOfClass("Humanoid") or char:FindFirstChild("Humanoid")))
         if hum then
             local S = State.S
-            local isSpeedModified = S and (S.ForceWalkSpeed or S.TallAnim or S.SprintEnabled or S.BHop or S.WalkFling)
+            local isSpeedModified = S and (S.ForceWalkSpeed or S.TallAnim or S.SprintEnabled or S.BHop)
             local isJumpModified = S and (S.ForceJumpPower or S.TallAnim)
 
             if not isSpeedModified then
@@ -195,7 +220,7 @@ pcall(function()
                 pcall(function()
                     hum:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
                         local S = State.S
-                        local isSpeedModified = S and (S.ForceWalkSpeed or S.TallAnim or S.SprintEnabled or S.BHop or S.WalkFling)
+                        local isSpeedModified = S and (S.ForceWalkSpeed or S.TallAnim or S.SprintEnabled or S.BHop)
                         if not isSpeedModified then
                             State.gameDefaultSpeed = hum.WalkSpeed
                             if State.S then

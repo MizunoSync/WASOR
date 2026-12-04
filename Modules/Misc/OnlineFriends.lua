@@ -222,7 +222,7 @@ local function rebuildFriends(scroll, filter)
 end
 
 registerModule("Misc", "Online Friends", 720, 50, false, false, nil, function(drawer)
-    local frame = addCustomFrameOption(drawer, 220)
+    local frame = addCustomFrameOption(drawer, 304)
 
     local topBar = Instance.new("Frame")
     topBar.Size = UDim2.new(1, -8, 0, 26)
@@ -281,16 +281,22 @@ registerModule("Misc", "Online Friends", 720, 50, false, false, nil, function(dr
     countHeaderLabel = countLabel
 
     local scroll = Instance.new("ScrollingFrame")
-    scroll.Size = UDim2.new(1, -8, 1, -52)
+    scroll.Size = UDim2.new(1, -8, 1, -56)
     scroll.Position = UDim2.new(0, 4, 0, 50)
     scroll.BackgroundTransparency = 1
     scroll.BorderSizePixel = 0
+    scroll.ClipsDescendants = true
     scroll.ScrollBarThickness = 3
     scroll.ScrollBarImageColor3 = Color3.fromRGB(60, 60, 70)
     scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
     scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
     scroll.Parent = frame
     activeScroll = scroll
+
+    local sPad = Instance.new("UIPadding")
+    sPad.PaddingBottom = UDim.new(0, 8)
+    sPad.PaddingRight = UDim.new(0, 4)
+    sPad.Parent = scroll
 
     local layout = Instance.new("UIListLayout")
     layout.Padding = UDim.new(0, 4)

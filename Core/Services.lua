@@ -12,7 +12,13 @@ Services.MarketplaceService = game:GetService("MarketplaceService")
 Services.Lighting           = game:GetService("Lighting")
 Services.VirtualUser        = game:GetService("VirtualUser")
 Services.TweenService       = game:GetService("TweenService")
+Services.TextService        = game:GetService("TextService")
 Services.PathfindingService = game:GetService("PathfindingService")
+Services.GuiService         = game:GetService("GuiService")
+Services.SoundService       = game:GetService("SoundService")
+Services.Debris             = game:GetService("Debris")
+Services.LocalizationService = game:GetService("LocalizationService")
+pcall(function() Services.TextChatService = game:GetService("TextChatService") end)
 
 local LP = Services.Players.LocalPlayer
 Services.LP = LP

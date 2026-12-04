@@ -14,22 +14,37 @@ registerModule("Render", "Network User Tags", 440, 50, true, S.NetworkTags, func
     if UI.networkUsersHUD then UI.networkUsersHUD.Visible = v and S.ShowNetworkUsersHUD end
     if not v then
         if VH.clearNetworkTags then VH.clearNetworkTags() end
+    else
+        if VH.forceRefreshNetworkUsers then
+            pcall(VH.forceRefreshNetworkUsers)
+        elseif VH.runNetworkTagsSync then
+            pcall(VH.runNetworkTagsSync)
+        end
     end
+    if UI.refreshChatPanelUsers then pcall(UI.refreshChatPanelUsers) end
+    if UI.syncNetworkModuleControls then pcall(UI.syncNetworkModuleControls) end
     saveConfig()
 end, function(drawer)
-    addToggleOption(drawer, "Show Network Users List HUD", S.ShowNetworkUsersHUD, function(v)
+    local hudToggle = addToggleOption(drawer, "Show Network Users List HUD", S.ShowNetworkUsersHUD, function(v)
         S.ShowNetworkUsersHUD = v
         if UI.networkUsersHUD then UI.networkUsersHUD.Visible = S.NetworkTags and v end
+        if UI.syncNetworkModuleControls then pcall(UI.syncNetworkModuleControls) end
         saveConfig()
     end)
-    addToggleOption(drawer, "Show Player Head Tags", S.ShowNetworkHeadTags, function(v)
+    local headToggle = addToggleOption(drawer, "Show Player Head Tags", S.ShowNetworkHeadTags, function(v)
         S.ShowNetworkHeadTags = v
         if not v then
             for username, bill in pairs(State.networkTagsPool) do
                 pcall(function() bill:Destroy() end)
                 State.networkTagsPool[username] = nil
             end
+        elseif VH.forceRefreshNetworkUsers then
+            pcall(VH.forceRefreshNetworkUsers)
         end
+        if UI.refreshChatPanelUsers then pcall(UI.refreshChatPanelUsers) end
+        if UI.syncNetworkModuleControls then pcall(UI.syncNetworkModuleControls) end
         saveConfig()
     end)
+    UI._netDrawerHudToggle = hudToggle
+    UI._netDrawerHeadToggle = headToggle
 end, false)

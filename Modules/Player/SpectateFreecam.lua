@@ -55,13 +55,18 @@ registerModule("Player", "Spectate & Freecam", 160, 50, false, false, nil, funct
         saveConfig()
     end)
 
-    addToggleOption(drawer, "Freecam Mode [Scriptable]", State.isFreecam or false, function(v)
+    local freecamToggle = addToggleOption(drawer, "Freecam Mode [Scriptable]", State.isFreecam or false, function(v)
         if v then
             enableFreecam()
         else
             disableFreecam()
         end
     end)
+    UI.syncFreecamToggle = function(val)
+        if freecamToggle and freecamToggle.Set then
+            freecamToggle.Set(val == true)
+        end
+    end
 
     addSliderOption(drawer, "Freecam Speed", 10, 300, S.FreecamSpeed or 60, function(v)
         S.FreecamSpeed = v
@@ -293,6 +298,7 @@ registerModule("Player", "Spectate & Freecam", 160, 50, false, false, nil, funct
         end
     end
 
+    UI.refreshSpectateSelector = renderPlayers
     box:GetPropertyChangedSignal("Text"):Connect(renderPlayers)
 
     local addedCon = Players.PlayerAdded:Connect(renderPlayers)
@@ -306,4 +312,4 @@ registerModule("Player", "Spectate & Freecam", 160, 50, false, false, nil, funct
     table.insert(S.Connections, addedCon)
     table.insert(S.Connections, removedCon)
     renderPlayers()
-end, true, 340, 460)
+end, true, 340, 480)

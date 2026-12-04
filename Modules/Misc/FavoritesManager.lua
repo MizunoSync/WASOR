@@ -6,8 +6,68 @@ local Utils = VH.Utils
 local UI = VH.UI
 
 local HttpService = Services.HttpService
+local MarketplaceService = Services.MarketplaceService or game:GetService("MarketplaceService")
 local robloxGet = Utils.robloxGet
 local TeleportService = Services.TeleportService
+
+local resolvedUniverseCache = {}
+local resolvedAssetIconCache = {}
+
+local function applyFavoriteGameIcon(map, imgLabel)
+    if not map or not imgLabel or not imgLabel.Parent then return end
+    local pid = tonumber(map.id)
+    if not pid then return end
+
+    local uid = tonumber(map.universeId) or resolvedUniverseCache[pid]
+    if uid and uid > 0 then
+        map.universeId = uid
+        imgLabel.Image = "rbxthumb://type=GameIcon&id=" .. tostring(uid) .. "&w=150&h=150"
+        return
+    end
+
+    if resolvedAssetIconCache[pid] then
+        imgLabel.Image = resolvedAssetIconCache[pid]
+    else
+        imgLabel.Image = "rbxthumb://type=Asset&id=" .. tostring(pid) .. "&w=150&h=150"
+    end
+
+    task.spawn(function()
+        local fetchedUid = nil
+        if HttpService and robloxGet then
+            pcall(function()
+                local raw = robloxGet(("https://apis.roblox.com/universes/v1/places/%d/universe"):format(pid))
+                local parsed = raw and HttpService:JSONDecode(raw)
+                if parsed and tonumber(parsed.universeId) and tonumber(parsed.universeId) > 0 then
+                    fetchedUid = tonumber(parsed.universeId)
+                end
+            end)
+        end
+        if fetchedUid then
+            resolvedUniverseCache[pid] = fetchedUid
+            map.universeId = fetchedUid
+            map.iconUrl = "rbxthumb://type=GameIcon&id=" .. tostring(fetchedUid) .. "&w=150&h=150"
+            if saveFavorites then pcall(saveFavorites) end
+            if imgLabel and imgLabel.Parent then
+                imgLabel.Image = map.iconUrl
+            end
+            return
+        end
+
+        if MarketplaceService then
+            pcall(function()
+                local info = MarketplaceService:GetProductInfo(pid)
+                local iconId = info and tonumber(info.IconImageAssetId)
+                if iconId and iconId > 0 then
+                    local fallbackUrl = "rbxthumb://type=Asset&id=" .. tostring(iconId) .. "&w=150&h=150"
+                    resolvedAssetIconCache[pid] = fallbackUrl
+                    if imgLabel and imgLabel.Parent then
+                        imgLabel.Image = fallbackUrl
+                    end
+                end
+            end)
+        end
+    end)
+end
 
 local LP = Services.LP
 
@@ -78,7 +138,8 @@ local function rebuildFavorites(scroll, filter)
             foundAny = true
             local card = Instance.new("Frame")
             card.Size = UDim2.new(1, -2, 0, 48)
-            card.BackgroundColor3 = Color3.fromRGB(24, 24, 28)
+            card.BackgroundColor3 = Color3.fromRGB(14, 15, 20)
+            card.BackgroundTransparency = 0.25
             card.BorderSizePixel = 0
             card.Parent = scroll
             Instance.new("UICorner", card).CornerRadius = UDim.new(0, 5)
@@ -92,12 +153,12 @@ local function rebuildFavorites(scroll, filter)
             local gameIcon = Instance.new("ImageLabel")
             gameIcon.Size = UDim2.new(0, 38, 0, 38)
             gameIcon.Position = UDim2.new(0, 5, 0.5, -19)
-            gameIcon.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
+            gameIcon.BackgroundColor3 = Color3.fromRGB(11, 12, 16)
             gameIcon.BorderSizePixel = 0
-            gameIcon.Image = "rbxthumb://type=GameIcon&id=" .. tostring(map.id) .. "&w=150&h=150"
-            gameIcon.ScaleType = Enum.ScaleType.Fit
+            gameIcon.ScaleType = Enum.ScaleType.Crop
             gameIcon.Parent = card
             Instance.new("UICorner", gameIcon).CornerRadius = UDim.new(0, 4)
+            applyFavoriteGameIcon(map, gameIcon)
 
             local iconStroke = Instance.new("UIStroke")
             iconStroke.Color = Color3.fromRGB(48, 48, 56)
@@ -258,7 +319,7 @@ local function addFavoriteById(pid)
         table.insert(S.FavoriteMaps, {
             id = pid,
             universeId = universeId,
-            iconUrl = "rbxthumb://type=GameIcon&id=" .. tostring(pid) .. "&w=150&h=150",
+            iconUrl = "rbxthumb://type=GameIcon&id=" .. tostring(universeId or pid) .. "&w=150&h=150",
             name = gameName,
             lastPlayed = "Added: " .. os.date("%m-%d %H:%M")
         })

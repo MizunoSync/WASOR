@@ -1,15 +1,15 @@
 <div align="center">
 
-  <img src="https://i.imgur.com/XyhEFsY.gif" alt="WASOR v4.9 Banner" width="480" style="border-radius: 12px; box-shadow: 0 8px 32px rgba(0,0,0,0.6);" />
+  <img src="https://i.imgur.com/1TRhoD4.png" alt="WASOR v5.0 Banner" width="480" style="border-radius: 12px; box-shadow: 0 8px 32px rgba(0,0,0,0.6);" />
 
-  # ⚡ WASOR v4.9
+  # ⚡ WASOR v5.0
   ### *We Are Skidding On Roblox*
 
   [![Documentation](https://img.shields.io/badge/Documentation-Live_on_Vercel-34d399?style=for-the-badge&logo=vercel&logoColor=white)](https://wasordocumentation.vercel.app/#intro)
-  [![Version](https://img.shields.io/badge/Version-4.9_Production-7c3aed?style=for-the-badge)](https://wasordocumentation.vercel.app/)
+  [![Version](https://img.shields.io/badge/Version-5.0_Production-7c3aed?style=for-the-badge)](https://wasordocumentation.vercel.app/)
   [![Roblox](https://img.shields.io/badge/Platform-Roblox_Lua-00a2ff?style=for-the-badge&logo=roblox&logoColor=white)](https://wasordocumentation.vercel.app/)
   [![Languages](https://img.shields.io/badge/i18n-10_Languages-f59e0b?style=for-the-badge)](https://wasordocumentation.vercel.app/)
-  [![Modules](https://img.shields.io/badge/Modules-107_Active-10b981?style=for-the-badge)](https://wasordocumentation.vercel.app/)
+  [![Modules](https://img.shields.io/badge/Modules-124_Active-10b981?style=for-the-badge)](https://wasordocumentation.vercel.app/)
 
   **A Roblox Lua client-side utility featuring more than 100+ distinct modules across Combat, Movement, Render, Player, World, and Utility.**
 
@@ -84,5 +84,5 @@ To test and modify WASOR source code locally:
 ---
 
 <div align="center">
-  <sub>WASOR v4.9 is developed for software interoperability testing and educational security research.</sub>
+  <sub>WASOR v5.0 is developed for software interoperability testing and educational security research.</sub>
 </div>

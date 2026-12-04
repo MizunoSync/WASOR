@@ -261,7 +261,7 @@ Cleanup.cleanupAll = function()
         for _, parent in ipairs(containers) do
             pcall(function()
                 for _, child in ipairs(parent:GetChildren()) do
-                    if child.Name == "MeteorRobloxGUI" or child.Name == "DiscordNetworkHub" or child.Name == "MinimapGui" or child.Name == "VoidCustomNametag" or child.Name == "EulaFrame" or child.Name == "NetworkUserTag" or child.Name == "WASOR_PaperDollHUD" or child.Name == "WASOR_ESPPreviewGui" or child.Name == "WASOR_ModelViewerGui" or child.Name == "TranscendingViewportGui" or child.Name == "MinimalVisualizerGui" or child.Name == "VoidNo3DCoverGui" or child.Name == "WallWalkToggleUI" or child.Name == "xzypMusicPlayer" or child.Name == "WASOR_RobloxVersionOverlay" or child:FindFirstChild("MainUIContainer") or child:FindFirstChild("StudioTopRibbon") then
+                    if child.Name == "MeteorRobloxGUI" or child.Name == "DiscordNetworkHub" or child.Name == "MinimapGui" or child.Name == "VoidCustomNametag" or child.Name == "EulaFrame" or child.Name == "NetworkUserTag" or child.Name == "WASOR_PaperDollHUD" or child.Name == "WASOR_ESPPreviewGui" or child.Name == "WASOR_ModelViewerGui" or child.Name == "TranscendingViewportGui" or child.Name == "MinimalVisualizerGui" or child.Name == "VoidNo3DCoverGui" or child.Name == "WallWalkToggleUI" or child.Name == "xzypMusicPlayer" or child.Name == "WASOR_RobloxVersionOverlay" or child.Name == "WasorAccountInspector" or child.Name == "WASOR_RewindGui" or child.Name == "WasorSpectateHud" or child.Name == "WasorFreecamHud" or child:FindFirstChild("MainUIContainer") or child:FindFirstChild("StudioTopRibbon") then
                         pcall(function() child:Destroy() end)
                     end
                 end
@@ -298,9 +298,21 @@ Cleanup.cleanupAll = function()
             pcall(function()
                 if data.Conn then data.Conn:Disconnect() end
                 if data.DestConn then data.DestConn:Disconnect() end
+                if obj and obj.Parent and data.OriginalText ~= nil then
+                    data.Updating = true
+                    obj.Text = data.OriginalText
+                    data.Updating = false
+                end
             end)
         end
         S.UISpoofObjects = {}
+    end
+
+    S.HideNametags = false
+    S.OverheadInfo = false
+    S.ESPNames = false
+    if VH.Utils and VH.Utils.syncRobloxNametagVisibility then
+        pcall(VH.Utils.syncRobloxNametagVisibility)
     end
 
     for p, conn in pairs(S.ChatConnections) do pcall(function() conn:Disconnect() end) end
@@ -404,6 +416,16 @@ Cleanup.cleanupAll = function()
     end)
 
     pcall(function() State.S.HeadSitActive = false; State.S.HeadSitTargetPlayer = nil; State.S.AirSwim = false end)
+    pcall(function()
+        if VH.CleanupCallbacks then
+            for _, fn in pairs(VH.CleanupCallbacks) do
+                pcall(fn)
+            end
+            VH.CleanupCallbacks = {}
+        end
+        local repHolder = Services.Workspace:FindFirstChild("WASOR_RepHolder")
+        if repHolder then pcall(function() repHolder:Destroy() end) end
+    end)
     pcall(function() if VH.WallWalkCleanup then pcall(VH.WallWalkCleanup) end end)
     pcall(function() if VH.stopAntiFling then pcall(VH.stopAntiFling) end end)
     pcall(function()
@@ -412,6 +434,9 @@ Cleanup.cleanupAll = function()
             VH.Utils.toggleNoFog(false)
         elseif VH.Utils.toggleClearVision then
             VH.Utils.toggleClearVision(false)
+        end
+        if VH.Utils.toggleNoBlur then
+            VH.Utils.toggleNoBlur(false)
         end
     end)
     pcall(function() if VH.Utils.toggleNo3DRenderCover then VH.Utils.toggleNo3DRenderCover(false) else Services.RunService:Set3dRenderingEnabled(true) end end)

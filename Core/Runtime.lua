@@ -878,21 +878,16 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
                     rowHomePing:SetValue(pingVal .. "ms"); rowPing:SetValue(pingVal .. "ms")
                     rowPlayers:SetValue(string.format("%d / %d", #Players:GetPlayers(), Players.MaxPlayers))
                     rowAge:SetValue(string.format("%.2f hours", Workspace.DistributedGameTime / 3600))
-                    UI.HUDLabel.Text = string.format("FPS: %d  |  PING: %dms", fpsCount, pingVal)
+                    UI.HUDLabel.Text = string.format("FPS: %d | PING: %dms", fpsCount, pingVal)
                 end)
             end)
-        elseif updated then UI.HUDLabel.Text = string.format("FPS: %d  |  PING: %dms", fpsCount, pingVal) end
+        elseif updated then UI.HUDLabel.Text = string.format("FPS: %d | PING: %dms", fpsCount, pingVal) end
         if S.ServerAgeHUD and hudServerAge then
             local secs = math.floor(Workspace.DistributedGameTime); local mins = math.floor(secs / 60); local hrs = math.floor(mins / 60)
             mins = mins % 60; secs = secs % 60; hudServerAge.Text = string.format("Server Age: %dh %dm %ds", hrs, mins, secs)
         end
-        if S.HideNametags then
-            for _, p in ipairs(Players:GetPlayers()) do
-                if p ~= LP and p.Character then
-                    local hum = p.Character:FindFirstChildOfClass("Humanoid")
-                    if hum and hum.DisplayDistanceType ~= Enum.HumanoidDisplayDistanceType.None then hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None end
-                end
-            end
+        if Utils and Utils.syncRobloxNametagVisibility then
+            pcall(Utils.syncRobloxNametagVisibility)
         end
         if updated then fpsCount = 0 end
     end)
@@ -1194,22 +1189,6 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
     end)
 
     pcall(function()
-        if S.TouchAura and myChar and myHRP then
-            local tool = myChar:FindFirstChildOfClass("Tool")
-            if tool and tool:FindFirstChild("Handle") then
-                for _, p in ipairs(Players:GetPlayers()) do
-                    if p ~= LP and p.Character then
-                        local root = p.Character:FindFirstChild("HumanoidRootPart")
-                        if root and (root.Position - myHRP.Position).Magnitude <= S.KillAuraRange then
-                            firetouchinterest(tool.Handle, root, 0); firetouchinterest(tool.Handle, root, 1)
-                        end
-                    end
-                end
-            end
-        end
-    end)
-
-    pcall(function()
         if S.FireTouchinterestsActive and myHRP then
             local now = tick()
             if now - lastFireTouchTime >= 0.3 then
@@ -1275,21 +1254,29 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
     end)
 
     pcall(function()
-        if not State.isFreecam and Camera.CameraType == Enum.CameraType.Watch then
-            local subj = Camera.CameraSubject
-            if not subj or typeof(subj) ~= "Instance" or not subj.Parent then
-                Camera.CameraType = Enum.CameraType.Custom; if myHum then Camera.CameraSubject = myHum end
+        local targetPlayer = State.currentSpectateTarget
+        if targetPlayer then
+            if not targetPlayer.Parent then
+                if Utils.resetCameraToSelf then Utils.resetCameraToSelf() end
                 specNameRow:SetValue("--"); specHpRow:SetValue("--"); specTeamRow:SetValue("--")
             else
-                local targetHum = subj:IsA("Humanoid") and subj
-                local targetPlayer = targetHum and Players:GetPlayerFromCharacter(targetHum.Parent)
-                if targetPlayer and targetHum then
-                    local teamCol = targetPlayer.Team and targetPlayer.Team.TeamColor.Color or Color3.fromRGB(200, 200, 200)
-                    specNameRow:SetValue(targetPlayer.DisplayName); specNameRow:SetColor(teamCol)
+                local targetChar = targetPlayer.Character
+                local targetHum = targetChar and targetChar:FindFirstChildOfClass("Humanoid")
+                local teamCol = targetPlayer.Team and targetPlayer.Team.TeamColor.Color or Color3.fromRGB(200, 200, 200)
+                local teamName = (targetPlayer.Team and targetPlayer.Team.Name) or "Neutral"
+                specNameRow:SetValue(targetPlayer.DisplayName); specNameRow:SetColor(teamCol)
+                if targetHum then
                     specHpRow:SetValue(string.format("%d HP / %d", math.floor(targetHum.Health), math.floor(targetHum.MaxHealth)))
-                    specTeamRow:SetValue(targetPlayer.Team and targetPlayer.Team.Name or "Neutral")
+                    if State.spectateHudSubLabel and State.spectateHudSubLabel.Parent then
+                        State.spectateHudSubLabel.Text = string.format("@%s • %d/%d HP • %s", targetPlayer.Name, math.floor(targetHum.Health), math.floor(targetHum.MaxHealth), teamName)
+                    end
+                else
+                    specHpRow:SetValue("Spawning...")
                 end
+                specTeamRow:SetValue(teamName)
             end
+        elseif not State.isFreecam then
+            specNameRow:SetValue("--"); specHpRow:SetValue("--"); specTeamRow:SetValue("--")
         end
     end)
 
@@ -1346,13 +1333,7 @@ task.spawn(function()
     while State.uiRunning do
         RunService.Heartbeat:Wait()
         if S.WalkFling then
-            if not wasWalkFling then
-                wasWalkFling = true
-                local hum = getHum()
-                if hum and not State.walkFlingPreviousSpeed and hum.WalkSpeed ~= (S.WalkFlingSpeed or 32) then
-                    State.walkFlingPreviousSpeed = hum.WalkSpeed
-                end
-            end
+            wasWalkFling = true
             local character = LP.Character
             local root = getHRP(character)
 
@@ -1363,11 +1344,19 @@ task.spawn(function()
             end
 
             if S.WalkFling and character and character.Parent and root and root.Parent then
-                local hum = getHum(character)
-                if hum and S.WalkFlingSpeed then
-                    hum.WalkSpeed = S.WalkFlingSpeed
+                local spinPower = math.max(16, S.WalkFlingSpeed or 32)
+                local gyro = root:FindFirstChild("_wasorWalkFlingGyro")
+                if not gyro then
+                    gyro = Instance.new("BodyAngularVelocity")
+                    gyro.Name = "_wasorWalkFlingGyro"
+                    gyro.MaxTorque = Vector3.new(0, 9e9, 0)
+                    gyro.P = 9e6
+                    gyro.Parent = root
                 end
+                gyro.AngularVelocity = Vector3.new(0, spinPower * 2.5, 0)
+
                 local vel = root.Velocity
+                root.AssemblyAngularVelocity = Vector3.new(0, spinPower * 12, 0)
                 root.Velocity = vel * 10000 + Vector3.new(0, 10000, 0)
 
                 RunService.RenderStepped:Wait()
@@ -1384,11 +1373,11 @@ task.spawn(function()
         else
             if wasWalkFling then
                 wasWalkFling = false
-                local hum = getHum()
-                if hum then
-                    local restoreSpeed = State.walkFlingPreviousSpeed or (S.ForceWalkSpeed and S.WalkSpeed) or State.gameDefaultSpeed or 16
-                    hum.WalkSpeed = restoreSpeed
-                    State.walkFlingPreviousSpeed = nil
+                local root = getHRP()
+                if root then
+                    local g = root:FindFirstChild("_wasorWalkFlingGyro")
+                    if g then pcall(function() g:Destroy() end) end
+                    root.AssemblyAngularVelocity = Vector3.zero
                 end
             end
         end
@@ -1490,9 +1479,21 @@ table.insert(S.Connections, UserInputService.InputBegan:Connect(function(inp, gp
             end
         end
     end
-    if inp.KeyCode == (S.UIToggleKey or Enum.KeyCode.RightControl) or inp.KeyCode == Enum.KeyCode.RightControl then toggleUIVisibility(); return end
+    local activeToggleKey = (S.UIToggleKey and S.UIToggleKey ~= Enum.KeyCode.Unknown) and S.UIToggleKey or Enum.KeyCode.RightControl
+    if inp.KeyCode == activeToggleKey then toggleUIVisibility(); return end
     if S.PanicKey and inp.KeyCode == S.PanicKey then
-        UI:ResetAllToggles(); State.uiVisible = false; local container = UI.GetMainContainer(); if container then container.Visible = false end; updateHUDArrayList(); UI.updateMenuBlur(); notify("PANIC! All modules disabled.", Color3.fromRGB(218, 38, 38)); return
+        UI:ResetAllToggles()
+        State.uiVisible = false
+        if UI and UI.animateToggleUI then
+            UI.animateToggleUI(false)
+        else
+            local container = UI.GetMainContainer()
+            if container then container.Visible = false end
+        end
+        updateHUDArrayList()
+        if UI.updateMenuBlur then UI.updateMenuBlur() end
+        notify("PANIC! All modules disabled.", Color3.fromRGB(218, 38, 38))
+        return
     end
     if S.UserIDGrabKey and inp.KeyCode == S.UserIDGrabKey then
         local mouseHit = Mouse.Target; local char = mouseHit and mouseHit.Parent; local p = char and Players:GetPlayerFromCharacter(char)
@@ -1606,19 +1607,13 @@ table.insert(S.Connections, UserInputService.InputBegan:Connect(function(inp, gp
             if mod and mod.SetActive then
                 mod.SetActive(not S.WalkFling)
             else
-                local newState = not S.WalkFling
-                S.WalkFling = newState
-                local hum = getHum()
-                if hum then
-                    if newState then
-                        if not State.walkFlingPreviousSpeed and hum.WalkSpeed ~= (S.WalkFlingSpeed or 32) then
-                            State.walkFlingPreviousSpeed = hum.WalkSpeed
-                        end
-                        if S.WalkFlingSpeed then hum.WalkSpeed = S.WalkFlingSpeed end
-                    else
-                        local restoreSpeed = State.walkFlingPreviousSpeed or (S.ForceWalkSpeed and S.WalkSpeed) or State.gameDefaultSpeed or 16
-                        hum.WalkSpeed = restoreSpeed
-                        State.walkFlingPreviousSpeed = nil
+                S.WalkFling = not S.WalkFling
+                if not S.WalkFling then
+                    local root = getHRP()
+                    if root then
+                        local g = root:FindFirstChild("_wasorWalkFlingGyro")
+                        if g then pcall(function() g:Destroy() end) end
+                        root.AssemblyAngularVelocity = Vector3.zero
                     end
                 end
             end
@@ -1653,6 +1648,14 @@ table.insert(S.Connections, UserInputService.InputBegan:Connect(function(inp, gp
             end
             notify("Wall Walk " .. (S.WallWalk and "ON" or "OFF"), Color3.fromRGB(218, 170, 42))
         end
+    elseif S.FreecamKey and S.FreecamKey ~= Enum.KeyCode.Unknown and k == S.FreecamKey then
+        handledByKey = true
+        if State.isFreecam then
+            if Utils.disableFreecam then Utils.disableFreecam() end
+        elseif Utils.enableFreecam then
+            Utils.enableFreecam()
+        end
+        notify("Freecam " .. (State.isFreecam and "ON" or "OFF"), Color3.fromRGB(218, 170, 42))
     elseif S.FlyBypassKey and S.FlyBypassKey ~= Enum.KeyCode.Unknown and k == S.FlyBypassKey then
         handledByKey = true
         if not isModDisabled("Fly Bypass") then
@@ -1672,6 +1675,17 @@ table.insert(S.Connections, UserInputService.InputBegan:Connect(function(inp, gp
                 end
             end
             notify("Fly Bypass " .. (S.FlyBypass and "ON" or "OFF"), Color3.fromRGB(218, 170, 42))
+        end
+    elseif S.KillAuraKey and S.KillAuraKey ~= Enum.KeyCode.Unknown and k == S.KillAuraKey then
+        handledByKey = true
+        if not isModDisabled("Tool Kill Aura", "Kill Aura") then
+            local mod = moduleButtons["Tool Kill Aura"]
+            if mod and mod.SetActive then
+                mod.SetActive(not S.KillAura)
+            else
+                S.KillAura = not S.KillAura
+            end
+            notify("Tool Kill Aura " .. (S.KillAura and "ON" or "OFF"), Color3.fromRGB(218, 170, 42))
         end
     end
 
@@ -1711,7 +1725,7 @@ local function onCharSpawn(char)
         bhopSlipProps = PhysicalProperties.new(bhopOrigProps.Density, bhopLowFriction, bhopOrigProps.Elasticity, 100, bhopOrigProps.ElasticityWeight)
     end
     if hum then
-        if not S.ForceWalkSpeed and not S.TallAnim and not S.SprintEnabled and not S.BHop and not S.WalkFling then
+        if not S.ForceWalkSpeed and not S.TallAnim and not S.SprintEnabled and not S.BHop then
             State.gameDefaultSpeed = hum.WalkSpeed
         end
         if not S.ForceJumpPower and not S.TallAnim then
@@ -1802,11 +1816,11 @@ end
 
 table.insert(S.Connections, Players.PlayerAdded:Connect(function(p)
     hookPlayerCharacter(p)
-    if S.JoinLeaveToasts then notify(p.DisplayName .. " joined the server.", Color3.fromRGB(50, 195, 75)) end
+    if S.JoinLeaveToasts then notify(p.DisplayName .. " joined the server.", Color3.fromRGB(50, 195, 75), p.UserId) end
 end))
 
 table.insert(S.Connections, Players.PlayerRemoving:Connect(function(p)
-    if S.JoinLeaveToasts then notify(p.DisplayName .. " left the server.", Color3.fromRGB(218, 38, 38)) end
+    if S.JoinLeaveToasts then notify(p.DisplayName .. " left the server.", Color3.fromRGB(218, 38, 38), p.UserId) end
     pcall(function()
         hideESP(p)
         destroyESP(p)
@@ -1843,7 +1857,9 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
             pcall(function() bill:Destroy() end)
         end
         table.clear(networkTagsPool)
+        State.activeNetworkUsersInServer = {}
         pcall(function() UI.updateNetworkUsersHUD({}) end)
+        pcall(function() if UI.refreshChatPanelUsers then UI.refreshChatPanelUsers() end end)
     end
 
     local function updateNetworkTags(activeUsers)
@@ -1857,7 +1873,9 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
             end
         end
 
+        State.activeNetworkUsersInServer = activeInServer
         pcall(function() UI.updateNetworkUsersHUD(activeInServer) end)
+        pcall(function() if UI.refreshChatPanelUsers then UI.refreshChatPanelUsers() end end)
 
         for username, bill in pairs(networkTagsPool) do
             if not activeInServer[username] or not S.NetworkTags or not S.ShowNetworkHeadTags then
@@ -2071,6 +2089,13 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
                     end
                 end
             end
+        end
+
+        VH.forceRefreshNetworkUsers = function()
+            task.spawn(function()
+                pcall(syncPresence)
+                pcall(fetchUsers)
+            end)
         end
 
         task.spawn(function()

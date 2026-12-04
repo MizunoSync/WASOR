@@ -97,6 +97,85 @@ local renderedOfflineIndex = 0
 local isRenderingOfflineBatch = false
 local OFFLINE_CHUNK_SIZE = 25
 
+local spectatingPlayer = nil
+local originalCameraSubject = nil
+local lastChatCount = 0
+local lastLoggedExecutor = ""
+local lastLoggedGame = ""
+local lastHistoryFetch = 0
+
+_G.CurrentTpTarget = "none"
+_G.CurrentActiveEffect = "none"
+
+local gameName = "Roblox Game"
+task.spawn(function()
+    pcall(function()
+        local info = MarketplaceService:GetProductInfo(PlaceId)
+        if info and info.Name then gameName = info.Name end
+    end)
+end)
+
+local CUI = {
+    BAO_URL = "https://media.discordapp.net/stickers/1499067663496777729.png",
+    BAO_PATHS = { "WASOR_Assets/bao_sticker.png", "WASOR-main/WASOR_Assets/bao_sticker.png", "WASOR/WASOR_Assets/bao_sticker.png" },
+    CARBON_URL = "https://i.imgur.com/y7SdbnI.png",
+    CARBON_PATHS = { "WASOR/WASOR_Assets/carbon_bg.png", "WASOR-main/WASOR_Assets/carbon_bg.png", "WASOR_Assets/carbon_bg.png" },
+    ICONS = {
+        chat = "rbxassetid://7733993369",
+        users = "rbxassetid://7743876054",
+        globe = "rbxassetid://7733954760",
+        clock = "rbxassetid://7733734848",
+        sliders = "rbxassetid://7734058803",
+        search = "rbxassetid://7734052925",
+        trash = "rbxassetid://7743873772",
+    },
+    cache = {},
+    scrollBars = {},
+    carbonTargets = {},
+    KNOWN_EXECUTORS = {
+        { pattern = "potassium", official = "Potassium" },
+        { pattern = "volt", official = "Volt" },
+        { pattern = "wave", official = "Wave" },
+        { pattern = "synapse", official = "SynapseZ" },
+        { pattern = "solara", official = "Solara" },
+        { pattern = "lucid", official = "Lucid" },
+        { pattern = "lynx", official = "Lynx" },
+        { pattern = "real", official = "Real" },
+        { pattern = "madium", official = "Madium" },
+        { pattern = "atomic", official = "Atomic" },
+        { pattern = "isaeva", official = "Isaeva" },
+        { pattern = "volcano", official = "Volcano" },
+        { pattern = "athena", official = "Athena" },
+        { pattern = "velocity", official = "Velocity" },
+        { pattern = "sirhurt", official = "SirHurt" },
+        { pattern = "xeno", official = "Xeno" },
+        { pattern = "delta", official = "Delta" },
+        { pattern = "codex", official = "Codex" },
+        { pattern = "celery", official = "Celery" },
+        { pattern = "fluxus", official = "Fluxus" },
+        { pattern = "krnl", official = "KRNL" },
+        { pattern = "electron", official = "Electron" },
+        { pattern = "wearedevs", official = "WeAreDevs" },
+        { pattern = "wrd", official = "WeAreDevs" }
+    }
+}
+
+local function sanitizeExecutor(rawName, fallback)
+    fallback = fallback or "Exec"
+    if not rawName or type(rawName) ~= "string" or rawName == "" then
+        return fallback
+    end
+
+    local low = string.lower(rawName)
+    for _, item in ipairs(CUI.KNOWN_EXECUTORS) do
+        if string.find(low, item.pattern, 1, true) then
+            return item.official
+        end
+    end
+
+    return fallback
+end
+
 local function trackUserExecutor(uname, execName)
     execName = sanitizeExecutor(execName)
     if not uname or uname == "" or not execName or execName == "" then return end
@@ -143,66 +222,6 @@ local function saveLocalExecHistory()
         end
     end)
 end
-local spectatingPlayer = nil
-local originalCameraSubject = nil
-local lastChatCount = 0
-local lastLoggedExecutor = ""
-local lastLoggedGame = ""
-local lastHistoryFetch = 0
-
-_G.CurrentTpTarget = "none"
-_G.CurrentActiveEffect = "none"
-
-local gameName = "Roblox Game"
-task.spawn(function()
-    pcall(function()
-        local info = MarketplaceService:GetProductInfo(PlaceId)
-        if info and info.Name then gameName = info.Name end
-    end)
-end)
-
-local KNOWN_EXECUTORS = {
-    { pattern = "potassium", official = "Potassium" },
-    { pattern = "volt", official = "Volt" },
-    { pattern = "wave", official = "Wave" },
-    { pattern = "synapse", official = "SynapseZ" },
-    { pattern = "solara", official = "Solara" },
-    { pattern = "lucid", official = "Lucid" },
-    { pattern = "lynx", official = "Lynx" },
-    { pattern = "real", official = "Real" },
-    { pattern = "madium", official = "Madium" },
-    { pattern = "atomic", official = "Atomic" },
-    { pattern = "isaeva", official = "Isaeva" },
-    { pattern = "volcano", official = "Volcano" },
-    { pattern = "athena", official = "Athena" },
-    { pattern = "velocity", official = "Velocity" },
-    { pattern = "sirhurt", official = "SirHurt" },
-    { pattern = "xeno", official = "Xeno" },
-    { pattern = "delta", official = "Delta" },
-    { pattern = "codex", official = "Codex" },
-    { pattern = "celery", official = "Celery" },
-    { pattern = "fluxus", official = "Fluxus" },
-    { pattern = "krnl", official = "KRNL" },
-    { pattern = "electron", official = "Electron" },
-    { pattern = "wearedevs", official = "WeAreDevs" },
-    { pattern = "wrd", official = "WeAreDevs" }
-}
-
-local function sanitizeExecutor(rawName, fallback)
-    fallback = fallback or "Exec"
-    if not rawName or type(rawName) ~= "string" or rawName == "" then
-        return fallback
-    end
-
-    local low = string.lower(rawName)
-    for _, item in ipairs(KNOWN_EXECUTORS) do
-        if string.find(low, item.pattern, 1, true) then
-            return item.official
-        end
-    end
-
-    return fallback
-end
 
 local function getExecutor()
     local raw = nil
@@ -229,7 +248,7 @@ local function getExecutor()
     -- (stripping any custom hub tampering like "ToxHub | Potassium" -> "Potassium")
     if raw and type(raw) == "string" then
         local low = string.lower(raw)
-        for _, item in ipairs(KNOWN_EXECUTORS) do
+        for _, item in ipairs(CUI.KNOWN_EXECUTORS) do
             if string.find(low, item.pattern, 1, true) then
                 return item.official
             end
@@ -319,12 +338,8 @@ local function getExecutorBadgeColor(execName)
 end
 
 
-local BAO_STICKER_URL = "https://media.discordapp.net/stickers/1499067663496777729.png"
-local BAO_STICKER_FILE = "WASOR_Assets/bao_sticker.png"
-local cachedBaoAsset = nil
-
-local function getBaoStickerAsset()
-    if cachedBaoAsset then return cachedBaoAsset end
+function CUI.getAsset(cacheKey, url, localPaths)
+    if CUI.cache[cacheKey] then return CUI.cache[cacheKey] end
     local customAssetFn = getcustomasset or getsynasset or (syn and syn.cache_replace)
     if not customAssetFn then return nil end
 
@@ -334,35 +349,40 @@ local function getBaoStickerAsset()
         end
     end)
 
-    if isfile and isfile(BAO_STICKER_FILE) then
-        local ok, asset = pcall(customAssetFn, BAO_STICKER_FILE)
-        if ok and asset then
-            cachedBaoAsset = asset
-            return asset
+    if isfile and type(localPaths) == "table" then
+        for _, p in ipairs(localPaths) do
+            if isfile(p) then
+                local ok, asset = pcall(customAssetFn, p)
+                if ok and asset then
+                    CUI.cache[cacheKey] = asset
+                    return asset
+                end
+            end
         end
     end
 
     local req = (syn and syn.request) or (http and http.request) or http_request or request
     local data = nil
     if req then
-        local ok, res = pcall(req, { Url = BAO_STICKER_URL, Method = "GET" })
+        local ok, res = pcall(req, { Url = url, Method = "GET", Headers = { ["User-Agent"] = "Mozilla/5.0" } })
         if ok and res and (res.StatusCode == 200 or res.Status == 200) and res.Body then
             data = res.Body
         end
     end
-    if not data and game.HttpGet then
-        local ok, res = pcall(function() return game:HttpGet(BAO_STICKER_URL) end)
-        if ok and res and #res > 100 then
+    if (not data or #data < 100) and game.HttpGet then
+        local ok, res = pcall(function() return game:HttpGet(url) end)
+        if ok and type(res) == "string" and #res > 100 then
             data = res
         end
     end
 
-    if data and writefile then
-        pcall(writefile, BAO_STICKER_FILE, data)
-        if isfile and isfile(BAO_STICKER_FILE) then
-            local ok, asset = pcall(customAssetFn, BAO_STICKER_FILE)
+    if data and #data > 100 and writefile and type(localPaths) == "table" then
+        local savePath = localPaths[#localPaths]
+        pcall(writefile, savePath, data)
+        if not isfile or isfile(savePath) then
+            local ok, asset = pcall(customAssetFn, savePath)
             if ok and asset then
-                cachedBaoAsset = asset
+                CUI.cache[cacheKey] = asset
                 return asset
             end
         end
@@ -371,8 +391,13 @@ local function getBaoStickerAsset()
     return nil
 end
 
+local function getBaoStickerAsset()
+    return CUI.getAsset("bao", CUI.BAO_URL, CUI.BAO_PATHS)
+end
+
 task.spawn(function()
     pcall(getBaoStickerAsset)
+    pcall(CUI.getAsset, "carbon_bg", CUI.CARBON_URL, CUI.CARBON_PATHS)
 end)
 
 local function cleanUrlDecode(str)
@@ -680,94 +705,165 @@ local function stopSpectate()
 end
 
 
-local VH = _G.VoidHub
-local isClassic = false
-local isWasorModern = false
-if VH and VH.UI then
-    if (VH.UI.themeColors and VH.UI.themeColors["Studio Classic"]) or (_G.WASOR_ScreenGui and _G.WASOR_ScreenGui:FindFirstChild("StudioTopRibbon")) then
-        isClassic = true
-    else
-        isWasorModern = true
+do
+    local VH = _G.VoidHub or (getgenv and getgenv().VoidHub) or (shared and shared.VoidHub)
+    local isClassic = false
+    if VH and VH.UI then
+        if (VH.UI.themeColors and VH.UI.themeColors["Studio Classic"]) or (_G.WASOR_ScreenGui and _G.WASOR_ScreenGui:FindFirstChild("StudioTopRibbon")) then
+            isClassic = true
+        end
     end
-end
 
-local function getCurrentWasorColors()
-    local c1 = (VH and VH.State and VH.State.currentThemeColor)
+    local wasorAccent1 = (VH and VH.State and VH.State.currentThemeColor)
         or (VH and VH.UI and VH.UI.themeColors and (VH.UI.themeColors["Red"] or VH.UI.themeColors["Galaxy"]))
         or Color3.fromRGB(218, 38, 38)
-    local c2 = (VH and VH.State and VH.State.currentThemeGradientColor) or c1
-    return c1, c2
-end
+    local wasorAccent2 = (VH and VH.State and VH.State.currentThemeGradientColor) or wasorAccent1
 
-local wasorAccent1, wasorAccent2 = getCurrentWasorColors()
-
-if isClassic then
-    HubTheme = {
-        isModern       = false,
-        windowBg       = Color3.fromRGB(37, 37, 38),
-        titleBg        = Color3.fromRGB(45, 45, 48),
-        sidebarBg      = Color3.fromRGB(32, 32, 34),
-        panelBg        = Color3.fromRGB(42, 42, 45),
-        cardBg         = Color3.fromRGB(44, 44, 48),
-        cardHover      = Color3.fromRGB(56, 56, 62),
-        inputBg        = Color3.fromRGB(26, 26, 28),
-        border         = Color3.fromRGB(20, 20, 22),
-        borderSubtle   = Color3.fromRGB(55, 55, 58),
-        text           = Color3.fromRGB(225, 225, 228),
-        textMuted      = Color3.fromRGB(160, 160, 165),
-        textDim        = Color3.fromRGB(115, 115, 120),
-        accent         = wasorAccent1,
-        accentGradient = wasorAccent2,
-        accentHover    = Color3.fromRGB(28, 140, 224),
-        green          = Color3.fromRGB(76, 175, 80),
-        red            = Color3.fromRGB(215, 60, 60),
-        yellow         = Color3.fromRGB(220, 170, 50),
-        purple         = Color3.fromRGB(160, 120, 220),
-        btnBg          = Color3.fromRGB(50, 50, 54),
-        font           = Enum.Font.SourceSans,
-        fontBold       = Enum.Font.SourceSansBold,
-        fontSemibold   = Enum.Font.SourceSansSemibold,
-        cornerRadius   = 0,
-    }
-else
-    HubTheme = {
-        isModern       = true,
-        windowBg       = Color3.fromRGB(20, 20, 24),
-        titleBg        = Color3.fromRGB(24, 24, 28),
-        sidebarBg      = Color3.fromRGB(16, 16, 20),
-        panelBg        = Color3.fromRGB(22, 22, 26),
-        cardBg         = Color3.fromRGB(26, 26, 32),
-        cardHover      = Color3.fromRGB(36, 36, 44),
-        inputBg        = Color3.fromRGB(14, 14, 18),
-        border         = Color3.fromRGB(38, 38, 46),
-        borderSubtle   = Color3.fromRGB(48, 48, 56),
-        text           = Color3.fromRGB(240, 240, 245),
-        textMuted      = Color3.fromRGB(160, 160, 170),
-        textDim        = Color3.fromRGB(115, 115, 125),
-        accent         = wasorAccent1,
-        accentGradient = wasorAccent2,
-        accentHover    = Color3.fromRGB(math.clamp(math.floor(wasorAccent1.R * 255 + 25), 0, 255), math.clamp(math.floor(wasorAccent1.G * 255 + 25), 0, 255), math.clamp(math.floor(wasorAccent1.B * 255 + 25), 0, 255)),
-        green          = Color3.fromRGB(46, 204, 113),
-        red            = Color3.fromRGB(218, 38, 38),
-        yellow         = Color3.fromRGB(241, 196, 15),
-        purple         = Color3.fromRGB(141, 47, 196),
-        btnBg          = Color3.fromRGB(30, 30, 36),
-        font           = Enum.Font.Gotham,
-        fontBold       = Enum.Font.GothamBold,
-        fontSemibold   = Enum.Font.GothamMedium,
-        cornerRadius   = 6,
-    }
+    if isClassic then
+        HubTheme = {
+            isModern       = false,
+            windowBg       = Color3.fromRGB(37, 37, 38),
+            titleBg        = Color3.fromRGB(45, 45, 48),
+            sidebarBg      = Color3.fromRGB(32, 32, 34),
+            panelBg        = Color3.fromRGB(42, 42, 45),
+            cardBg         = Color3.fromRGB(44, 44, 48),
+            cardHover      = Color3.fromRGB(56, 56, 62),
+            inputBg        = Color3.fromRGB(26, 26, 28),
+            border         = Color3.fromRGB(20, 20, 22),
+            borderSubtle   = Color3.fromRGB(55, 55, 58),
+            text           = Color3.fromRGB(225, 225, 228),
+            textMuted      = Color3.fromRGB(160, 160, 165),
+            textDim        = Color3.fromRGB(115, 115, 120),
+            accent         = wasorAccent1,
+            accentGradient = wasorAccent2,
+            accentHover    = Color3.fromRGB(28, 140, 224),
+            green          = Color3.fromRGB(76, 175, 80),
+            red            = Color3.fromRGB(215, 60, 60),
+            yellow         = Color3.fromRGB(220, 170, 50),
+            purple         = Color3.fromRGB(160, 120, 220),
+            btnBg          = Color3.fromRGB(50, 50, 54),
+            font           = Enum.Font.SourceSans,
+            fontBold       = Enum.Font.SourceSansBold,
+            fontSemibold   = Enum.Font.SourceSansSemibold,
+            cornerRadius   = 0,
+        }
+    else
+        HubTheme = {
+            isModern       = true,
+            windowBg       = Color3.fromRGB(7, 7, 10),
+            titleBg        = Color3.fromRGB(10, 10, 14),
+            sidebarBg      = Color3.fromRGB(7, 8, 12),
+            panelBg        = Color3.fromRGB(10, 11, 16),
+            cardBg         = Color3.fromRGB(15, 16, 22),
+            cardHover      = Color3.fromRGB(24, 26, 36),
+            inputBg        = Color3.fromRGB(9, 10, 14),
+            border         = Color3.fromRGB(30, 32, 42),
+            borderSubtle   = Color3.fromRGB(40, 42, 54),
+            text           = Color3.fromRGB(240, 242, 248),
+            textMuted      = Color3.fromRGB(160, 165, 178),
+            textDim        = Color3.fromRGB(115, 120, 132),
+            accent         = wasorAccent1,
+            accentGradient = wasorAccent2,
+            accentHover    = Color3.fromRGB(math.clamp(math.floor(wasorAccent1.R * 255 + 25), 0, 255), math.clamp(math.floor(wasorAccent1.G * 255 + 25), 0, 255), math.clamp(math.floor(wasorAccent1.B * 255 + 25), 0, 255)),
+            green          = Color3.fromRGB(46, 204, 113),
+            red            = Color3.fromRGB(218, 38, 38),
+            yellow         = Color3.fromRGB(241, 196, 15),
+            purple         = Color3.fromRGB(141, 47, 196),
+            btnBg          = Color3.fromRGB(22, 24, 33),
+            font           = Enum.Font.Gotham,
+            fontBold       = Enum.Font.GothamBold,
+            fontSemibold   = Enum.Font.GothamMedium,
+            cornerRadius   = 6,
+        }
+    end
 end
 
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "ChatRoom"
 ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ScreenGui.DisplayOrder = 999
 pcall(function()
     ScreenGui.Parent = CoreGui
 end)
 if not ScreenGui.Parent then
     ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+end
+
+function CUI.applyOutline(obj)
+    if not obj or (not obj:IsA("TextLabel") and not obj:IsA("TextButton")) then return end
+    local S = _G.VoidHub and _G.VoidHub.State and _G.VoidHub.State.S
+    local mode = (S and S.UITextOutlineMode) or "Black Outline"
+    pcall(function()
+        if mode == "None" or mode == "None (No Outline)" then
+            obj.TextStrokeTransparency = 1
+        elseif mode == "Match Theme" or mode == "Match Menu Theme" then
+            obj.TextStrokeColor3 = (HubTheme and HubTheme.accent) or Color3.fromRGB(141, 47, 196)
+            obj.TextStrokeTransparency = 0.42
+        else
+            obj.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+            obj.TextStrokeTransparency = 0.28
+        end
+    end)
+end
+
+for _, d in ipairs(ScreenGui:GetDescendants()) do CUI.applyOutline(d) end
+ScreenGui.DescendantAdded:Connect(CUI.applyOutline)
+
+function CUI.styleScrollBar(sf, thickness)
+    if not sf then return end
+    local baseT = thickness or 4
+    sf.ScrollBarThickness = 0
+    sf.TopImage = "rbxasset://textures/ui/Scroll/scroll-top.png"
+    sf.MidImage = "rbxasset://textures/ui/Scroll/scroll-middle.png"
+    sf.BottomImage = "rbxasset://textures/ui/Scroll/scroll-bottom.png"
+    sf.ScrollBarImageColor3 = (HubTheme and HubTheme.accent) or Color3.fromRGB(141, 47, 196)
+    sf.ScrollBarImageTransparency = 1
+    sf.ScrollingEnabled = false
+    pcall(function() sf.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable end)
+
+    local hovering = false
+    local function syncBar()
+        if not sf or not sf.Parent then return end
+        local need = sf.AbsoluteCanvasSize.Y > (sf.AbsoluteWindowSize.Y + 4)
+        sf.ScrollingEnabled = need
+        sf.ScrollBarThickness = need and baseT or 0
+        sf.ScrollBarImageTransparency = need and (hovering and 0.1 or 0.32) or 1
+    end
+    sf:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(syncBar)
+    sf:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(syncBar)
+    sf.MouseEnter:Connect(function() hovering = true; syncBar() end)
+    sf.MouseLeave:Connect(function() hovering = false; syncBar() end)
+    table.insert(CUI.scrollBars, sf)
+    task.defer(syncBar)
+end
+
+function CUI.attachCarbon(parent, yOffset, zIndex, imgTrans)
+    if not parent then return nil end
+    local img = Instance.new("ImageLabel")
+    img.Name = "CarbonBg"
+    img.Size = UDim2.new(1, 0, 1, -(yOffset or 0))
+    img.Position = UDim2.new(0, 0, 0, yOffset or 0)
+    img.BackgroundTransparency = 1
+    img.BorderSizePixel = 0
+    img.ScaleType = Enum.ScaleType.Crop
+    img.ImageColor3 = Color3.fromRGB(255, 255, 255)
+    img.ImageTransparency = imgTrans or 0.04
+    img.ZIndex = zIndex or 1
+    img.Visible = false
+    img.Parent = parent
+    table.insert(CUI.carbonTargets, img)
+    task.spawn(function()
+        local asset = CUI.getAsset("carbon_bg", CUI.CARBON_URL, CUI.CARBON_PATHS)
+        if asset and img and img.Parent then
+            img.Image = asset
+            local S = _G.VoidHub and _G.VoidHub.State and _G.VoidHub.State.S
+            local isGlass = S and S.UITransparencyMode == "See-Through"
+            img.Visible = (not S) or (S.PanelCarbonBg ~= false)
+            img.ImageTransparency = isGlass and 0.24 or 0.03
+        end
+    end)
+    return img
 end
 
 local SpectateHud = Instance.new("Frame")
@@ -814,110 +910,117 @@ WindowFrame.Size = UDim2.new(0, 780, 0, 500)
 WindowFrame.Position = UDim2.new(0.5, -390, 0.5, -250)
 WindowFrame.BackgroundColor3 = HubTheme.windowBg
 WindowFrame.BorderSizePixel = 0
+WindowFrame.ClipsDescendants = true
 WindowFrame.Active = true
 WindowFrame.Parent = ScreenGui
 Instance.new("UICorner", WindowFrame).CornerRadius = UDim.new(0, 6)
 do
     local s = Instance.new("UIStroke", WindowFrame)
     s.Color = HubTheme.border
-    s.Thickness = 1
+    s.Thickness = 1.2
 end
+CUI.attachCarbon(WindowFrame, 28, 1, 0.03)
 
-local animScale = Instance.new("UIScale")
-animScale.Name = "AnimScale"
-animScale.Scale = 0.88
-animScale.Parent = WindowFrame
-TweenService:Create(animScale, TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {Scale = 1}):Play()
+do
+    local animScale = Instance.new("UIScale")
+    animScale.Name = "AnimScale"
+    animScale.Scale = 0.88
+    animScale.Parent = WindowFrame
+    TweenService:Create(animScale, TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {Scale = 1}):Play()
+end
 
 local ResizeHandle = Instance.new("TextButton")
 ResizeHandle.Name = "ResizeHandle"
-ResizeHandle.Size = UDim2.new(0, 16, 0, 16)
-ResizeHandle.Position = UDim2.new(1, -16, 1, -16)
+ResizeHandle.Size = UDim2.new(0, 14, 0, 14)
+ResizeHandle.Position = UDim2.new(1, -15, 1, -15)
 ResizeHandle.BackgroundTransparency = 1
-ResizeHandle.Text = "◢"
-ResizeHandle.TextColor3 = Color3.fromRGB(120, 125, 134)
-ResizeHandle.Font = HubTheme.fontBold
-ResizeHandle.TextSize = 12
+ResizeHandle.AutoButtonColor = false
+ResizeHandle.Text = ""
 ResizeHandle.ZIndex = 60
 ResizeHandle.Parent = WindowFrame
+for _, pt in ipairs({ {3,3},{5,5},{7,7}, {10,4},{10,7},{10,10}, {7,10},{4,10} }) do
+    local sq = Instance.new("Frame")
+    sq.Name = "ResizeDot"
+    sq.Size = UDim2.new(0, 2, 0, 2)
+    sq.Position = UDim2.new(0, pt[1], 0, pt[2])
+    sq.BackgroundColor3 = Color3.fromRGB(120, 125, 134)
+    sq.BackgroundTransparency = 0.2
+    sq.BorderSizePixel = 0
+    sq.ZIndex = 61
+    sq.Parent = ResizeHandle
+end
 
 local TitleBar = Instance.new("Frame")
 TitleBar.Name = "TitleBar"
 TitleBar.Size = UDim2.new(1, 0, 0, 28)
-TitleBar.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
+TitleBar.BackgroundColor3 = HubTheme.titleBg
 TitleBar.BorderSizePixel = 0
+TitleBar.ZIndex = 3
 TitleBar.ClipsDescendants = false
 TitleBar.Parent = WindowFrame
-local titleCorner = Instance.new("UICorner", TitleBar)
-titleCorner.CornerRadius = UDim.new(0, 6)
+do
+    local titleCorner = Instance.new("UICorner", TitleBar)
+    titleCorner.CornerRadius = UDim.new(0, 6)
+    local tg = Instance.new("UIGradient", TitleBar)
+    tg.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(185, 190, 208))
+    })
+    tg.Rotation = 90
 
-local fillL = Instance.new("Frame")
-fillL.Name = "FillL"
-fillL.Size = UDim2.new(0, 6, 0, 6)
-fillL.Position = UDim2.new(0, 0, 1, -6)
-fillL.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
-fillL.BorderSizePixel = 0
-fillL.ZIndex = 1
-fillL.Parent = TitleBar
+    local fillL = Instance.new("Frame")
+    fillL.Name = "FillL"; fillL.Size = UDim2.new(0, 6, 0, 6); fillL.Position = UDim2.new(0, 0, 1, -6)
+    fillL.BackgroundColor3 = HubTheme.titleBg; fillL.BorderSizePixel = 0; fillL.ZIndex = 1; fillL.Parent = TitleBar
 
-local fillR = Instance.new("Frame")
-fillR.Name = "FillR"
-fillR.Size = UDim2.new(0, 6, 0, 6)
-fillR.Position = UDim2.new(1, -6, 1, -6)
-fillR.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
-fillR.BorderSizePixel = 0
-fillR.ZIndex = 1
-fillR.Parent = TitleBar
-
-local titleBottomLine = Instance.new("Frame")
-titleBottomLine.Name = "TitleBottomLine"
-titleBottomLine.Size = UDim2.new(1, 0, 0, 2)
-titleBottomLine.Position = UDim2.new(0, 0, 1, -2)
-titleBottomLine.BackgroundColor3 = HubTheme.accent
-titleBottomLine.BorderSizePixel = 0
-titleBottomLine.ZIndex = 2
-titleBottomLine.Parent = TitleBar
+    local fillR = Instance.new("Frame")
+    fillR.Name = "FillR"; fillR.Size = UDim2.new(0, 6, 0, 6); fillR.Position = UDim2.new(1, -6, 1, -6)
+    fillR.BackgroundColor3 = HubTheme.titleBg; fillR.BorderSizePixel = 0; fillR.ZIndex = 1; fillR.Parent = TitleBar
+end
 
 local OnlineCounterText = Instance.new("TextLabel")
 do
-    local icon = Instance.new("TextLabel")
-    icon.Size = UDim2.new(0, 20, 0, 20)
-    icon.Position = UDim2.new(0, 8, 0, 4)
+    local icon = Instance.new("ImageLabel")
+    icon.Size = UDim2.new(0, 14, 0, 14)
+    icon.Position = UDim2.new(0, 10, 0.5, -7)
     icon.BackgroundTransparency = 1
-    icon.Text = "💬"
-    icon.TextSize = 13
-    icon.ZIndex = 3
+    icon.Image = CUI.ICONS.chat
+    icon.ScaleType = Enum.ScaleType.Fit
+    icon.ImageColor3 = HubTheme.accent
+    icon.ZIndex = 4
     icon.Parent = TitleBar
 
     local tt = Instance.new("TextLabel")
     tt.Size = UDim2.new(0, 210, 1, 0)
-    tt.Position = UDim2.new(0, 32, 0, 0)
+    tt.Position = UDim2.new(0, 30, 0, 0)
     tt.BackgroundTransparency = 1
-    tt.Text = "WASOR Network Chat Hub v4.9"
+    tt.Text = "WASOR Network Chat Hub v5.0"
     tt.TextColor3 = Color3.fromRGB(255, 255, 255)
     tt.Font = HubTheme.fontBold
     tt.TextSize = 11
     tt.TextXAlignment = Enum.TextXAlignment.Left
-    tt.ZIndex = 3
+    tt.ZIndex = 4
     tt.Parent = TitleBar
 
     local pill = Instance.new("Frame")
-    pill.Size = UDim2.new(0, 130, 0, 20)
-    pill.Position = UDim2.new(0, 248, 0.5, -10)
-    pill.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
-    pill.BackgroundTransparency = 0.4
+    pill.Size = UDim2.new(0, 118, 0, 19)
+    pill.Position = UDim2.new(0, 240, 0.5, -9.5)
+    pill.BackgroundColor3 = Color3.fromRGB(16, 17, 24)
+    pill.BackgroundTransparency = 0.2
     pill.BorderSizePixel = 0
-    pill.ZIndex = 3
+    pill.ZIndex = 4
     pill.Parent = TitleBar
-    Instance.new("UICorner", pill).CornerRadius = UDim.new(0, 10)
+    Instance.new("UICorner", pill).CornerRadius = UDim.new(1, 0)
+    local ps = Instance.new("UIStroke", pill)
+    ps.Color = Color3.fromRGB(36, 38, 48)
+    ps.Thickness = 1
 
     OnlineCounterText.Size = UDim2.new(1, 0, 1, 0)
     OnlineCounterText.BackgroundTransparency = 1
-    OnlineCounterText.Text = "🟢 0 Online"
-    OnlineCounterText.TextColor3 = Color3.fromRGB(255, 255, 255)
+    OnlineCounterText.Text = "● 0 Online"
+    OnlineCounterText.TextColor3 = Color3.fromRGB(140, 245, 170)
     OnlineCounterText.Font = HubTheme.fontBold
     OnlineCounterText.TextSize = 10
-    OnlineCounterText.ZIndex = 4
+    OnlineCounterText.ZIndex = 5
     OnlineCounterText.Parent = pill
 end
 
@@ -986,6 +1089,7 @@ BodyFrame.Name = "BodyFrame"
 BodyFrame.Size = UDim2.new(1, 0, 1, -28)
 BodyFrame.Position = UDim2.new(0, 0, 0, 28)
 BodyFrame.BackgroundTransparency = 1
+BodyFrame.ZIndex = 2
 BodyFrame.Parent = WindowFrame
 
 local ToastLabel = Instance.new("TextLabel")
@@ -1029,76 +1133,95 @@ local Sidebar = Instance.new("Frame")
 Sidebar.Name = "Sidebar"
 Sidebar.Size = UDim2.new(0, 205, 1, 0)
 Sidebar.BackgroundColor3 = HubTheme.sidebarBg
+Sidebar.BackgroundTransparency = 0.36
 Sidebar.BorderSizePixel = 0
 Sidebar.Parent = BodyFrame
 
 do
+    local sdiv = Instance.new("Frame")
+    sdiv.Size = UDim2.new(0, 1, 1, 0)
+    sdiv.Position = UDim2.new(1, -1, 0, 0)
+    sdiv.BackgroundColor3 = HubTheme.border
+    sdiv.BackgroundTransparency = 0.25
+    sdiv.BorderSizePixel = 0
+    sdiv.Parent = Sidebar
+
     local c = Instance.new("TextLabel")
     c.Size = UDim2.new(1, -24, 0, 18)
     c.Position = UDim2.new(0, 12, 0, 10)
     c.BackgroundTransparency = 1
     c.Text = "COMMUNITY"
-    c.TextColor3 = Color3.fromRGB(120, 125, 134)
+    c.TextColor3 = Color3.fromRGB(130, 136, 150)
     c.Font = HubTheme.fontBold
     c.TextSize = 10
     c.TextXAlignment = Enum.TextXAlignment.Left
     c.Parent = Sidebar
 end
 
+function CUI.decorateTab(btn, yPos, iconId, text, isVisible)
+    btn.Size = UDim2.new(1, -16, 0, 32)
+    btn.Position = UDim2.new(0, 8, 0, yPos)
+    btn.BackgroundColor3 = HubTheme.cardHover
+    btn.BackgroundTransparency = 1
+    btn.BorderSizePixel = 0
+    btn.AutoButtonColor = false
+    btn.Text = ""
+    btn.Visible = (isVisible ~= false)
+    btn.Parent = Sidebar
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
+
+    local acc = Instance.new("Frame")
+    acc.Name = "TabAccent"
+    acc.Size = UDim2.new(0, 3, 0, 18)
+    acc.Position = UDim2.new(0, 0, 0.5, -9)
+    acc.BackgroundColor3 = HubTheme.accent
+    acc.BorderSizePixel = 0
+    acc.Visible = false
+    acc.Parent = btn
+    Instance.new("UICorner", acc).CornerRadius = UDim.new(1, 0)
+
+    local ico = Instance.new("ImageLabel")
+    ico.Name = "TabIcon"
+    ico.Size = UDim2.new(0, 13, 0, 13)
+    ico.Position = UDim2.new(0, 11, 0.5, -6.5)
+    ico.BackgroundTransparency = 1
+    ico.Image = iconId
+    ico.ScaleType = Enum.ScaleType.Fit
+    ico.ImageColor3 = Color3.fromRGB(148, 155, 168)
+    ico.Parent = btn
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Name = "TabLabel"
+    lbl.Size = UDim2.new(1, -34, 1, 0)
+    lbl.Position = UDim2.new(0, 30, 0, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = text
+    lbl.TextColor3 = Color3.fromRGB(148, 155, 168)
+    lbl.Font = HubTheme.fontSemibold
+    lbl.TextSize = 11.5
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.TextTruncate = Enum.TextTruncate.AtEnd
+    lbl.Parent = btn
+end
+
 local ChannelUsers = Instance.new("TextButton")
-ChannelUsers.Size = UDim2.new(1, -16, 0, 32)
-ChannelUsers.Position = UDim2.new(0, 8, 0, 28)
-ChannelUsers.BackgroundColor3 = HubTheme.cardHover
-ChannelUsers.Text = "   👥  users-network"
-ChannelUsers.TextColor3 = Color3.fromRGB(255, 255, 255)
-ChannelUsers.Font = HubTheme.fontSemibold
-ChannelUsers.TextSize = 12
-ChannelUsers.TextXAlignment = Enum.TextXAlignment.Left
-ChannelUsers.Parent = Sidebar
-Instance.new("UICorner", ChannelUsers).CornerRadius = UDim.new(0, 5)
+CUI.decorateTab(ChannelUsers, 28, CUI.ICONS.users, "users-network", true)
 
 local ChannelGlobalChat = Instance.new("TextButton")
-ChannelGlobalChat.Size = UDim2.new(1, -16, 0, 32)
-ChannelGlobalChat.Position = UDim2.new(0, 8, 0, 64)
-ChannelGlobalChat.BackgroundTransparency = 1
-ChannelGlobalChat.Text = "   💬  global-cross-chat"
-ChannelGlobalChat.TextColor3 = Color3.fromRGB(148, 155, 164)
-ChannelGlobalChat.Font = HubTheme.fontSemibold
-ChannelGlobalChat.TextSize = 12
-ChannelGlobalChat.TextXAlignment = Enum.TextXAlignment.Left
-ChannelGlobalChat.Parent = Sidebar
-Instance.new("UICorner", ChannelGlobalChat).CornerRadius = UDim.new(0, 5)
+CUI.decorateTab(ChannelGlobalChat, 64, CUI.ICONS.chat, "global-cross-chat", true)
 
 local ChannelServerChat = Instance.new("TextButton")
-ChannelServerChat.Size = UDim2.new(1, -16, 0, 32)
-ChannelServerChat.Position = UDim2.new(0, 8, 0, 100)
-ChannelServerChat.BackgroundTransparency = 1
-ChannelServerChat.Text = "   🎮  server-chat"
-ChannelServerChat.TextColor3 = Color3.fromRGB(148, 155, 164)
-ChannelServerChat.Font = HubTheme.fontSemibold
-ChannelServerChat.TextSize = 12
-ChannelServerChat.TextXAlignment = Enum.TextXAlignment.Left
-ChannelServerChat.Parent = Sidebar
-Instance.new("UICorner", ChannelServerChat).CornerRadius = UDim.new(0, 5)
+CUI.decorateTab(ChannelServerChat, 100, CUI.ICONS.globe, "server-chat", true)
 
 local ChannelHistory = Instance.new("TextButton")
-ChannelHistory.Size = UDim2.new(1, -16, 0, 32)
-ChannelHistory.Position = UDim2.new(0, 8, 0, 136)
-ChannelHistory.BackgroundTransparency = 1
-ChannelHistory.Text = "   📊  executor-history"
-ChannelHistory.TextColor3 = Color3.fromRGB(148, 155, 164)
-ChannelHistory.Font = HubTheme.fontSemibold
-ChannelHistory.TextSize = 12
-ChannelHistory.TextXAlignment = Enum.TextXAlignment.Left
-ChannelHistory.Parent = Sidebar
-Instance.new("UICorner", ChannelHistory).CornerRadius = UDim.new(0, 5)
+CUI.decorateTab(ChannelHistory, 136, CUI.ICONS.clock, "executor-history", true)
 
 local CatAdmin = Instance.new("TextLabel")
 CatAdmin.Size = UDim2.new(1, -24, 0, 18)
 CatAdmin.Position = UDim2.new(0, 12, 0, 176)
 CatAdmin.BackgroundTransparency = 1
 CatAdmin.Text = "ADMINISTRATION"
-CatAdmin.TextColor3 = Color3.fromRGB(120, 125, 134)
+CatAdmin.TextColor3 = Color3.fromRGB(130, 136, 150)
 CatAdmin.Font = HubTheme.fontBold
 CatAdmin.TextSize = 10
 CatAdmin.TextXAlignment = Enum.TextXAlignment.Left
@@ -1106,25 +1229,19 @@ CatAdmin.Visible = false
 CatAdmin.Parent = Sidebar
 
 local ChannelExecPanel = Instance.new("TextButton")
-ChannelExecPanel.Size = UDim2.new(1, -16, 0, 32)
-ChannelExecPanel.Position = UDim2.new(0, 8, 0, 196)
-ChannelExecPanel.BackgroundTransparency = 1
-ChannelExecPanel.Text = "   🛠️  executor-panel"
-ChannelExecPanel.TextColor3 = Color3.fromRGB(148, 155, 164)
-ChannelExecPanel.Font = HubTheme.fontSemibold
-ChannelExecPanel.TextSize = 12
-ChannelExecPanel.TextXAlignment = Enum.TextXAlignment.Left
-ChannelExecPanel.Visible = false
-ChannelExecPanel.Parent = Sidebar
-Instance.new("UICorner", ChannelExecPanel).CornerRadius = UDim.new(0, 5)
+CUI.decorateTab(ChannelExecPanel, 196, CUI.ICONS.sliders, "executor-panel", false)
 
 do
     local bar = Instance.new("Frame")
     bar.Size = UDim2.new(1, 0, 0, 52)
     bar.Position = UDim2.new(0, 0, 1, -52)
     bar.BackgroundColor3 = HubTheme.inputBg
+    bar.BackgroundTransparency = 0.30
     bar.BorderSizePixel = 0
     bar.Parent = Sidebar
+    local barTop = Instance.new("Frame")
+    barTop.Size = UDim2.new(1, 0, 0, 1); barTop.BackgroundColor3 = HubTheme.border
+    barTop.BackgroundTransparency = 0.2; barTop.BorderSizePixel = 0; barTop.Parent = bar
 
     local av = Instance.new("ImageLabel")
     av.Size = UDim2.new(0, 34, 0, 34)
@@ -1213,19 +1330,22 @@ local SearchClearBtn = Instance.new("TextButton")
 do
     local c = Instance.new("Frame")
     c.Size = UDim2.new(1, 0, 0, 32)
-    c.BackgroundColor3 = Color3.fromRGB(22, 23, 26)
+    c.BackgroundColor3 = Color3.fromRGB(13, 14, 20)
+    c.BackgroundTransparency = 0.22
     c.BorderSizePixel = 0
     c.Parent = UsersView
     Instance.new("UICorner", c).CornerRadius = UDim.new(0, 6)
     local s = Instance.new("UIStroke", c)
-    s.Color = Color3.fromRGB(48, 50, 56)
+    s.Color = Color3.fromRGB(36, 38, 50)
     s.Thickness = 1
 
-    local icon = Instance.new("TextLabel")
-    icon.Size = UDim2.new(0, 28, 1, 0)
+    local icon = Instance.new("ImageLabel")
+    icon.Size = UDim2.new(0, 13, 0, 13)
+    icon.Position = UDim2.new(0, 9, 0.5, -6.5)
     icon.BackgroundTransparency = 1
-    icon.Text = "🔍"
-    icon.TextSize = 12
+    icon.Image = CUI.ICONS.search
+    icon.ScaleType = Enum.ScaleType.Fit
+    icon.ImageColor3 = Color3.fromRGB(145, 152, 168)
     icon.Parent = c
 
     SearchBox.Size = UDim2.new(1, -62, 1, 0)
@@ -1256,8 +1376,8 @@ UsersScroller.Size = UDim2.new(1, 0, 1, -40)
 UsersScroller.Position = UDim2.new(0, 0, 0, 40)
 UsersScroller.BackgroundTransparency = 1
 UsersScroller.BorderSizePixel = 0
-UsersScroller.ScrollBarThickness = 4
 UsersScroller.Parent = UsersView
+CUI.styleScrollBar(UsersScroller, 4)
 
 do
     local layout = Instance.new("UIListLayout", UsersScroller)
@@ -1305,25 +1425,33 @@ do
     local ClearAllBtn = Instance.new("TextButton")
     ClearAllBtn.Size = UDim2.new(0, 80, 0, 20)
     ClearAllBtn.Position = UDim2.new(1, -80, 0, 4)
-    ClearAllBtn.BackgroundColor3 = Color3.fromRGB(36, 20, 24)
+    ClearAllBtn.BackgroundColor3 = Color3.fromRGB(36, 20, 26)
+    ClearAllBtn.BackgroundTransparency = 0.16
     ClearAllBtn.BorderSizePixel = 0
     ClearAllBtn.Font = HubTheme.fontBold
-    ClearAllBtn.Text = "🗑️ Clear"
-    ClearAllBtn.TextColor3 = Color3.fromRGB(240, 96, 108)
-    ClearAllBtn.TextSize = 11
+    ClearAllBtn.Text = "    Clear"
+    ClearAllBtn.TextColor3 = Color3.fromRGB(240, 108, 118)
+    ClearAllBtn.TextSize = 10.5
     ClearAllBtn.Parent = h
+    local clrIcon = Instance.new("ImageLabel")
+    clrIcon.Size = UDim2.new(0, 11, 0, 11); clrIcon.Position = UDim2.new(0, 10, 0.5, -5.5)
+    clrIcon.BackgroundTransparency = 1; clrIcon.Image = CUI.ICONS.trash
+    clrIcon.ScaleType = Enum.ScaleType.Fit; clrIcon.ImageColor3 = Color3.fromRGB(240, 108, 118)
+    clrIcon.Parent = ClearAllBtn
     Instance.new("UICorner", ClearAllBtn).CornerRadius = UDim.new(0, 4)
     local cStroke = Instance.new("UIStroke", ClearAllBtn)
-    cStroke.Color = Color3.fromRGB(60, 30, 36)
+    cStroke.Color = Color3.fromRGB(70, 32, 40)
     cStroke.Thickness = 1
 
     ClearAllBtn.MouseEnter:Connect(function()
-        ClearAllBtn.BackgroundColor3 = Color3.fromRGB(220, 38, 38)
+        ClearAllBtn.BackgroundColor3 = Color3.fromRGB(205, 42, 48)
         ClearAllBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        clrIcon.ImageColor3 = Color3.fromRGB(255, 255, 255)
     end)
     ClearAllBtn.MouseLeave:Connect(function()
-        ClearAllBtn.BackgroundColor3 = Color3.fromRGB(36, 20, 24)
-        ClearAllBtn.TextColor3 = Color3.fromRGB(240, 96, 108)
+        ClearAllBtn.BackgroundColor3 = Color3.fromRGB(36, 20, 26)
+        ClearAllBtn.TextColor3 = Color3.fromRGB(240, 108, 118)
+        clrIcon.ImageColor3 = Color3.fromRGB(240, 108, 118)
     end)
 
     ClearAllBtn.MouseButton1Click:Connect(function()
@@ -1338,12 +1466,13 @@ do
 end
 
 local ChatScrolling = Instance.new("ScrollingFrame")
-ChatScrolling.Size = UDim2.new(1, 0, 1, -66)
+ChatScrolling.Size = UDim2.new(1, 0, 1, -96)
 ChatScrolling.Position = UDim2.new(0, 0, 0, 30)
 ChatScrolling.BackgroundTransparency = 1
 ChatScrolling.BorderSizePixel = 0
-ChatScrolling.ScrollBarThickness = 4
+ChatScrolling.ClipsDescendants = true
 ChatScrolling.Parent = ChatView
+CUI.styleScrollBar(ChatScrolling, 4)
 
 do
     local layout = Instance.new("UIListLayout", ChatScrolling)
@@ -1357,6 +1486,8 @@ end
 
 local TextBox = Instance.new("TextBox")
 local SendBtn = Instance.new("TextButton")
+local sendChatMessage
+local handleSendMessage
 
 --------------------------------------------------------------------------------
 -- REPLY SYSTEM STATE & HELPERS
@@ -1373,7 +1504,7 @@ local function cancelReplying()
         ReplyPreviewBar.Visible = false
     end
     if ChatScrolling then
-        ChatScrolling.Size = UDim2.new(1, 0, 1, -66)
+        ChatScrolling.Size = UDim2.new(1, 0, 1, -96)
     end
 end
 
@@ -1381,8 +1512,7 @@ local function setReplyingTo(targetUser, originalMsg)
     local cleanSnippet = string.gsub(tostring(originalMsg or ""), "<[^>]*>", "")
     cleanSnippet = string.gsub(cleanSnippet, "%[reply:@[^:]+:.-%]", "")
     cleanSnippet = string.gsub(cleanSnippet, "%[sticker:bao%]", "🥟 [Bao Sticker]")
-    cleanSnippet = string.gsub(cleanSnippet, "[
-%c]", " ")
+    cleanSnippet = string.gsub(cleanSnippet, "[\r\n%c]", " ")
     cleanSnippet = string.gsub(cleanSnippet, "%]", "")
     cleanSnippet = string.gsub(cleanSnippet, "%[", "")
     cleanSnippet = string.match(cleanSnippet, "^%s*(.-)%s*$") or cleanSnippet
@@ -1411,7 +1541,7 @@ local function setReplyingTo(targetUser, originalMsg)
             replyAccentBar.BackgroundColor3 = accentCol
         end
         if ChatScrolling then
-            ChatScrolling.Size = UDim2.new(1, 0, 1, -92)
+            ChatScrolling.Size = UDim2.new(1, 0, 1, -122)
             ChatScrolling.CanvasPosition = Vector2.new(0, math.max(0, ChatScrolling.CanvasSize.Y.Offset - ChatScrolling.AbsoluteSize.Y))
         end
     end
@@ -1504,7 +1634,8 @@ do
     -- TextBox takes clean full width up to the Send button
     TextBox.Size = UDim2.new(1, -86, 1, 0)
     TextBox.Position = UDim2.new(0, 0, 0, 0)
-    TextBox.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
+    TextBox.BackgroundColor3 = Color3.fromRGB(11, 12, 18)
+    TextBox.BackgroundTransparency = 0.16
     TextBox.TextColor3 = Color3.fromRGB(242, 243, 245)
     TextBox.PlaceholderColor3 = Color3.fromRGB(120, 125, 134)
     TextBox.PlaceholderText = "Message #global-cross-chat... (Press Enter)"
@@ -1530,34 +1661,37 @@ do
         end
     end)
 
-    -- Highly visible Send button with bold styling and contrast
+    -- Vibrant green Send button with crisp gradient & contrast
     SendBtn.Size = UDim2.new(0, 80, 1, 0)
     SendBtn.Position = UDim2.new(1, -80, 0, 0)
-    SendBtn.BackgroundColor3 = HubTheme.accent
+    SendBtn.BackgroundColor3 = Color3.fromRGB(46, 204, 113)
     SendBtn.BorderSizePixel = 0
     SendBtn.Text = "Send ⏎"
     SendBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
     SendBtn.Font = HubTheme.fontBold
     SendBtn.TextSize = 12
-    SendBtn.AutoButtonColor = true
+    SendBtn.AutoButtonColor = false
     SendBtn.ZIndex = 5
     SendBtn.Visible = true
     SendBtn.Parent = inputC
     Instance.new("UICorner", SendBtn).CornerRadius = UDim.new(0, 4)
 
     local sendBorder = Instance.new("UIStroke", SendBtn)
-    sendBorder.Color = Color3.fromRGB(255, 255, 255)
-    sendBorder.Transparency = 0.8
+    sendBorder.Color = Color3.fromRGB(130, 245, 175)
+    sendBorder.Transparency = 0.65
     sendBorder.Thickness = 1
 
     local sendGrad = Instance.new("UIGradient", SendBtn)
     sendGrad.Name = "SendGradient"
-    sendGrad.Color = ColorSequence.new(HubTheme.accent, HubTheme.accentGradient or HubTheme.accent)
+    sendGrad.Color = ColorSequence.new(Color3.fromRGB(46, 204, 113), Color3.fromRGB(28, 155, 86))
+    sendGrad.Rotation = 90
 
     SendBtn.MouseEnter:Connect(function()
-        SendBtn.BackgroundTransparency = 0.15
+        SendBtn.BackgroundColor3 = Color3.fromRGB(58, 218, 126)
+        SendBtn.BackgroundTransparency = 0.08
     end)
     SendBtn.MouseLeave:Connect(function()
+        SendBtn.BackgroundColor3 = Color3.fromRGB(46, 204, 113)
         SendBtn.BackgroundTransparency = 0
     end)
 end
@@ -1629,12 +1763,16 @@ do
         local card = Instance.new("Frame")
         card.Size = UDim2.new(sizeScale, -6, 1, 0)
         card.Position = UDim2.new(posScale, 0, 0, 0)
-        card.BackgroundColor3 = HubTheme.sidebarBg
+        card.BackgroundColor3 = HubTheme.cardBg
+        card.BackgroundTransparency = 0.28
         card.BorderSizePixel = 0
         card.Parent = statFrame
         Instance.new("UICorner", card).CornerRadius = UDim.new(0, 6)
+        local cg = Instance.new("UIGradient", card)
+        cg.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(185, 190, 206))
+        cg.Rotation = 90
         local cStroke = Instance.new("UIStroke", card)
-        cStroke.Color = Color3.fromRGB(48, 50, 56)
+        cStroke.Color = Color3.fromRGB(36, 38, 50)
         cStroke.Thickness = 1
 
         local tLabel = Instance.new("TextLabel")
@@ -1746,8 +1884,8 @@ HistoryScroller.Size = UDim2.new(1, 0, 1, -120)
 HistoryScroller.Position = UDim2.new(0, 0, 0, 120)
 HistoryScroller.BackgroundTransparency = 1
 HistoryScroller.BorderSizePixel = 0
-HistoryScroller.ScrollBarThickness = 4
 HistoryScroller.Parent = HistoryView
+CUI.styleScrollBar(HistoryScroller, 4)
 
 do
     local layout = Instance.new("UIListLayout", HistoryScroller)
@@ -1764,9 +1902,9 @@ ChartScroller.Size = UDim2.new(1, 0, 1, -88)
 ChartScroller.Position = UDim2.new(0, 0, 0, 88)
 ChartScroller.BackgroundTransparency = 1
 ChartScroller.BorderSizePixel = 0
-ChartScroller.ScrollBarThickness = 4
 ChartScroller.Visible = false
 ChartScroller.Parent = HistoryView
+CUI.styleScrollBar(ChartScroller, 4)
 
 do
     local layout = Instance.new("UIListLayout", ChartScroller)
@@ -1886,9 +2024,12 @@ local function refreshHistoryUI(historyData, usersData)
             local Row = Instance.new("Frame")
             Row.Size = UDim2.new(1, -6, 0, 44)
             Row.BackgroundColor3 = HubTheme.cardBg
+            Row.BackgroundTransparency = 0.28
             Row.BorderSizePixel = 0
             Row.Parent = HistoryScroller
             Instance.new("UICorner", Row).CornerRadius = UDim.new(0, 6)
+            local rStroke = Instance.new("UIStroke", Row)
+            rStroke.Color = Color3.fromRGB(32, 34, 46); rStroke.Transparency = 0.35; rStroke.Thickness = 1
 
             local Av = Instance.new("ImageButton")
             Av.Size = UDim2.new(0, 32, 0, 32)
@@ -2191,9 +2332,10 @@ ExecPanelFrame.Parent = ViewContainer
 local TargetScroller = Instance.new("ScrollingFrame")
 TargetScroller.Size = UDim2.new(0, 200, 1, 0)
 TargetScroller.BackgroundColor3 = HubTheme.sidebarBg
+TargetScroller.BackgroundTransparency = 0.34
 TargetScroller.BorderSizePixel = 0
-TargetScroller.ScrollBarThickness = 4
 TargetScroller.Parent = ExecPanelFrame
+CUI.styleScrollBar(TargetScroller, 4)
 do
     local layout = Instance.new("UIListLayout", TargetScroller)
     layout.Padding = UDim.new(0, 4)
@@ -2215,9 +2357,12 @@ do
     panel.Size = UDim2.new(1, -210, 1, 0)
     panel.Position = UDim2.new(0, 210, 0, 0)
     panel.BackgroundColor3 = HubTheme.cardBg
+    panel.BackgroundTransparency = 0.30
     panel.BorderSizePixel = 0
     panel.Parent = ExecPanelFrame
     Instance.new("UICorner", panel).CornerRadius = UDim.new(0, 6)
+    local pStroke = Instance.new("UIStroke", panel)
+    pStroke.Color = Color3.fromRGB(34, 36, 48); pStroke.Thickness = 1
 
     local topAction = Instance.new("Frame")
     topAction.Size = UDim2.new(1, 0, 0, 140)
@@ -2325,11 +2470,14 @@ ProfileModal.Name = "UserProfileModal"
 ProfileModal.Size = UDim2.new(0, 390, 0, 345)
 ProfileModal.Position = UDim2.new(0.5, -195, 0.5, -172)
 ProfileModal.BackgroundColor3 = HubTheme.panelBg
+ProfileModal.BackgroundTransparency = 0.04
+ProfileModal.ClipsDescendants = true
 ProfileModal.BorderSizePixel = 0
 ProfileModal.Visible = false
 ProfileModal.ZIndex = 50
 ProfileModal.Parent = ViewContainer
 Instance.new("UICorner", ProfileModal).CornerRadius = UDim.new(0, 10)
+CUI.attachCarbon(ProfileModal, 0, 50, 0.04)
 
 do
     local s = Instance.new("UIStroke", ProfileModal)
@@ -2706,16 +2854,22 @@ end
 local fetchData
 local fetchChat
 local fetchUsers
+local refreshUIList
+local refreshChatUI
 local isFetchingChat = false
 local isFetchingUsers = false
 
 selectTab = function(tab)
     currentTab = tab
-    ChannelUsers.BackgroundColor3 = Color3.fromRGB(24, 24, 28); ChannelUsers.BackgroundTransparency = 1; ChannelUsers.TextColor3 = Color3.fromRGB(148, 155, 164)
-    ChannelServerChat.BackgroundColor3 = Color3.fromRGB(24, 24, 28); ChannelServerChat.BackgroundTransparency = 1; ChannelServerChat.TextColor3 = Color3.fromRGB(148, 155, 164)
-    ChannelGlobalChat.BackgroundColor3 = Color3.fromRGB(24, 24, 28); ChannelGlobalChat.BackgroundTransparency = 1; ChannelGlobalChat.TextColor3 = Color3.fromRGB(148, 155, 164)
-    ChannelHistory.BackgroundColor3 = Color3.fromRGB(24, 24, 28); ChannelHistory.BackgroundTransparency = 1; ChannelHistory.TextColor3 = Color3.fromRGB(148, 155, 164)
-    ChannelExecPanel.BackgroundColor3 = Color3.fromRGB(24, 24, 28); ChannelExecPanel.BackgroundTransparency = 1; ChannelExecPanel.TextColor3 = Color3.fromRGB(148, 155, 164)
+    local allSideBtns = { ChannelUsers, ChannelServerChat, ChannelGlobalChat, ChannelHistory, ChannelExecPanel }
+    for _, b in ipairs(allSideBtns) do
+        b.BackgroundColor3 = Color3.fromRGB(22, 24, 33)
+        b.BackgroundTransparency = 1
+        local acc = b:FindFirstChild("TabAccent"); if acc then acc.Visible = false end
+        local ico = b:FindFirstChild("TabIcon"); if ico then ico.ImageColor3 = Color3.fromRGB(148, 155, 168) end
+        local lbl = b:FindFirstChild("TabLabel")
+        if lbl then lbl.TextColor3 = Color3.fromRGB(148, 155, 168) else b.TextColor3 = Color3.fromRGB(148, 155, 168) end
+    end
     UsersView.Visible = false; ChatView.Visible = false; HistoryView.Visible = false; ExecPanelFrame.Visible = false; ProfileModal.Visible = false
 
     local activeBtn = nil
@@ -2758,9 +2912,12 @@ selectTab = function(tab)
     end
 
     if activeBtn then
-        activeBtn.BackgroundColor3 = Color3.fromRGB(34, 34, 42)
-        activeBtn.BackgroundTransparency = 0
-        activeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        activeBtn.BackgroundColor3 = Color3.fromRGB(26, 28, 38)
+        activeBtn.BackgroundTransparency = 0.25
+        local acc = activeBtn:FindFirstChild("TabAccent"); if acc then acc.BackgroundColor3 = HubTheme.accent; acc.Visible = true end
+        local ico = activeBtn:FindFirstChild("TabIcon"); if ico then ico.ImageColor3 = HubTheme.accent end
+        local lbl = activeBtn:FindFirstChild("TabLabel")
+        if lbl then lbl.TextColor3 = Color3.fromRGB(255, 255, 255) else activeBtn.TextColor3 = Color3.fromRGB(255, 255, 255) end
     end
 end
 
@@ -2797,10 +2954,28 @@ local function createUserRow(user, online)
     local inSameServer = (user.job_id == JobId)
     local PlayerRow = Instance.new("Frame")
     PlayerRow.Size = UDim2.new(1, -6, 0, 48)
-    PlayerRow.BackgroundColor3 = online and Color3.fromRGB(38, 40, 45) or HubTheme.windowBg
+    PlayerRow.BackgroundColor3 = online and Color3.fromRGB(18, 20, 28) or Color3.fromRGB(11, 12, 16)
+    PlayerRow.BackgroundTransparency = 0.25
     PlayerRow.BorderSizePixel = 0
     PlayerRow.Parent = UsersScroller
     Instance.new("UICorner", PlayerRow).CornerRadius = UDim.new(0, 6)
+    do
+        local pg = Instance.new("UIGradient", PlayerRow)
+        pg.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(188, 192, 208))
+        pg.Rotation = 90
+        local ps = Instance.new("UIStroke", PlayerRow)
+        ps.Color = inSameServer and HubTheme.accent or Color3.fromRGB(34, 36, 48)
+        ps.Transparency = inSameServer and 0.35 or 0.25
+        ps.Thickness = 1
+        PlayerRow.MouseEnter:Connect(function()
+            PlayerRow.BackgroundTransparency = 0.10
+            ps.Transparency = 0.05
+        end)
+        PlayerRow.MouseLeave:Connect(function()
+            PlayerRow.BackgroundTransparency = 0.25
+            ps.Transparency = inSameServer and 0.35 or 0.25
+        end)
+    end
 
     local AvatarImg = Instance.new("ImageButton")
     AvatarImg.Size = UDim2.new(0, 34, 0, 34)
@@ -2997,7 +3172,7 @@ local function loadNextOfflineBatch(count)
     isRenderingOfflineBatch = false
 end
 
-local function refreshUIList(data)
+refreshUIList = function(data)
     if not data then return end
     cachedUsersData = data
     if not WindowFrame.Visible or currentTab ~= "users" then
@@ -3040,7 +3215,10 @@ local function refreshUIList(data)
     for _, child in ipairs(TargetScroller:GetChildren()) do if child:IsA("TextButton") then child:Destroy() end end
 
     OnlineCounterText.Text = string.format("🟢 %d Online • %d Total", #onlineList, #onlineList + #offlineList)
-    ChannelUsers.Text = string.format("   👥  users-network  (%d)", #onlineList)
+    local usersLbl = ChannelUsers and ChannelUsers:FindFirstChild("TabLabel")
+    if usersLbl then
+        usersLbl.Text = string.format("users-network (%d)", #onlineList)
+    end
 
     createCategoryHeader("Online Network — " .. #onlineList, HubTheme.green)
     for _, user in ipairs(onlineList) do
@@ -3123,7 +3301,7 @@ task.spawn(function()
     end
 end)
 
-local function refreshChatUI(messages, adminPool)
+refreshChatUI = function(messages, adminPool)
     if not messages then return end
     cachedLastMessages = messages
     cachedAdminPool = adminPool or cachedAdminPool
@@ -3195,11 +3373,15 @@ local function refreshChatUI(messages, adminPool)
         local MsgFrame = Instance.new("Frame")
         MsgFrame.Size = UDim2.new(1, 0, 0, 0)
         MsgFrame.AutomaticSize = Enum.AutomaticSize.Y
-        MsgFrame.BackgroundColor3 = isMentioned and Color3.fromRGB(50, 44, 30) or HubTheme.cardBg
-        MsgFrame.BackgroundTransparency = isMentioned and 0.4 or 1
+        MsgFrame.BackgroundColor3 = isMentioned and Color3.fromRGB(48, 40, 24) or Color3.fromRGB(13, 14, 21)
+        MsgFrame.BackgroundTransparency = isMentioned and 0.28 or 0.56
         MsgFrame.BorderSizePixel = 0
         MsgFrame.Parent = ChatScrolling
         Instance.new("UICorner", MsgFrame).CornerRadius = UDim.new(0, 6)
+        local ms = Instance.new("UIStroke", MsgFrame)
+        ms.Color = isMentioned and HubTheme.yellow or Color3.fromRGB(30, 32, 44)
+        ms.Transparency = isMentioned and 0.35 or 0.45
+        ms.Thickness = 1
 
         local pad = Instance.new("UIPadding", MsgFrame)
         pad.PaddingTop = UDim.new(0, 4)
@@ -3604,7 +3786,7 @@ local function fetchExecutorHistory()
     return nil
 end
 
-local function sendChatMessage(text)
+sendChatMessage = function(text)
     if activeReply and activeReply.username then
         text = string.format("[reply:@%s:%s] %s", activeReply.username, activeReply.snippet, text)
         cancelReplying()
@@ -3816,19 +3998,13 @@ fetchData = function()
     fetchUsers(true)
 end
 
-local function handleSendMessage()
+handleSendMessage = function()
     local text = TextBox.Text
     if text and text:match("%S") then
         TextBox.Text = ""
         sendChatMessage(text)
     end
 end
-
-TextBox.FocusLost:Connect(function(enterPressed)
-    if enterPressed then
-        handleSendMessage()
-    end
-end)
 
 SendBtn.MouseButton1Click:Connect(function()
     handleSendMessage()
@@ -4020,12 +4196,21 @@ do
     local startSize = Vector2.zero
     local minimized = false
 
+    local function colorResizeDots(col, trans)
+        for _, ch in ipairs(ResizeHandle:GetChildren()) do
+            if ch:IsA("Frame") then
+                ch.BackgroundColor3 = col
+                ch.BackgroundTransparency = trans
+            end
+        end
+    end
+
     ResizeHandle.MouseEnter:Connect(function()
-        ResizeHandle.TextColor3 = HubTheme.accent
+        colorResizeDots(HubTheme.accent, 0)
     end)
     ResizeHandle.MouseLeave:Connect(function()
         if not resizing then
-            ResizeHandle.TextColor3 = Color3.fromRGB(120, 125, 134)
+            colorResizeDots(Color3.fromRGB(120, 125, 134), 0.2)
         end
     end)
 
@@ -4035,7 +4220,7 @@ do
             resizing = true
             resizeStart = Vector2.new(input.Position.X, input.Position.Y)
             startSize = Vector2.new(WindowFrame.AbsoluteSize.X, WindowFrame.AbsoluteSize.Y)
-            ResizeHandle.TextColor3 = HubTheme.accent
+            colorResizeDots(HubTheme.accent, 0)
         end
     end)
 
@@ -4043,7 +4228,7 @@ do
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             if resizing then
                 resizing = false
-                ResizeHandle.TextColor3 = Color3.fromRGB(120, 125, 134)
+                colorResizeDots(Color3.fromRGB(120, 125, 134), 0.2)
                 lastUnminimizedSize = WindowFrame.Size
             end
         end
@@ -4199,37 +4384,57 @@ end)
 
 local function syncWithWasorTheme()
     local currentVH = _G.VoidHub
-    if not (currentVH and currentVH.State and currentVH.State.currentThemeColor) then
-        return false
-    end
-
-    local c1 = currentVH.State.currentThemeColor
-    local c2 = currentVH.State.currentThemeGradientColor or c1
+    local curS = currentVH and currentVH.State and currentVH.State.S
+    local c1 = currentVH and currentVH.State and currentVH.State.currentThemeColor
+    local c2 = (currentVH and currentVH.State and currentVH.State.currentThemeGradientColor) or c1
 
     if not c1 or (c1.R == 0 and c1.G == 0 and c1.B == 0) then
-        if currentVH.UI and currentVH.UI.themeColors then
-            c1 = currentVH.UI.themeColors["Red"] or Color3.fromRGB(218, 38, 38)
+        if currentVH and currentVH.UI and currentVH.UI.themeColors then
+            c1 = currentVH.UI.themeColors["Red"] or currentVH.UI.themeColors["Galaxy"] or Color3.fromRGB(218, 38, 38)
             c2 = c1
         else
-            c1 = Color3.fromRGB(218, 38, 38)
-            c2 = Color3.fromRGB(180, 28, 28)
+            c1 = HubTheme.accent or Color3.fromRGB(218, 38, 38)
+            c2 = HubTheme.accentGradient or Color3.fromRGB(180, 28, 28)
         end
     end
 
     HubTheme.accent = c1
     HubTheme.accentGradient = c2
 
-    -- 1. Title bar accent line
-    if titleBottomLine and titleBottomLine.Parent then
-        titleBottomLine.BackgroundColor3 = c1
+    -- 1.1 Sidebar active accent & Carbon visibility / transparency sync
+    for _, b in ipairs({ ChannelUsers, ChannelServerChat, ChannelGlobalChat, ChannelHistory, ChannelExecPanel }) do
+        local acc = b and b:FindFirstChild("TabAccent")
+        if acc and acc.Visible then
+            acc.BackgroundColor3 = c1
+            local ico = b:FindFirstChild("TabIcon"); if ico then ico.ImageColor3 = c1 end
+        end
+    end
+    for _, sf in ipairs(CUI.scrollBars) do
+        if sf and sf.Parent then sf.ScrollBarImageColor3 = c1 end
+    end
+    local showCarb = (not curS) or (curS.PanelCarbonBg ~= false)
+    local isGlass = curS and curS.UITransparencyMode == "See-Through"
+    local carbTint = (currentVH and currentVH.UI and currentVH.UI.getCarbonTintColor) and currentVH.UI.getCarbonTintColor() or Color3.fromRGB(255, 255, 255)
+    if WindowFrame and WindowFrame.Parent then
+        WindowFrame.BackgroundTransparency = isGlass and (showCarb and 0.14 or 0.24) or 0
+    end
+    for _, img in ipairs(CUI.carbonTargets) do
+        if img and img.Parent then
+            img.Visible = showCarb and (img.Image ~= "")
+            img.ImageTransparency = isGlass and 0.24 or 0.03
+            img.ImageColor3 = carbTint
+        end
+    end
+    if ScreenGui then
+        for _, d in ipairs(ScreenGui:GetDescendants()) do CUI.applyOutline(d) end
     end
 
-    -- 2. Send button
+    -- 2. Keep Send button green
     if SendBtn and SendBtn.Parent then
-        SendBtn.BackgroundColor3 = c1
+        SendBtn.BackgroundColor3 = Color3.fromRGB(46, 204, 113)
         local sg = SendBtn:FindFirstChild("SendGradient")
         if sg then
-            sg.Color = ColorSequence.new(c1, c2)
+            sg.Color = ColorSequence.new(Color3.fromRGB(46, 204, 113), Color3.fromRGB(28, 155, 86))
         end
     end
 
@@ -4240,7 +4445,9 @@ local function syncWithWasorTheme()
 
     -- 3. Resize Handle
     if ResizeHandle and ResizeHandle.Parent then
-        ResizeHandle.TextColor3 = c1
+        for _, ch in ipairs(ResizeHandle:GetChildren()) do
+            if ch:IsA("Frame") then ch.BackgroundColor3 = c1 end
+        end
     end
 
     -- 4. Spectate HUD
@@ -4248,8 +4455,6 @@ local function syncWithWasorTheme()
         local st = SpectateHud:FindFirstChildOfClass("UIStroke")
         if st then st.Color = c1 end
     end
-
-
 
     -- 6. Active Tab Lines
     if TabChatLine and TabChatLine.Parent and currentView == "chat" then
@@ -4272,17 +4477,19 @@ pcall(function()
 end)
 
 task.spawn(function()
-    local lastSyncedCol = nil
+    local lastSig = ""
     while running do
-        task.wait(0.3)
+        task.wait(0.25)
         if running then
             local currentVH = _G.VoidHub
-            if currentVH and currentVH.State and currentVH.State.currentThemeColor then
-                local c = currentVH.State.currentThemeColor
-                if c ~= lastSyncedCol then
-                    lastSyncedCol = c
-                    pcall(syncWithWasorTheme)
-                end
+            local st = currentVH and currentVH.State
+            local curS = st and st.S
+            local c = st and st.currentThemeColor
+            local carbTint = (currentVH and currentVH.UI and currentVH.UI.getCarbonTintColor) and currentVH.UI.getCarbonTintColor() or Color3.fromRGB(255, 255, 255)
+            local sig = tostring(c) .. "|" .. tostring(carbTint) .. "|" .. tostring((not curS) or (curS.PanelCarbonBg ~= false)) .. "|" .. tostring(curS and curS.UITransparencyMode or "Classic") .. "|" .. tostring(curS and curS.UITextOutlineMode or "Black Outline")
+            if sig ~= lastSig then
+                lastSig = sig
+                pcall(syncWithWasorTheme)
             end
         end
     end
