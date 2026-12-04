@@ -27,6 +27,12 @@ if not _G.WASOR_ActiveDrawings then _G.WASOR_ActiveDrawings = {} end
 local isReloadingSession = (_G.WASOR_IsReloading == true)
 if isReloadingSession then
     pcall(function()
+        if _G.ChatHub_Cleanup then _G.ChatHub_Cleanup() end
+        _G.ChatHub_Loaded = nil
+        _G.ChatHub_Running = nil
+        _G.WASOR_ChatHub_LoadedCode = nil
+    end)
+    pcall(function()
         if _G.VoidHub and type(_G.VoidHub) == "table" and _G.VoidHub.Cleanup and _G.VoidHub.Cleanup.cleanupAll then
             _G.VoidHub.Cleanup.cleanupAll()
         end

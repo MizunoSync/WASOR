@@ -305,6 +305,12 @@ checkDeltaCompatibility()
 local isReloadingSession = (_G.WASOR_IsReloading == true)
 if isReloadingSession then
     pcall(function()
+        if _G.ChatHub_Cleanup then _G.ChatHub_Cleanup() end
+        _G.ChatHub_Loaded = nil
+        _G.ChatHub_Running = nil
+        _G.WASOR_ChatHub_LoadedCode = nil
+    end)
+    pcall(function()
         if _G.VoidHub and type(_G.VoidHub) == "table" and _G.VoidHub.Cleanup and _G.VoidHub.Cleanup.cleanupAll then
             _G.VoidHub.Cleanup.cleanupAll()
         end
@@ -1029,6 +1035,10 @@ if hasFileSystem then
 end
 
 local isUpdatingRepo = (not useCache)
+if hasFileSystem and delfile and isfile and (forceUpdate or (latestSHA and cachedSHA ~= latestSHA)) then
+    if isfile("chatroom_cache.lua") then pcall(delfile, "chatroom_cache.lua") end
+    if isfile("Betterfilter.lua") then pcall(delfile, "Betterfilter.lua") end
+end
 local commitDisplay = (latestSHA and #latestSHA >= 7 and latestSHA:sub(1, 7)) or (latestSHA or "latest")
 
 local UpdateWarningGui = nil

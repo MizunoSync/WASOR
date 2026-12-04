@@ -4229,15 +4229,25 @@ UI.InitializeUI = function()
         S.ChatHideOnModules = v; VH.Config.saveConfig()
     end)
 
-    local function launchFastChatHub()
+    local function launchFastChatHub(forceReload)
         if VH.launchNetworkChatHub then
-            pcall(VH.launchNetworkChatHub)
-            chatStatusRow:SetValue("Launched")
+            pcall(VH.launchNetworkChatHub, forceReload)
+            chatStatusRow:SetValue(forceReload and "Reloaded" or "Launched")
             return
         end
         task.spawn(function()
             local loaded = false
-            if isfile and readfile and loadstring then
+            local primaryUrl = "https://raw.githubusercontent.com/MizunoSync/WASOR/main/CompatibleScripts/Chathub.lua?t=" .. tostring(os.time())
+            local okHttp, remoteCode = pcall(function()
+                return game:HttpGet(primaryUrl)
+            end)
+            if okHttp and type(remoteCode) == "string" and #remoteCode > 100 then
+                pcall(function() if writefile then writefile("chatroom_cache.lua", remoteCode) end end)
+                pcall(function() if _G.ChatHub_Cleanup then _G.ChatHub_Cleanup() end end)
+                local fn = loadstring(remoteCode, "Chathub.lua")
+                if fn then task.spawn(fn); loaded = true end
+            end
+            if not loaded and isfile and readfile and loadstring then
                 for _, path in ipairs({"CompatibleScripts/Chathub.lua", "WASOR/CompatibleScripts/Chathub.lua", "Chathub.lua", "WASOR/Chathub.lua", "chatroom_cache.lua"}) do
                     if isfile(path) then
                         local code = readfile(path)
@@ -4248,17 +4258,7 @@ UI.InitializeUI = function()
                     end
                 end
             end
-            if not loaded then
-                pcall(function()
-                    local remoteCode = game:HttpGet("https://raw.githubusercontent.com/VenezzaX/detection.lua/refs/heads/main/sigma.lua", true)
-                    if remoteCode and #remoteCode > 100 then
-                        pcall(function() if writefile then writefile("chatroom_cache.lua", remoteCode) end end)
-                        local fn = loadstring(remoteCode, "sigma.lua")
-                        if fn then task.spawn(fn) end
-                    end
-                end)
-            end
-            chatStatusRow:SetValue("Connected")
+            chatStatusRow:SetValue(loaded and "Connected" or "Standby")
         end)
     end
 
@@ -4273,8 +4273,8 @@ UI.InitializeUI = function()
         end
     end)
     UI.addButtonOption(chatLeftScroll, "Launch / Reload External Chat", function()
-        launchFastChatHub()
-        UI.showToast("Network Chat launched!", State.currentThemeColor)
+        launchFastChatHub(true)
+        UI.showToast("Network Chat reloading latest!", State.currentThemeColor)
     end)
 
     UI.addSectionHeader(chatLeftScroll, "Quick In-Game Broadcast")

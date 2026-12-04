@@ -14,6 +14,57 @@ local REMOTE_URL = "https://raw.githubusercontent.com/MizunoSync/WASOR/main/Comp
 local FALLBACK_URL = "https://raw.githubusercontent.com/VenezzaX/detection.lua/refs/heads/main/sigma.lua"
 local CACHE_FILE = "chatroom_cache.lua"
 
+local function httpFetchFresh(url)
+    local reqFn = (syn and syn.request) or (http and http.request) or http_request or request
+    if reqFn then
+        local ok, res = pcall(reqFn, {
+            Url = url,
+            Method = "GET",
+            Headers = {
+                ["Cache-Control"] = "no-cache",
+                ["Pragma"] = "no-cache"
+            }
+        })
+        if ok and type(res) == "table" then
+            local status = res.StatusCode or res.status_code or res.Status or res.status or 200
+            local body = res.Body or res.body or res.data or res.Data
+            if (status == 200 or status == "OK") and type(body) == "string" and #body > 100 then
+                return body
+            end
+        end
+    end
+    local okHttp, bodyHttp = pcall(function()
+        return game:HttpGet(url)
+    end)
+    if okHttp and type(bodyHttp) == "string" and #bodyHttp > 100 then
+        return bodyHttp
+    end
+    return nil
+end
+
+local function cleanupRunningChatHub()
+    pcall(function()
+        if _G.ChatHub_Cleanup then
+            _G.ChatHub_Cleanup()
+        end
+    end)
+    _G.ChatHub_Loaded = nil
+    _G.ChatHub_Running = nil
+    _G.ChatHub_Reloading = nil
+end
+
+local function replaceCachedCopies(code, isDevSession)
+    if not writefile or type(code) ~= "string" or #code <= 100 then return end
+    pcall(writefile, CACHE_FILE, code)
+    if not isDevSession and isfile then
+        for _, legacyPath in ipairs({"CompatibleScripts/Chathub.lua", "WASOR/CompatibleScripts/Chathub.lua", "Chathub.lua", "WASOR/Chathub.lua"}) do
+            if isfile(legacyPath) then
+                pcall(writefile, legacyPath, code)
+            end
+        end
+    end
+end
+
 local function tryLoadLocalOverride()
     if not (isfile and readfile and loadstring) then
         return false
@@ -34,6 +85,7 @@ local function tryLoadLocalOverride()
             if code and #code > 100 then
                 local fn = loadstring(code, path)
                 if fn then
+                    _G.WASOR_ChatHub_LoadedCode = code
                     task.spawn(fn)
                     return true
                 end
@@ -54,6 +106,7 @@ local function tryLoadCachedFallback()
         if cachedCode and #cachedCode > 100 then
             local fn = loadstring(cachedCode, CACHE_FILE)
             if fn then
+                _G.WASOR_ChatHub_LoadedCode = cachedCode
                 task.spawn(fn)
                 return true
             end
@@ -63,52 +116,71 @@ local function tryLoadCachedFallback()
     return false
 end
 
+local isLaunchingChat = false
 local function launchChatHub(forceReload)
     if forceReload then
-        pcall(function()
-            if _G.ChatHub_Cleanup then
-                _G.ChatHub_Cleanup()
-            end
-        end)
-        _G.ChatHub_Loaded = nil
-        _G.ChatHub_Running = nil
+        cleanupRunningChatHub()
+        _G.WASOR_ChatHub_LoadedCode = nil
+        if delfile and isfile then
+            if isfile(CACHE_FILE) then pcall(delfile, CACHE_FILE) end
+            if isfile("Betterfilter.lua") then pcall(delfile, "Betterfilter.lua") end
+        end
     end
 
-    if _G.ChatHub_Loaded and _G.ChatHub_SetVisible then
-        _G.ChatHub_SetVisible(true)
-        return
+    local isDevSession = (isfile and isfile("WASOR/dev_loader.lua") and isfile("WASOR/CompatibleScripts/Chathub.lua")) or false
+    if isDevSession then
+        if _G.ChatHub_Loaded and _G.ChatHub_SetVisible and not forceReload then
+            _G.ChatHub_SetVisible(true)
+            return
+        end
+        if tryLoadLocalOverride() then
+            return
+        end
     end
 
-    if tryLoadLocalOverride() then
+    if isLaunchingChat and not forceReload then
+        if _G.ChatHub_Loaded and _G.ChatHub_SetVisible then
+            _G.ChatHub_SetVisible(true)
+        end
         return
     end
+    isLaunchingChat = true
 
     task.spawn(function()
         local freshUrl = REMOTE_URL .. "?t=" .. tostring(os.time())
-        local success, remoteCode = pcall(function()
-            return game:HttpGet(freshUrl, true)
-        end)
-
-        if not (success and remoteCode and #remoteCode > 100) then
-            success, remoteCode = pcall(function()
-                return game:HttpGet(FALLBACK_URL .. "?t=" .. tostring(os.time()), true)
-            end)
+        local remoteCode = httpFetchFresh(freshUrl)
+        if not remoteCode then
+            remoteCode = httpFetchFresh(FALLBACK_URL .. "?t=" .. tostring(os.time()))
         end
 
-        if success and remoteCode and #remoteCode > 100 then
-            pcall(function()
-                if writefile then
-                    writefile(CACHE_FILE, remoteCode)
+        if remoteCode and #remoteCode > 100 then
+            replaceCachedCopies(remoteCode, isDevSession)
+            if _G.ChatHub_Loaded and _G.WASOR_ChatHub_LoadedCode == remoteCode and not forceReload then
+                if _G.ChatHub_SetVisible then
+                    _G.ChatHub_SetVisible(true)
                 end
-            end)
+                isLaunchingChat = false
+                return
+            end
+            if _G.ChatHub_Loaded or _G.ChatHub_Running or _G.ChatHub_Cleanup then
+                cleanupRunningChatHub()
+                task.wait(0.05)
+            end
             local fn = loadstring(remoteCode, "Chathub.lua")
             if fn then
+                _G.WASOR_ChatHub_LoadedCode = remoteCode
                 task.spawn(fn)
+                isLaunchingChat = false
                 return
             end
         end
 
-        tryLoadCachedFallback()
+        if _G.ChatHub_Loaded and _G.ChatHub_SetVisible then
+            _G.ChatHub_SetVisible(true)
+        elseif not tryLoadLocalOverride() then
+            tryLoadCachedFallback()
+        end
+        isLaunchingChat = false
     end)
 end
 

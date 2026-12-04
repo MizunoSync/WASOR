@@ -504,7 +504,60 @@ local function loadBetterFilter()
         return nil
     end
 
-    -- 1. Check local files in executor workspace
+    local isDevMode = (isfile and isfile("WASOR/dev_loader.lua") and isfile("WASOR/Betterfilter.lua")) or false
+    if isDevMode then
+        for _, path in ipairs({"WASOR/Betterfilter.lua", "CompatibleScripts/Betterfilter.lua"}) do
+            if isfile and readfile and isfile(path) then
+                local fileContent = nil
+                pcall(function() fileContent = readfile(path) end)
+                local filterObj = runFilterScript(fileContent)
+                if filterObj then
+                    BetterFilter = filterObj
+                    _G.BetterFilter = filterObj
+                    return BetterFilter
+                end
+            end
+        end
+    end
+
+    -- 1. Fetch fresh remote repository URL (GitHub raw, cache-busted) and replace cache if changed
+    local fetchedCode = nil
+    local freshFilterUrl = (type(BETTER_FILTER_URL) == "string" and BETTER_FILTER_URL ~= "")
+        and (BETTER_FILTER_URL .. (BETTER_FILTER_URL:find("?", 1, true) and "&t=" or "?t=") .. tostring(os.time()))
+        or nil
+    local req = (syn and syn.request) or (http and http.request) or http_request or request
+    if req and freshFilterUrl then
+        pcall(function()
+            local resp = req({
+                Url = freshFilterUrl,
+                Method = "GET",
+                Headers = { ["Cache-Control"] = "no-cache", ["Pragma"] = "no-cache" }
+            })
+            if resp and (resp.StatusCode == 200 or resp.Status == 200) and resp.Body then
+                fetchedCode = resp.Body
+            end
+        end)
+    end
+
+    if not fetchedCode and game and game.HttpGet and freshFilterUrl then
+        pcall(function()
+            fetchedCode = game:HttpGet(freshFilterUrl)
+        end)
+    end
+
+    if fetchedCode then
+        local filterObj = runFilterScript(fetchedCode)
+        if filterObj then
+            BetterFilter = filterObj
+            _G.BetterFilter = filterObj
+            if writefile then
+                pcall(writefile, BETTER_FILTER_CACHE_FILE, fetchedCode)
+            end
+            return BetterFilter
+        end
+    end
+
+    -- 2. Fallback to local cached files if offline
     local localCandidates = {
         BETTER_FILTER_CACHE_FILE,
         "WASOR/Betterfilter.lua",
@@ -520,40 +573,6 @@ local function loadBetterFilter()
                 _G.BetterFilter = filterObj
                 return BetterFilter
             end
-        end
-    end
-
-    -- 2. Fetch from remote repository URL (GitHub raw, Gist, etc.)
-    local fetchedCode = nil
-    local req = (syn and syn.request) or (http and http.request) or http_request or request
-    if req and type(BETTER_FILTER_URL) == "string" and BETTER_FILTER_URL ~= "" then
-        pcall(function()
-            local resp = req({
-                Url = BETTER_FILTER_URL,
-                Method = "GET",
-                Headers = { ["Cache-Control"] = "no-cache" }
-            })
-            if resp and (resp.StatusCode == 200 or resp.Status == 200) and resp.Body then
-                fetchedCode = resp.Body
-            end
-        end)
-    end
-
-    if not fetchedCode and game and game.HttpGet and type(BETTER_FILTER_URL) == "string" and BETTER_FILTER_URL ~= "" then
-        pcall(function()
-            fetchedCode = game:HttpGet(BETTER_FILTER_URL)
-        end)
-    end
-
-    if fetchedCode then
-        local filterObj = runFilterScript(fetchedCode)
-        if filterObj then
-            BetterFilter = filterObj
-            _G.BetterFilter = filterObj
-            if writefile then
-                pcall(writefile, BETTER_FILTER_CACHE_FILE, fetchedCode)
-            end
-            return BetterFilter
         end
     end
 
