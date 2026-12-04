@@ -117,15 +117,21 @@ local function addInlineKeybindBadge(btnObj, bindLabel, getKeyFn, setKeyFn)
     badge.MouseButton1Click:Connect(function()
         if listening then return end
         listening = true
+        if VH.State then VH.State.isBindingKey = true end
         UI.playSound("click")
         badge.Text = "..."
         st.Color = Color3.fromRGB(241, 196, 15)
         local con
         con = UIS.InputBegan:Connect(function(input)
             if input.UserInputType == Enum.UserInputType.Keyboard then
+                local chosen = input.KeyCode
+                if chosen == Enum.KeyCode.Unknown then return end
                 listening = false
                 if con then con:Disconnect(); con = nil end
-                local chosen = input.KeyCode
+                if VH.State then
+                    VH.State.lastKeybindCaptureTick = tick()
+                    task.defer(function() if VH.State then VH.State.isBindingKey = false end end)
+                end
                 if chosen == Enum.KeyCode.Escape then
                     refreshText()
                     return
@@ -142,6 +148,7 @@ local function addInlineKeybindBadge(btnObj, bindLabel, getKeyFn, setKeyFn)
 
     badge.MouseButton2Click:Connect(function()
         listening = false
+        if VH.State then VH.State.isBindingKey = false end
         UI.playSound("click")
         setKeyFn(Enum.KeyCode.Unknown)
         saveConfig()

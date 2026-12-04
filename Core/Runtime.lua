@@ -1479,6 +1479,9 @@ table.insert(S.Connections, UserInputService.InputBegan:Connect(function(inp, gp
             end
         end
     end
+    if State.isBindingKey or (State.lastKeybindCaptureTick and (tick() - State.lastKeybindCaptureTick) < 0.25) then
+        return
+    end
     local activeToggleKey = (S.UIToggleKey and S.UIToggleKey ~= Enum.KeyCode.Unknown) and S.UIToggleKey or Enum.KeyCode.RightControl
     if inp.KeyCode == activeToggleKey then toggleUIVisibility(); return end
     if S.PanicKey and inp.KeyCode == S.PanicKey then

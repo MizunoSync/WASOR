@@ -240,6 +240,19 @@ local function cancelTween(obj)
     end
 end
 
+local function beginKeybindListen()
+    if State then State.isBindingKey = true end
+end
+
+local function finishKeybindListen()
+    if State then
+        State.lastKeybindCaptureTick = tick()
+        task.defer(function()
+            if State then State.isBindingKey = false end
+        end)
+    end
+end
+
 local function playTween(obj, duration, props, style, dir)
     if not obj or not obj.Parent then return nil end
     cancelTween(obj)
@@ -2131,6 +2144,7 @@ UI.addKeybindOption = function(parent, name, defaultKey, callback)
     bindBtn.MouseButton1Click:Connect(function()
         UI.playSound("click")
         listening = true
+        beginKeybindListen()
         bindBtn.Text = "..."
         bindBtn.TextColor3 = State.currentThemeColor
         stroke.Color = State.currentThemeColor
@@ -2139,6 +2153,7 @@ UI.addKeybindOption = function(parent, name, defaultKey, callback)
     bindBtn.MouseButton2Click:Connect(function()
         UI.playSound("toggle_off")
         listening = false
+        finishKeybindListen()
         currentKey = Enum.KeyCode.Unknown
         bindBtn.Text = "[none]"
         bindBtn.TextColor3 = PALETTE.TextMuted
@@ -2152,6 +2167,7 @@ UI.addKeybindOption = function(parent, name, defaultKey, callback)
             local key = input.KeyCode
             if key == Enum.KeyCode.Escape then
                 listening = false
+                finishKeybindListen()
                 local has = (currentKey and currentKey ~= Enum.KeyCode.Unknown)
                 bindBtn.Text = has and currentKey.Name or "[none]"
                 bindBtn.TextColor3 = has and Color3.fromRGB(255, 255, 255) or PALETTE.TextMuted
@@ -2159,6 +2175,7 @@ UI.addKeybindOption = function(parent, name, defaultKey, callback)
                 return
             elseif key == Enum.KeyCode.Backspace or key == Enum.KeyCode.Delete then
                 listening = false
+                finishKeybindListen()
                 currentKey = Enum.KeyCode.Unknown
                 bindBtn.Text = "[none]"
                 bindBtn.TextColor3 = PALETTE.TextMuted
@@ -2169,6 +2186,7 @@ UI.addKeybindOption = function(parent, name, defaultKey, callback)
             end
             if Services.UserInputService:GetFocusedTextBox() then return end
             listening = false
+            finishKeybindListen()
             if key ~= Enum.KeyCode.Unknown then
                 local isBound, boundTo = false, nil
                 for otherName, otherBind in pairs(keybindRegistry) do
@@ -2205,6 +2223,7 @@ UI.addKeybindOption = function(parent, name, defaultKey, callback)
             task.wait(0.05)
             if listening then
                 listening = false
+                finishKeybindListen()
                 local has = (currentKey and currentKey ~= Enum.KeyCode.Unknown)
                 bindBtn.Text = has and currentKey.Name or "[none]"
                 bindBtn.TextColor3 = has and Color3.fromRGB(255, 255, 255) or PALETTE.TextMuted
@@ -5276,6 +5295,7 @@ UI.InitializeUI = function()
     local renderTutStep
     local currentTutStep = 1
     local TUT_STEPS
+    local cancelTutKeyListen = nil
 
     do
         local keyPickBtn = Instance.new("TextButton")
@@ -5310,18 +5330,28 @@ UI.InitializeUI = function()
         UI._tutSyncMenuKey = function() refreshTutKeyUi() end
 
         local tutKeyListening = false
+        local tutKeyConn = nil
+        cancelTutKeyListen = function()
+            tutKeyListening = false
+            if tutKeyConn then tutKeyConn:Disconnect(); tutKeyConn = nil end
+            kpStroke.Color = Color3.fromRGB(74, 80, 108)
+            finishKeybindListen()
+            refreshTutKeyUi()
+        end
         keyPickBtn.MouseButton1Click:Connect(function()
             if tutKeyListening then return end
             tutKeyListening = true
+            beginKeybindListen()
             UI.playSound("click")
             keyPickBtn.Text = (tutLang == "PT") and "Pressione qualquer tecla..." or "Press any key..."
             kpStroke.Color = Color3.fromRGB(241, 196, 15)
-            local con
-            con = Services.UserInputService.InputBegan:Connect(function(inp)
+            tutKeyConn = Services.UserInputService.InputBegan:Connect(function(inp)
                 if inp.UserInputType == Enum.UserInputType.Keyboard then
-                    tutKeyListening = false
-                    if con then con:Disconnect(); con = nil end
                     local chosen = inp.KeyCode
+                    if chosen == Enum.KeyCode.Unknown then return end
+                    tutKeyListening = false
+                    if tutKeyConn then tutKeyConn:Disconnect(); tutKeyConn = nil end
+                    finishKeybindListen()
                     if chosen == Enum.KeyCode.Escape then
                         kpStroke.Color = Color3.fromRGB(74, 80, 108)
                         refreshTutKeyUi()
@@ -5605,6 +5635,7 @@ UI.InitializeUI = function()
     end)
 
     tutCloseBtn.MouseButton1Click:Connect(function()
+        if cancelTutKeyListen then cancelTutKeyListen() end
         UI.playSound("close")
         S.TutorialCompleted = true
         VH.Config.saveConfig()
