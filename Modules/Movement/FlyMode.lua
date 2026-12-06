@@ -18,6 +18,14 @@ local saveConfig = VH.Config.saveConfig
 registerModule("Movement", "Fly Mode", 300, 50, true, S.Fly, function(v)
     S.Fly = v
     if v then
+        if S.DriftActive then
+            local dMod = moduleButtons and moduleButtons["Drift"]
+            if dMod and dMod.SetActive and dMod.IsActive and dMod.IsActive() then
+                dMod.SetActive(false)
+            else
+                S.DriftActive = false
+            end
+        end
         if S.FlyBypass then
             S.FlyBypass = false
             local mod = moduleButtons and moduleButtons["Fly Bypass"]

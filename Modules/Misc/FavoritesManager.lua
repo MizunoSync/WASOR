@@ -210,11 +210,31 @@ local function rebuildFavorites(scroll, filter)
             Instance.new("UICorner", jb).CornerRadius = UDim.new(0, 4)
 
             jb.MouseButton1Click:Connect(function()
-                notify("Joining: " .. (map.name or tostring(map.id)), Color3.fromRGB(241, 196, 15))
-                map.lastPlayed = os.date("%m-%d %H:%M")
+                local prevLastPlayed = map.lastPlayed
+                local nowStr = os.date("%m-%d %H:%M")
+                map.lastPlayed = nowStr
                 saveFavorites()
-                rebuildFavorites(scroll, currentFilter)
-                task.delay(0.3, function() TeleportService:Teleport(map.id, LP) end)
+                detailsL.Text = string.format("ID: %s • %s", tostring(map.id), nowStr)
+                if Utils.teleportToPlace then
+                    Utils.teleportToPlace(map.id, {
+                        button = jb,
+                        pendingText = "...",
+                        restoreText = "JOIN",
+                        notifyText = "Joining: " .. (map.name or tostring(map.id)),
+                        notifyColor = Color3.fromRGB(241, 196, 15),
+                        delaySeconds = 0.3,
+                        onRestore = function()
+                            map.lastPlayed = prevLastPlayed
+                            saveFavorites()
+                            if detailsL and detailsL.Parent then
+                                detailsL.Text = string.format("ID: %s • %s", tostring(map.id), prevLastPlayed or "Never")
+                            end
+                        end
+                    })
+                else
+                    notify("Joining: " .. (map.name or tostring(map.id)), Color3.fromRGB(241, 196, 15))
+                    task.delay(0.3, function() pcall(function() TeleportService:Teleport(map.id, LP) end) end)
+                end
             end)
 
             local cp = Instance.new("TextButton")

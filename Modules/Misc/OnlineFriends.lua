@@ -181,15 +181,31 @@ local function rebuildFriends(scroll, filter)
 
                 joinBtn.MouseButton1Click:Connect(function()
                     if item.GameId and item.GameId ~= "" then
-                        notify("Connecting to friend...", Color3.fromRGB(46, 204, 113))
-                        pcall(function()
-                            TeleportService:TeleportToPlaceInstance(item.PlaceId, item.GameId, LP)
-                        end)
+                        if Utils.teleportToPlaceInstance then
+                            Utils.teleportToPlaceInstance(item.PlaceId, item.GameId, {
+                                button = joinBtn,
+                                pendingText = "...",
+                                restoreText = "JOIN",
+                                notifyText = "Connecting to friend...",
+                                notifyColor = Color3.fromRGB(46, 204, 113)
+                            })
+                        else
+                            notify("Connecting to friend...", Color3.fromRGB(46, 204, 113))
+                            pcall(function() TeleportService:TeleportToPlaceInstance(item.PlaceId, item.GameId, LP) end)
+                        end
                     else
-                        notify("Warping to friend place...", Color3.fromRGB(46, 204, 113))
-                        pcall(function()
-                            TeleportService:Teleport(item.PlaceId, LP)
-                        end)
+                        if Utils.teleportToPlace then
+                            Utils.teleportToPlace(item.PlaceId, {
+                                button = joinBtn,
+                                pendingText = "...",
+                                restoreText = "JOIN",
+                                notifyText = "Warping to friend place...",
+                                notifyColor = Color3.fromRGB(46, 204, 113)
+                            })
+                        else
+                            notify("Warping to friend place...", Color3.fromRGB(46, 204, 113))
+                            pcall(function() TeleportService:Teleport(item.PlaceId, LP) end)
+                        end
                     end
                 end)
             end

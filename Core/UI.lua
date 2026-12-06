@@ -6304,6 +6304,37 @@ end
 
 UI.GetScreenGui = function() return screenGui end
 UI.GetMainContainer = function() return mainUIContainer end
+UI.restoreAfterTeleportFailure = function()
+    if not screenGui or not screenGui.Parent then return end
+    State.uiRunning = true
+    pcall(function() screenGui.Enabled = true end)
+
+    local showMain = (State.uiVisible == true)
+    if mainUIContainer and mainUIContainer.Parent then
+        mainUIContainer:SetAttribute("SuppressScrollBar", false)
+        mainUIContainer.Visible = showMain
+    end
+
+    if mobileToggleBtn and mobileToggleBtn.Parent then
+        local showMobilePill = (not showMain) and (State.S.ShowMobileToggle ~= false) and (isMobileDevice() or State.S.ForceMobileToggle)
+        mobileToggleBtn.Visible = showMobilePill
+    end
+
+    if showMain and activeTab then
+        pcall(selectTab, activeTab, true)
+    end
+
+    local S = State and State.S
+    if S then
+        if hudWatermark and hudWatermark.Parent then hudWatermark.Visible = (S.HUDWatermark == true) end
+        if hudCoords and hudCoords.Parent then hudCoords.Visible = (S.HUDCoords == true) end
+        if hudServerAge and hudServerAge.Parent then hudServerAge.Visible = (S.ServerAgeHUD == true) end
+    end
+
+    if UI.updateHUDArrayList then pcall(UI.updateHUDArrayList) end
+    if UI.updateMenuBlur then pcall(UI.updateMenuBlur) end
+    if UI.refreshAllScrollBars then pcall(UI.refreshAllScrollBars) end
+end
 UI.destroyUI = function()
     UI._isInitializing = false
     toggleAnimToken = toggleAnimToken + 1

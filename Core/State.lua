@@ -26,6 +26,10 @@ State.latestFogState = nil
 State.latestAtmospheres = nil
 State.activeTeleportTween = nil
 State.activeTeleportCleanup = nil
+State.isTeleporting = false
+State.teleportToken = 0
+State.lastTeleportAttemptTime = 0
+State.teleportRestoreCallbacks = {}
 pcall(function()
     if Lighting then
         for _, descendant in ipairs(Lighting:GetDescendants()) do
@@ -122,7 +126,7 @@ State.S = {
     FakeoutDuration = 0.5,
     NilCharActive = false,
     NPCESPActive = false, NPCESPMaxDistance = 450, NPCESPGlowCount = 12, NPCESPShowHealth = true,
-    ShoulderSit2Active = false, ShoulderSit2TargetName = "",
+    ShoulderSit2Active = false, ShoulderSit2TargetName = "", ShoulderSit2Side = "Center",
     VCBoosterActive = false, VCBoosterGain = 3.0,
     AntiSit = false, GraphicsReducer = false, AutoRejoin = false, MusicPlayerActive = false, RobloxVersion = false, RobloxVersionScaleX = 0, RobloxVersionOffsetX = 18, RobloxVersionScaleY = 1, RobloxVersionOffsetY = -18, NetworkChat = true, NetworkTags = true, ShowNetworkUsersHUD = true, ShowNetworkHeadTags = true, FreecamSpeed = 40, SpectateTPMethod = "Normal TP", SpectateTweenSpeed = 100, TracerOrigin = "Bottom",
     LagReducePotatoMode = true, LagReduceShadows = true, LagReduceDecals = true, LagReduceParticles = true, LagReduceEffects = true,
@@ -190,7 +194,7 @@ State.updateGameDefaults = function(targetHum)
         local hum = targetHum or (char and (char:FindFirstChildOfClass("Humanoid") or char:FindFirstChild("Humanoid")))
         if hum then
             local S = State.S
-            local isSpeedModified = S and (S.ForceWalkSpeed or S.TallAnim or S.SprintEnabled or S.BHop)
+            local isSpeedModified = S and (S.ForceWalkSpeed or S.TallAnim or S.SprintEnabled or S.BHop or S.WalkFling or S.DriftActive)
             local isJumpModified = S and (S.ForceJumpPower or S.TallAnim)
 
             if not isSpeedModified then
@@ -220,7 +224,7 @@ pcall(function()
                 pcall(function()
                     hum:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
                         local S = State.S
-                        local isSpeedModified = S and (S.ForceWalkSpeed or S.TallAnim or S.SprintEnabled or S.BHop)
+                        local isSpeedModified = S and (S.ForceWalkSpeed or S.TallAnim or S.SprintEnabled or S.BHop or S.WalkFling or S.DriftActive)
                         if not isSpeedModified then
                             State.gameDefaultSpeed = hum.WalkSpeed
                             if State.S then

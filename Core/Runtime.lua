@@ -845,6 +845,65 @@ local fpsCount, lastFpsTick, lastPingTick, pingVal = 0, tick(), tick(), 0
 local flingAllTarget, flingAllTime = nil, 0
 local lastFireTouchTime = 0
 
+local autoInteractPrompts = setmetatable({}, { __mode = "k" })
+local autoInteractConn = nil
+local autoInteractToken = 0
+local autoInteractActive = false
+
+local function stopAutoInteractCache()
+    autoInteractActive = false
+    autoInteractToken = autoInteractToken + 1
+    if autoInteractConn then
+        pcall(function() autoInteractConn:Disconnect() end)
+        autoInteractConn = nil
+    end
+    autoInteractPrompts = setmetatable({}, { __mode = "k" })
+end
+
+local function startAutoInteractCache()
+    stopAutoInteractCache()
+    autoInteractActive = true
+    local myToken = autoInteractToken
+    if Workspace then
+        autoInteractConn = Workspace.DescendantAdded:Connect(function(desc)
+            if autoInteractActive and autoInteractToken == myToken and desc.ClassName == "ProximityPrompt" then
+                autoInteractPrompts[desc] = true
+            end
+        end)
+        task.spawn(function()
+            local stack = Workspace:GetChildren()
+            local sp = #stack
+            local steps = 0
+            local sliceStart = os.clock()
+            while sp > 0 do
+                if not autoInteractActive or autoInteractToken ~= myToken or not State.uiRunning then return end
+                local node = stack[sp]
+                stack[sp] = nil
+                sp = sp - 1
+                if node and node.Parent and not node:IsA("Terrain") then
+                    if node.ClassName == "ProximityPrompt" then
+                        autoInteractPrompts[node] = true
+                    else
+                        local children = node:GetChildren()
+                        for i = 1, #children do
+                            sp = sp + 1
+                            stack[sp] = children[i]
+                        end
+                    end
+                end
+                steps = steps + 1
+                if steps % 128 == 0 and (os.clock() - sliceStart) >= 0.0015 then
+                    RunService.Heartbeat:Wait()
+                    sliceStart = os.clock()
+                end
+            end
+        end)
+    end
+end
+if Utils.registerCleanup then
+    Utils.registerCleanup("AutoInteractCache", stopAutoInteractCache)
+end
+
 local function getNextFlingAllTarget(currentTarget)
     local candidates = {}
     for _, p in ipairs(Players:GetPlayers()) do
@@ -908,7 +967,7 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
     if S.AntiAnchor and myChar then
         pcall(function() for _, part in ipairs(myChar:GetDescendants()) do if part:IsA("BasePart") and part.Anchored then part.Anchored = false end end end)
     end
-    if S.AntiSit and myHum and myHum.Sit then pcall(function() myHum.Sit = false end) end
+    if S.AntiSit and not S.DriftActive and myHum and myHum.Sit then pcall(function() myHum.Sit = false end) end
     if S.NoRecoil and myHum then pcall(function() myHum.CameraOffset = Vector3.zero end) end
     if S.Fly then pcall(updateFlyVelocity) end
 
@@ -1011,8 +1070,10 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
 
     pcall(function()
         if myHum then
-            local isSprinting = S.SprintEnabled and UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)
-            if isSprinting then myHum.WalkSpeed = S.SprintSpeed elseif S.ForceWalkSpeed then myHum.WalkSpeed = S.WalkSpeed end
+            if not S.DriftActive then
+                local isSprinting = S.SprintEnabled and UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)
+                if isSprinting then myHum.WalkSpeed = S.SprintSpeed elseif S.ForceWalkSpeed then myHum.WalkSpeed = S.WalkSpeed end
+            end
             if S.ForceJumpPower then myHum.UseJumpPower = true; myHum.JumpPower = S.JumpPower end
         end
     end)
@@ -1175,16 +1236,33 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
 
     pcall(function()
         if S.AutoInteract and myHRP then
+            if not autoInteractActive then
+                startAutoInteractCache()
+            end
             local now = tick()
             if not State.lastAutoInteractTick or (now - State.lastAutoInteractTick) >= 0.1 then
                 State.lastAutoInteractTick = now
-                for _, prompt in ipairs(Workspace:GetDescendants()) do
-                    if prompt:IsA("ProximityPrompt") and prompt.Parent and prompt.Parent:IsA("BasePart") then
-                        local dist = (myHRP.Position - prompt.Parent.Position).Magnitude
-                        if dist <= S.AutoInteractRadius then fireproximityprompt(prompt) end
+                local radius = S.AutoInteractRadius or 15
+                local myPos = myHRP.Position
+                for prompt, _ in pairs(autoInteractPrompts) do
+                    if not prompt or not prompt.Parent then
+                        autoInteractPrompts[prompt] = nil
+                    elseif prompt.Enabled then
+                        local pParent = prompt.Parent
+                        local pos = nil
+                        if pParent:IsA("BasePart") then
+                            pos = pParent.Position
+                        elseif pParent:IsA("Attachment") then
+                            pos = pParent.WorldPosition
+                        end
+                        if pos and (myPos - pos).Magnitude <= radius then
+                            pcall(fireproximityprompt, prompt)
+                        end
                     end
                 end
             end
+        elseif autoInteractActive then
+            stopAutoInteractCache()
         end
     end)
 
@@ -1332,52 +1410,84 @@ task.spawn(function()
     local wasWalkFling = false
     while State.uiRunning do
         RunService.Heartbeat:Wait()
-        if S.WalkFling then
-            wasWalkFling = true
+        if S.WalkFling and State.uiRunning then
             local character = LP.Character
-            local root = getHRP(character)
+            local root = character and (character:FindFirstChild("HumanoidRootPart") or character:FindFirstChild("Torso") or character.PrimaryPart)
+            local hum = character and character:FindFirstChildOfClass("Humanoid")
 
-            while State.uiRunning and S.WalkFling and not (character and character.Parent and root and root.Parent) do
+            while State.uiRunning and S.WalkFling and not (character and character.Parent and root and root.Parent and hum and hum.Health > 0) do
                 RunService.Heartbeat:Wait()
                 character = LP.Character
-                root = getHRP(character)
+                root = character and (character:FindFirstChild("HumanoidRootPart") or character:FindFirstChild("Torso") or character.PrimaryPart)
+                hum = character and character:FindFirstChildOfClass("Humanoid")
             end
 
-            if S.WalkFling and character and character.Parent and root and root.Parent then
-                local spinPower = math.max(16, S.WalkFlingSpeed or 32)
-                local gyro = root:FindFirstChild("_wasorWalkFlingGyro")
-                if not gyro then
-                    gyro = Instance.new("BodyAngularVelocity")
-                    gyro.Name = "_wasorWalkFlingGyro"
-                    gyro.MaxTorque = Vector3.new(0, 9e9, 0)
-                    gyro.P = 9e6
-                    gyro.Parent = root
+            if S.WalkFling and State.uiRunning and character and character.Parent and root and root.Parent and hum and hum.Health > 0 then
+                if not wasWalkFling then
+                    wasWalkFling = true
+                    if not State.walkFlingPreviousSpeed and not S.ForceWalkSpeed and not S.TallAnim and not S.SprintEnabled and not S.BHop and not S.DriftActive and hum.WalkSpeed > 0 then
+                        State.walkFlingPreviousSpeed = hum.WalkSpeed
+                    end
                 end
-                gyro.AngularVelocity = Vector3.new(0, spinPower * 2.5, 0)
 
-                local vel = root.Velocity
-                root.AssemblyAngularVelocity = Vector3.new(0, spinPower * 12, 0)
-                root.Velocity = vel * 10000 + Vector3.new(0, 10000, 0)
+                local oldGyro = root:FindFirstChild("_wasorWalkFlingGyro")
+                if oldGyro then pcall(function() oldGyro:Destroy() end) end
+
+                if not S.ForceWalkSpeed and not S.TallAnim and not S.DriftActive and not (S.SprintEnabled and UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)) then
+                    if S.WalkFlingSpeed and hum.WalkSpeed ~= S.WalkFlingSpeed then
+                        hum.WalkSpeed = S.WalkFlingSpeed
+                    end
+                end
+
+                -- Keep character upright and non-spinning (damping collision-induced angular recoil).
+                if root.AssemblyAngularVelocity.Magnitude > 25 then
+                    root.AssemblyAngularVelocity = Vector3.zero
+                end
+
+                local vel = root.AssemblyLinearVelocity
+                if vel.Magnitude > 500 or vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then
+                    vel = Vector3.zero
+                end
+
+                root.AssemblyLinearVelocity = vel * 10000 + Vector3.new(0, 10000, 0)
 
                 RunService.RenderStepped:Wait()
-                if character and character.Parent and root and root.Parent then
-                    root.Velocity = vel
-                end
+                if S.WalkFling and State.uiRunning then
+                    if character and character.Parent and root and root.Parent then
+                        root.AssemblyLinearVelocity = vel
+                        if root.AssemblyAngularVelocity.Magnitude > 25 then
+                            root.AssemblyAngularVelocity = Vector3.zero
+                        end
+                    end
 
-                RunService.Stepped:Wait()
-                if character and character.Parent and root and root.Parent then
-                    root.Velocity = vel + Vector3.new(0, movelFling, 0)
-                    movelFling = movelFling * -1
+                    RunService.Stepped:Wait()
+                    if S.WalkFling and State.uiRunning then
+                        if character and character.Parent and root and root.Parent then
+                            root.AssemblyLinearVelocity = vel + Vector3.new(0, movelFling, 0)
+                            movelFling = movelFling * -1
+                        end
+                    else
+                        wasWalkFling = false
+                        if Utils.stopWalkFling then pcall(Utils.stopWalkFling) end
+                    end
+                else
+                    wasWalkFling = false
+                    if Utils.stopWalkFling then pcall(Utils.stopWalkFling) end
                 end
             end
         else
             if wasWalkFling then
                 wasWalkFling = false
-                local root = getHRP()
-                if root then
-                    local g = root:FindFirstChild("_wasorWalkFlingGyro")
-                    if g then pcall(function() g:Destroy() end) end
-                    root.AssemblyAngularVelocity = Vector3.zero
+                if Utils.stopWalkFling then
+                    pcall(Utils.stopWalkFling)
+                else
+                    local root = getHRP()
+                    if root then
+                        local g = root:FindFirstChild("_wasorWalkFlingGyro")
+                        if g then pcall(function() g:Destroy() end) end
+                        root.AssemblyLinearVelocity = Vector3.zero
+                        root.AssemblyAngularVelocity = Vector3.zero
+                    end
                 end
             end
         end
@@ -1396,9 +1506,9 @@ table.insert(S.Connections, RunService.Stepped:Connect(function()
         lastNoclipChar = char
     end
 
-    local menuNoclip = (S.NoClip == true)
+    local menuNoclip = (S.NoClip == true) and not S.DriftActive
     local isFlingActive = (S.WalkFling == true or S.FlingActive == true or S.FlingAllActive == true)
-    local flingNoclip = isFlingActive and (S.FlingNoclip ~= false)
+    local flingNoclip = isFlingActive and (S.FlingNoclip ~= false) and not S.DriftActive
     local isNoclipping = menuNoclip or flingNoclip
 
     if isNoclipping then
@@ -1415,14 +1525,23 @@ table.insert(S.Connections, RunService.Stepped:Connect(function()
         wasNoclipping = true
     elseif wasNoclipping then
         wasNoclipping = false
-        if char then
+        local otherNoclipHolding = (S.FlyBypass and S.FlyBypassVersion ~= "V1" and S.FlyBypassAutoNoclip ~= false)
+            or S.HeadSitActive
+            or (State.activeTeleportTween ~= nil)
+        if char and not otherNoclipHolding then
             for _, p in ipairs(char:GetDescendants()) do
                 if p:IsA("BasePart") then
-                    if noclipOrigCanCollide[p] ~= nil then
+                    if p.Name == "HumanoidRootPart" then
+                        p.CanCollide = false
+                    elseif not p:IsA("Accessory") and not p:FindFirstAncestorOfClass("Accessory") and not p:FindFirstAncestorOfClass("Tool") then
+                        local isTorsoOrHead = (p.Name == "Torso" or p.Name == "UpperTorso" or p.Name == "LowerTorso" or p.Name == "Head")
+                        if isTorsoOrHead then
+                            p.CanCollide = true
+                        elseif noclipOrigCanCollide[p] ~= nil then
+                            p.CanCollide = noclipOrigCanCollide[p]
+                        end
+                    elseif noclipOrigCanCollide[p] ~= nil then
                         p.CanCollide = noclipOrigCanCollide[p]
-                    else
-                        local isTorsoOrHead = (p.Name == "Torso" or p.Name == "UpperTorso" or p.Name == "LowerTorso" or p.Name == "Head") and not p:IsA("Accessory") and not p:FindFirstAncestorOfClass("Accessory") and not p:FindFirstAncestorOfClass("Tool")
-                        p.CanCollide = isTorsoOrHead
                     end
                 end
             end
@@ -1557,6 +1676,14 @@ table.insert(S.Connections, UserInputService.InputBegan:Connect(function(inp, gp
     elseif S.NoClipKey and S.NoClipKey ~= Enum.KeyCode.Unknown and k == S.NoClipKey then
         handledByKey = true
         if not isModDisabled("Noclip", "NoClip") then
+            if not S.NoClip and S.DriftActive then
+                local driftMod = moduleButtons["Drift"]
+                if driftMod and driftMod.SetActive and driftMod.IsActive and driftMod.IsActive() then
+                    driftMod.SetActive(false)
+                else
+                    S.DriftActive = false
+                end
+            end
             S.NoClip = not S.NoClip; notify("NoClip " .. (S.NoClip and "ON" or "OFF"), Color3.fromRGB(218, 170, 42)); local mod = moduleButtons["Noclip"]; if mod then mod.SetActive(S.NoClip) end
         end
     elseif S.BHopKey and S.BHopKey ~= Enum.KeyCode.Unknown and k == S.BHopKey then
@@ -1612,11 +1739,16 @@ table.insert(S.Connections, UserInputService.InputBegan:Connect(function(inp, gp
             else
                 S.WalkFling = not S.WalkFling
                 if not S.WalkFling then
-                    local root = getHRP()
-                    if root then
-                        local g = root:FindFirstChild("_wasorWalkFlingGyro")
-                        if g then pcall(function() g:Destroy() end) end
-                        root.AssemblyAngularVelocity = Vector3.zero
+                    if Utils.stopWalkFling then
+                        pcall(Utils.stopWalkFling)
+                    else
+                        local root = getHRP()
+                        if root then
+                            local g = root:FindFirstChild("_wasorWalkFlingGyro")
+                            if g then pcall(function() g:Destroy() end) end
+                            root.AssemblyLinearVelocity = Vector3.zero
+                            root.AssemblyAngularVelocity = Vector3.zero
+                        end
                     end
                 end
             end
@@ -1728,7 +1860,7 @@ local function onCharSpawn(char)
         bhopSlipProps = PhysicalProperties.new(bhopOrigProps.Density, bhopLowFriction, bhopOrigProps.Elasticity, 100, bhopOrigProps.ElasticityWeight)
     end
     if hum then
-        if not S.ForceWalkSpeed and not S.TallAnim and not S.SprintEnabled and not S.BHop then
+        if not S.ForceWalkSpeed and not S.TallAnim and not S.SprintEnabled and not S.BHop and not S.WalkFling and not S.DriftActive then
             State.gameDefaultSpeed = hum.WalkSpeed
         end
         if not S.ForceJumpPower and not S.TallAnim then
@@ -2037,7 +2169,11 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
 
                             if allowedToTeleportMe then
                                 lastTeleportTime = tick()
-                                TeleportService:TeleportToPlaceInstance(user.place_id, user.job_id, LP)
+                                if Utils.teleportToPlaceInstance then
+                                    Utils.teleportToPlaceInstance(user.place_id, user.job_id)
+                                else
+                                    pcall(function() TeleportService:TeleportToPlaceInstance(user.place_id, user.job_id, LP) end)
+                                end
                             end
                         end
                     end

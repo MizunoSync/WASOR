@@ -8,6 +8,22 @@ Utils.getChar = function() return Services.LP.Character end
 Utils.getHRP = function() local c = Utils.getChar(); return c and (c:FindFirstChild("HumanoidRootPart") or c:FindFirstChild("Torso") or c.PrimaryPart) end
 Utils.getHum = function() local c = Utils.getChar(); return c and c:FindFirstChildOfClass("Humanoid") end
 
+Utils.restoreCharacterCollisions = function(char)
+    char = char or Utils.getChar()
+    if not char then return end
+    for _, part in ipairs(char:GetDescendants()) do
+        if part:IsA("BasePart") then
+            if part.Name == "HumanoidRootPart" then
+                part.CanCollide = false
+            elseif not part:IsA("Accessory") and not part:FindFirstAncestorOfClass("Accessory") and not part:FindFirstAncestorOfClass("Tool") then
+                if part.Name == "Torso" or part.Name == "UpperTorso" or part.Name == "LowerTorso" or part.Name == "Head" then
+                    part.CanCollide = true
+                end
+            end
+        end
+    end
+end
+
 Utils.registerCleanup = function(key, fn)
     VH.CleanupCallbacks = VH.CleanupCallbacks or {}
     VH.CleanupCallbacks[key] = fn
@@ -372,53 +388,94 @@ Utils.updateLocalNametag = function()
     end
 end
 
+local function replaceCaseInsensitiveFast(str, lowerStr, lowerTarget, replacement)
+    if not lowerTarget or lowerTarget == "" then return str, lowerStr end
+    local firstS, firstE = lowerStr:find(lowerTarget, 1, true)
+    if not firstS then return str, lowerStr end
+
+    local parts = {}
+    local lowerRep = string.lower(replacement)
+    local lowerParts = {}
+    local lastEnd = 1
+    local s, e = firstS, firstE
+    while s do
+        if s > lastEnd then
+            table.insert(parts, str:sub(lastEnd, s - 1))
+            table.insert(lowerParts, lowerStr:sub(lastEnd, s - 1))
+        end
+        table.insert(parts, replacement)
+        table.insert(lowerParts, lowerRep)
+        lastEnd = e + 1
+        s, e = lowerStr:find(lowerTarget, lastEnd, true)
+    end
+    if lastEnd <= #str then
+        table.insert(parts, str:sub(lastEnd))
+        table.insert(lowerParts, lowerStr:sub(lastEnd))
+    end
+    return table.concat(parts), table.concat(lowerParts)
+end
+
+local spoofCache = {
+    username = nil,
+    displayName = nil,
+    targets = {}
+}
+
+local function getCachedSpoofTargets()
+    local lp = Services.LP or Services.Players.LocalPlayer
+    local username = (lp and lp.Name) or ""
+    local displayName = (lp and lp.DisplayName) or ""
+    if spoofCache.username ~= username or spoofCache.displayName ~= displayName then
+        spoofCache.username = username
+        spoofCache.displayName = displayName
+        local targets = {}
+        if displayName ~= "" then
+            table.insert(targets, { raw = displayName, lower = string.lower(displayName) })
+        end
+        if username ~= "" and string.lower(username) ~= string.lower(displayName) then
+            table.insert(targets, { raw = username, lower = string.lower(username) })
+        end
+        table.sort(targets, function(a, b) return #a.raw > #b.raw end)
+        spoofCache.targets = targets
+    end
+    return spoofCache.targets
+end
+
+local function readObjTextSafe(o) return o.Text end
+local function writeObjTextSafe(o, v) o.Text = v end
+
 Utils.processUISpoofText = function(obj)
-    if not obj or not obj:IsA("Instance") then return end
+    if not obj then return end
     local S = State.S
     local data = S.UISpoofObjects and S.UISpoofObjects[obj]
-    local txt = nil
-    pcall(function() txt = obj.Text end)
-    if not txt or type(txt) ~= "string" or txt == "" then return end
+    local okTxt, txt = pcall(readObjTextSafe, obj)
+    if not okTxt or type(txt) ~= "string" or txt == "" then return end
 
     if data and data.OriginalText == nil then
         data.OriginalText = txt
     end
     local sourceText = (data and data.OriginalText) or txt
+    if sourceText == "" then return end
 
-    local newName = (S.CustomUIText and S.CustomUIText ~= "") and S.CustomUIText or S.SessionSpoofName or State.SessionSpoofName or "Guest_1337"
-    local username = Services.LP.Name
-    local displayName = Services.LP.DisplayName
+    local targets = getCachedSpoofTargets()
+    if #targets == 0 then return end
 
-    local function replaceCaseInsensitive(str, target, replacement)
-        if not target or target == "" then return str end
-        local lowerStr = str:lower()
-        local lowerTarget = target:lower()
-        local searchStart = 1
-        local buffer = ""
-        local lastEnd = 1
-
-        while true do
-            local s, e = lowerStr:find(lowerTarget, searchStart, true)
-            if not s then break end
-            buffer = buffer .. str:sub(lastEnd, s - 1) .. replacement
-            lastEnd = e + 1
-            searchStart = e + 1
-        end
-
-        if lastEnd == 1 then
-            return str
-        else
-            return buffer .. str:sub(lastEnd)
+    local lowerSource = string.lower(sourceText)
+    local hasMatch = false
+    for i = 1, #targets do
+        if lowerSource:find(targets[i].lower, 1, true) then
+            hasMatch = true
+            break
         end
     end
 
     local result = sourceText
-    local targets = {}
-    if displayName and displayName ~= "" then table.insert(targets, displayName) end
-    if username and username ~= "" and username:lower() ~= (displayName or ""):lower() then table.insert(targets, username) end
-    table.sort(targets, function(a, b) return #a > #b end)
-    for _, t in ipairs(targets) do
-        result = replaceCaseInsensitive(result, t, newName)
+    if hasMatch then
+        local newName = (S.CustomUIText and S.CustomUIText ~= "") and S.CustomUIText or S.SessionSpoofName or State.SessionSpoofName or "Guest_1337"
+        local curLower = lowerSource
+        for i = 1, #targets do
+            result, curLower = replaceCaseInsensitiveFast(result, curLower, targets[i].lower, newName)
+        end
     end
 
     if result ~= txt then
@@ -426,7 +483,7 @@ Utils.processUISpoofText = function(obj)
             data.Updating = true
             data.LastSpoofedText = result
         end
-        pcall(function() obj.Text = result end)
+        pcall(writeObjTextSafe, obj, result)
         if data then data.Updating = false end
     end
 end
@@ -774,8 +831,53 @@ Utils.isMouseOverHubUI = function()
     return false
 end
 
-local function optimizeSingleInstance(descendant, S)
+local function getLagReducerStore()
+    if not State.lagReducerOriginals then
+        State.lagReducerOriginals = {
+            instances = setmetatable({}, { __mode = "k" }),
+            effects = setmetatable({}, { __mode = "k" }),
+            lighting = nil
+        }
+    end
+    return State.lagReducerOriginals
+end
+
+local function isLagReducerParticle(inst)
+    return inst:IsA("ParticleEmitter") or inst:IsA("Fire") or inst:IsA("Smoke")
+        or inst:IsA("Sparkles") or inst:IsA("Trail") or inst:IsA("Beam")
+end
+
+local function isLagReducerLightingFX(inst)
+    return inst:IsA("BlurEffect") or inst:IsA("BloomEffect") or inst:IsA("ColorCorrectionEffect")
+        or inst:IsA("SunRaysEffect") or inst:IsA("DepthOfFieldEffect") or inst:IsA("Atmosphere")
+end
+
+local function restoreSingleLagInstance(obj, saved)
+    if not obj or not obj.Parent or type(saved) ~= "table" then return end
     pcall(function()
+        if saved.Material ~= nil and obj:IsA("BasePart") then
+            obj.Material = saved.Material
+            saved.Material = nil
+        end
+        if saved.CastShadow ~= nil and obj:IsA("BasePart") then
+            obj.CastShadow = saved.CastShadow
+            saved.CastShadow = nil
+        end
+        if saved.Transparency ~= nil and (obj:IsA("Decal") or obj:IsA("Texture")) then
+            obj.Transparency = saved.Transparency
+            saved.Transparency = nil
+        end
+        if saved.Enabled ~= nil and isLagReducerParticle(obj) then
+            obj.Enabled = saved.Enabled
+            saved.Enabled = nil
+        end
+    end)
+end
+
+local function optimizeSingleInstance(descendant, S, store)
+    if not descendant or not descendant.Parent then return end
+    pcall(function()
+        local instances = store.instances
         if descendant:IsA("BasePart") then
             if descendant.Transparency >= 0.95 or descendant.LocalTransparencyModifier >= 0.95 then
                 return
@@ -786,18 +888,35 @@ local function optimizeSingleInstance(descendant, S)
             if descendant.Name == "HumanoidRootPart" or (descendant.Parent and descendant.Parent:FindFirstChildOfClass("Humanoid")) then
                 return
             end
-            if S.LagReducePotatoMode then
+            local entry = instances[descendant]
+            if S.LagReducePotatoMode and descendant.Material ~= Enum.Material.SmoothPlastic then
+                if not entry then entry = {}; instances[descendant] = entry end
+                if entry.Material == nil then entry.Material = descendant.Material end
                 descendant.Material = Enum.Material.SmoothPlastic
             end
-            if S.LagReduceShadows then
+            if S.LagReduceShadows and descendant.CastShadow then
+                if not entry then entry = {}; instances[descendant] = entry end
+                if entry.CastShadow == nil then entry.CastShadow = true end
                 descendant.CastShadow = false
             end
         elseif (descendant:IsA("Decal") or descendant:IsA("Texture")) and S.LagReduceDecals then
+            if descendant.Transparency >= 0.95 then
+                return
+            end
             if descendant.Parent and descendant.Parent:IsA("BasePart") and descendant.Parent.Transparency >= 0.95 then
                 return
             end
+            local entry = instances[descendant]
+            if not entry then entry = {}; instances[descendant] = entry end
+            if entry.Transparency == nil then entry.Transparency = descendant.Transparency end
             descendant.Transparency = 1
-        elseif (descendant:IsA("ParticleEmitter") or descendant:IsA("Fire") or descendant:IsA("Smoke") or descendant:IsA("Sparkles") or descendant:IsA("Trail") or descendant:IsA("Beam")) and S.LagReduceParticles then
+        elseif isLagReducerParticle(descendant) and S.LagReduceParticles then
+            if not descendant.Enabled then
+                return
+            end
+            local entry = instances[descendant]
+            if not entry then entry = {}; instances[descendant] = entry end
+            if entry.Enabled == nil then entry.Enabled = true end
             descendant.Enabled = false
         end
     end)
@@ -806,24 +925,67 @@ end
 Utils.toggleGraphicsReducer = function(v)
     local S = State.S
     S.GraphicsReducer = v
+    State.lagReducerToken = (State.lagReducerToken or 0) + 1
+    local myToken = State.lagReducerToken
 
     if State.lagReducerAddedConn then
         pcall(function() State.lagReducerAddedConn:Disconnect() end)
         State.lagReducerAddedConn = nil
     end
+    if State.lagReducerLightingConn then
+        pcall(function() State.lagReducerLightingConn:Disconnect() end)
+        State.lagReducerLightingConn = nil
+    end
+
+    local store = getLagReducerStore()
 
     if v then
         pcall(function()
+            if not store.lighting then
+                local terrain = Services.Workspace:FindFirstChildOfClass("Terrain") or Services.Workspace.Terrain
+                local savedQuality = nil
+                if settings and settings().Rendering then
+                    pcall(function() savedQuality = settings().Rendering.QualityLevel end)
+                end
+                store.lighting = {
+                    GlobalShadows = Services.Lighting.GlobalShadows,
+                    QualityLevel = savedQuality,
+                    Terrain = terrain and {
+                        WaterWaveSize = terrain.WaterWaveSize,
+                        WaterWaveSpeed = terrain.WaterWaveSpeed,
+                        WaterReflectance = terrain.WaterReflectance
+                    } or nil
+                }
+            end
+
             if S.LagReduceShadows then
                 Services.Lighting.GlobalShadows = false
+            elseif store.lighting and store.lighting.GlobalShadows ~= nil then
+                Services.Lighting.GlobalShadows = store.lighting.GlobalShadows
             end
+
             if S.LagReduceEffects then
                 for _, effect in ipairs(Services.Lighting:GetChildren()) do
-                    if effect:IsA("BlurEffect") or effect:IsA("BloomEffect") or effect:IsA("ColorCorrectionEffect") or effect:IsA("SunRaysEffect") or effect:IsA("DepthOfFieldEffect") or effect:IsA("Atmosphere") then
+                    if isLagReducerLightingFX(effect) and effect.Enabled then
+                        if store.effects[effect] == nil then
+                            store.effects[effect] = true
+                        end
                         effect.Enabled = false
                     end
                 end
+            else
+                for effect, wasEnabled in pairs(store.effects) do
+                    pcall(function()
+                        if effect and effect.Parent and wasEnabled then
+                            if not (S.NoBlur and (effect:IsA("BlurEffect") or effect:IsA("DepthOfFieldEffect"))) then
+                                effect.Enabled = true
+                            end
+                        end
+                    end)
+                    store.effects[effect] = nil
+                end
             end
+
             local terrain = Services.Workspace:FindFirstChildOfClass("Terrain") or Services.Workspace.Terrain
             if terrain then
                 terrain.WaterWaveSize = 0
@@ -835,12 +997,41 @@ Utils.toggleGraphicsReducer = function(v)
             end
         end)
 
+        -- Restore any specific property categories that were unchecked while Lag Reducer stays active.
+        for obj, saved in pairs(store.instances) do
+            if not obj or not obj.Parent then
+                store.instances[obj] = nil
+            else
+                pcall(function()
+                    if not S.LagReducePotatoMode and saved.Material ~= nil and obj:IsA("BasePart") then
+                        obj.Material = saved.Material
+                        saved.Material = nil
+                    end
+                    if not S.LagReduceShadows and saved.CastShadow ~= nil and obj:IsA("BasePart") then
+                        obj.CastShadow = saved.CastShadow
+                        saved.CastShadow = nil
+                    end
+                    if not S.LagReduceDecals and saved.Transparency ~= nil and (obj:IsA("Decal") or obj:IsA("Texture")) then
+                        obj.Transparency = saved.Transparency
+                        saved.Transparency = nil
+                    end
+                    if not S.LagReduceParticles and saved.Enabled ~= nil and isLagReducerParticle(obj) then
+                        obj.Enabled = saved.Enabled
+                        saved.Enabled = nil
+                    end
+                end)
+                if next(saved) == nil then
+                    store.instances[obj] = nil
+                end
+            end
+        end
+
         task.spawn(function()
             local all = Services.Workspace:GetDescendants()
             local batchSize = 400
             for i = 1, #all do
-                if not S.GraphicsReducer then break end
-                optimizeSingleInstance(all[i], S)
+                if not S.GraphicsReducer or State.lagReducerToken ~= myToken then break end
+                optimizeSingleInstance(all[i], S, store)
                 if i % batchSize == 0 then
                     task.wait()
                 end
@@ -848,54 +1039,169 @@ Utils.toggleGraphicsReducer = function(v)
         end)
 
         State.lagReducerAddedConn = Services.Workspace.DescendantAdded:Connect(function(desc)
-            if S.GraphicsReducer then
-                optimizeSingleInstance(desc, S)
+            if S.GraphicsReducer and State.lagReducerToken == myToken then
+                optimizeSingleInstance(desc, S, store)
             end
         end)
+        if Services.Lighting then
+            State.lagReducerLightingConn = Services.Lighting.ChildAdded:Connect(function(child)
+                if S.GraphicsReducer and S.LagReduceEffects and State.lagReducerToken == myToken then
+                    pcall(function()
+                        if isLagReducerLightingFX(child) and child.Enabled then
+                            if store.effects[child] == nil then
+                                store.effects[child] = true
+                            end
+                            child.Enabled = false
+                        end
+                    end)
+                end
+            end)
+        end
     else
         pcall(function()
-            Services.Lighting.GlobalShadows = true
-            for _, effect in ipairs(Services.Lighting:GetChildren()) do
-                if effect:IsA("BlurEffect") or effect:IsA("BloomEffect") or effect:IsA("ColorCorrectionEffect") or effect:IsA("SunRaysEffect") or effect:IsA("DepthOfFieldEffect") or effect:IsA("Atmosphere") then
-                    effect.Enabled = true
+            local savedLighting = store.lighting
+            if savedLighting then
+                if savedLighting.GlobalShadows ~= nil then
+                    Services.Lighting.GlobalShadows = savedLighting.GlobalShadows
                 end
+                local terrain = Services.Workspace:FindFirstChildOfClass("Terrain") or Services.Workspace.Terrain
+                if terrain and savedLighting.Terrain then
+                    terrain.WaterWaveSize = savedLighting.Terrain.WaterWaveSize
+                    terrain.WaterWaveSpeed = savedLighting.Terrain.WaterWaveSpeed
+                    terrain.WaterReflectance = savedLighting.Terrain.WaterReflectance
+                end
+                if savedLighting.QualityLevel ~= nil and settings and settings().Rendering then
+                    pcall(function() settings().Rendering.QualityLevel = savedLighting.QualityLevel end)
+                end
+                store.lighting = nil
             end
-            local terrain = Services.Workspace:FindFirstChildOfClass("Terrain") or Services.Workspace.Terrain
-            if terrain then
-                terrain.WaterWaveSize = 0.15
-                terrain.WaterWaveSpeed = 10
-                terrain.WaterReflectance = 0.05
-            end
-            if settings and settings().Rendering then
-                pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Automatic end)
+
+            for effect, wasEnabled in pairs(store.effects) do
+                pcall(function()
+                    if effect and effect.Parent and wasEnabled then
+                        if not (S.NoBlur and (effect:IsA("BlurEffect") or effect:IsA("DepthOfFieldEffect"))) then
+                            effect.Enabled = true
+                        end
+                    end
+                end)
+                store.effects[effect] = nil
             end
         end)
 
-        task.spawn(function()
-            local all = Services.Workspace:GetDescendants()
-            local batchSize = 400
-            for i = 1, #all do
-                if S.GraphicsReducer then break end
-                local descendant = all[i]
-                pcall(function()
-                    if descendant:IsA("BasePart") then
-                        descendant.Material = Enum.Material.Plastic
-                        descendant.CastShadow = true
-                    elseif descendant:IsA("Decal") or descendant:IsA("Texture") then
-                        descendant.Transparency = 0
-                    elseif descendant:IsA("ParticleEmitter") or descendant:IsA("Fire") or descendant:IsA("Smoke") or descendant:IsA("Sparkles") or descendant:IsA("Trail") or descendant:IsA("Beam") then
-                        descendant.Enabled = true
-                    end
-                end)
-                if i % batchSize == 0 then
+        local function restoreInstances()
+            local processed = 0
+            local toRestore = {}
+            for obj, _ in pairs(store.instances) do
+                table.insert(toRestore, obj)
+            end
+            for _, obj in ipairs(toRestore) do
+                if S.GraphicsReducer or State.lagReducerToken ~= myToken then
+                    return
+                end
+                local saved = store.instances[obj]
+                if saved then
+                    restoreSingleLagInstance(obj, saved)
+                    store.instances[obj] = nil
+                end
+                processed = processed + 1
+                if State.uiRunning and processed % 400 == 0 then
                     task.wait()
                 end
             end
-        end)
+            if not S.GraphicsReducer and State.lagReducerToken == myToken and next(store.instances) == nil and next(store.effects) == nil and store.lighting == nil then
+                State.lagReducerOriginals = nil
+            end
+        end
+
+        if State.uiRunning then
+            task.spawn(restoreInstances)
+        else
+            restoreInstances()
+        end
     end
 end
 
+Utils.registerCleanup("LagReducer", function()
+    if State.S.GraphicsReducer or State.lagReducerOriginals then
+        Utils.toggleGraphicsReducer(false)
+    end
+end)
+
 local queue_on_teleport = queue_on_teleport or queueteleport or (syn and syn.queue_on_teleport) or queue_to_teleport or (fluxus and fluxus.queue_on_teleport)
+
+Utils.registerTeleportRestore = function(key, fn)
+    State.teleportRestoreCallbacks = State.teleportRestoreCallbacks or {}
+    State.teleportRestoreCallbacks[key] = fn
+end
+
+Utils.restoreTeleportControls = function(reason)
+    State.isTeleporting = false
+    State.teleportQueued = false
+    State.teleportToken = (State.teleportToken or 0) + 1
+    State.lastTeleportError = reason
+
+    pcall(function()
+        if delfile and isfile and isfile("autoexec/WASOR.lua") then
+            delfile("autoexec/WASOR.lua")
+        end
+    end)
+
+    if State.teleportPendingRestores then
+        local pending = State.teleportPendingRestores
+        State.teleportPendingRestores = {}
+        for _, fn in ipairs(pending) do
+            pcall(fn, reason)
+        end
+    end
+
+    if State.teleportRestoreCallbacks then
+        for _, fn in pairs(State.teleportRestoreCallbacks) do
+            pcall(fn, reason)
+        end
+    end
+
+    if VH.UI and VH.UI.restoreAfterTeleportFailure then
+        pcall(VH.UI.restoreAfterTeleportFailure)
+    end
+end
+
+local function classifyGuiError(errMsg, errCodeVal, errCodeName, errTypeName)
+    local lowMsg = tostring(errMsg or ""):lower()
+    local lowCode = tostring(errCodeName or ""):lower()
+    local lowType = tostring(errTypeName or ""):lower()
+
+    if lowCode == "ok" or (lowMsg == "" and (errCodeVal or 0) == 0) then
+        return "none"
+    end
+
+    local looksLikeDisconnect = lowCode:find("disconnect", 1, true) ~= nil
+        or lowType:find("disconnect", 1, true) ~= nil
+        or lowMsg:find("disconnected", 1, true) ~= nil
+        or lowMsg:find("kicked", 1, true) ~= nil
+        or lowMsg:find("connection lost", 1, true) ~= nil
+        or lowMsg:find("lost connection", 1, true) ~= nil
+        or lowMsg:find("same account", 1, true) ~= nil
+        or lowMsg:find("shut down", 1, true) ~= nil
+
+    if looksLikeDisconnect then
+        return "disconnect"
+    end
+
+    local recentTp = State.isTeleporting == true
+        or (State.lastTeleportAttemptTime and (os.clock() - State.lastTeleportAttemptTime) < 15)
+
+    local looksLikeTeleport = lowType:find("teleport", 1, true) ~= nil
+        or lowCode:find("teleport", 1, true) ~= nil
+        or (type(errCodeVal) == "number" and errCodeVal >= 768 and errCodeVal < 800)
+        or lowMsg:find("teleport", 1, true) ~= nil
+        or recentTp
+
+    if looksLikeTeleport then
+        return "teleport"
+    end
+
+    return "disconnect"
+end
 
 Utils.setupAutoRejoin = function()
     local S = State.S
@@ -903,11 +1209,36 @@ Utils.setupAutoRejoin = function()
     pcall(function()
         local conn = Services.GuiService.ErrorMessageChanged:Connect(function()
             local errMsg = ""
-            pcall(function() errMsg = Services.GuiService:GetErrorMessage() end)
-            if errMsg:lower():find("teleport") and not errMsg:lower():find("disconnected") then
-                Utils.notify("[WASOR 5.0] Teleport message: " .. errMsg .. " (UI preserved)", Color3.fromRGB(218, 170, 42))
+            local errCodeVal = 0
+            local errCodeName = ""
+            local errTypeName = ""
+            pcall(function() errMsg = Services.GuiService:GetErrorMessage() or "" end)
+            pcall(function()
+                local c = Services.GuiService:GetErrorCode()
+                if c then
+                    errCodeVal = c.Value or 0
+                    errCodeName = c.Name or tostring(c)
+                end
+            end)
+            pcall(function()
+                local t = Services.GuiService:GetErrorType()
+                if t then
+                    errTypeName = t.Name or tostring(t)
+                end
+            end)
+
+            local kind = classifyGuiError(errMsg, errCodeVal, errCodeName, errTypeName)
+            if kind == "none" then
                 return
             end
+            if kind == "teleport" then
+                Utils.restoreTeleportControls(errMsg ~= "" and errMsg or errCodeName)
+                local displayMsg = (errMsg ~= "" and errMsg) or (errCodeName ~= "" and errCodeName) or "Teleport error"
+                Utils.notify("[WASOR 5.0] Teleport message: " .. displayMsg .. " (UI preserved)", Color3.fromRGB(218, 170, 42))
+                return
+            end
+
+            Utils.restoreTeleportControls(errMsg)
             pcall(function()
                 if VH.Cleanup and VH.Cleanup.cleanupAll then
                     VH.Cleanup.cleanupAll()
@@ -916,6 +1247,7 @@ Utils.setupAutoRejoin = function()
             if S.AutoRejoin then
                 task.spawn(function()
                     task.wait(5)
+                    Utils.setupAutoReinject()
                     pcall(function() Services.TeleportService:Teleport(game.PlaceId, Services.LP) end)
                 end)
             end
@@ -923,10 +1255,27 @@ Utils.setupAutoRejoin = function()
         table.insert(S.Connections, conn)
     end)
     pcall(function()
-        local tpFailConn = Services.TeleportService.TeleportInitFailed:Connect(function(_, result, err)
-            Utils.notify("[WASOR 5.0] Teleport Failed: " .. tostring(err or result) .. " (UI preserved)", Color3.fromRGB(218, 38, 38))
+        local tpFailConn = Services.TeleportService.TeleportInitFailed:Connect(function(player, result, err)
+            if Services.LP and player and player ~= Services.LP then return end
+            local detail = tostring((err and err ~= "" and err) or result or "Unknown error")
+            Utils.restoreTeleportControls(detail)
+            Utils.notify("[WASOR 5.0] Teleport Failed: " .. detail .. " (UI preserved)", Color3.fromRGB(218, 38, 38))
         end)
         table.insert(S.Connections, tpFailConn)
+    end)
+    pcall(function()
+        if Services.LP and Services.LP.OnTeleport then
+            local onTpConn = Services.LP.OnTeleport:Connect(function(tpState)
+                if tpState == Enum.TeleportState.Started or tpState == Enum.TeleportState.InProgress or tpState == Enum.TeleportState.WaitingForServer then
+                    State.isTeleporting = true
+                    State.lastTeleportAttemptTime = os.clock()
+                elseif tpState == Enum.TeleportState.Failed then
+                    Utils.restoreTeleportControls("Teleport failed")
+                    Utils.notify("[WASOR 5.0] Teleport Failed (UI preserved)", Color3.fromRGB(218, 38, 38))
+                end
+            end)
+            table.insert(S.Connections, onTpConn)
+        end
     end)
 end
 
@@ -962,10 +1311,122 @@ Utils.setupAutoReinject = function()
     end
 end
 
-Utils.teleportToPlace = function(placeId)
-    local S = State.S
-    Utils.notify("Teleporting to Place " .. placeId .. "...", Color3.fromRGB(218, 170, 42)); Utils.setupAutoReinject()
-    pcall(function() Services.TeleportService:Teleport(placeId, Services.LP) end)
+Utils.executeTeleport = function(opts)
+    opts = opts or {}
+    local placeId = tonumber(opts.placeId)
+    local jobId = opts.jobId
+    local btn = opts.button
+
+    if not placeId or placeId <= 0 then
+        Utils.notify("Invalid Place ID for teleport!", Color3.fromRGB(218, 38, 38))
+        if opts.onRestore then pcall(opts.onRestore, "Invalid Place ID") end
+        return false
+    end
+
+    if State.isTeleporting and State.lastTeleportAttemptTime and (os.clock() - State.lastTeleportAttemptTime) < 15 then
+        Utils.notify("A teleport attempt is already in progress...", Color3.fromRGB(218, 170, 42))
+        if opts.onRestore then pcall(opts.onRestore, "Teleport already in progress") end
+        return false
+    end
+
+    State.teleportPendingRestores = State.teleportPendingRestores or {}
+    if btn or opts.onRestore then
+        local origText, origActive, origAuto, origColor
+        if btn then
+            pcall(function()
+                origText = btn.Text
+                origActive = btn.Active
+                origAuto = btn.AutoButtonColor
+                origColor = btn.BackgroundColor3
+                btn.Active = false
+                btn.AutoButtonColor = false
+                if opts.pendingText then
+                    btn.Text = opts.pendingText
+                end
+            end)
+        end
+        table.insert(State.teleportPendingRestores, function(reason)
+            if btn and btn.Parent then
+                pcall(function()
+                    btn.Text = opts.restoreText or origText or btn.Text
+                    btn.Active = (origActive ~= nil) and origActive or true
+                    btn.AutoButtonColor = (origAuto ~= nil) and origAuto or true
+                    if origColor then
+                        btn.BackgroundColor3 = origColor
+                    end
+                end)
+            end
+            if opts.onRestore then
+                pcall(opts.onRestore, reason)
+            end
+        end)
+    end
+
+    State.isTeleporting = true
+    State.lastTeleportAttemptTime = os.clock()
+    State.teleportToken = (State.teleportToken or 0) + 1
+    local myToken = State.teleportToken
+
+    if opts.notifyText then
+        Utils.notify(opts.notifyText, opts.notifyColor or Color3.fromRGB(218, 170, 42))
+    end
+    Utils.setupAutoReinject()
+
+    local function dispatchTeleport()
+        local lp = Services.LP or Services.Players.LocalPlayer
+        local ok, err = pcall(function()
+            if jobId and jobId ~= "" then
+                Services.TeleportService:TeleportToPlaceInstance(placeId, jobId, lp)
+            else
+                Services.TeleportService:Teleport(placeId, lp)
+            end
+        end)
+        if not ok then
+            Utils.restoreTeleportControls(tostring(err))
+            Utils.notify("[WASOR 5.0] Teleport Failed: " .. tostring(err) .. " (UI preserved)", Color3.fromRGB(218, 38, 38))
+            return false
+        end
+        task.delay(15, function()
+            if State.isTeleporting and State.teleportToken == myToken then
+                Utils.restoreTeleportControls("Teleport timed out")
+                Utils.notify("[WASOR 5.0] Teleport timed out — controls restored (UI preserved)", Color3.fromRGB(218, 170, 42))
+            end
+        end)
+        return true
+    end
+
+    if opts.delaySeconds and opts.delaySeconds > 0 then
+        task.delay(opts.delaySeconds, function()
+            if State.isTeleporting and State.teleportToken == myToken then
+                dispatchTeleport()
+            end
+        end)
+        return true
+    end
+
+    return dispatchTeleport()
+end
+
+Utils.teleportToPlace = function(placeId, opts)
+    local cfg = {}
+    if type(opts) == "table" then
+        for k, v in pairs(opts) do cfg[k] = v end
+    end
+    cfg.placeId = placeId
+    if not cfg.notifyText then
+        cfg.notifyText = "Teleporting to Place " .. tostring(placeId) .. "..."
+    end
+    return Utils.executeTeleport(cfg)
+end
+
+Utils.teleportToPlaceInstance = function(placeId, jobId, opts)
+    local cfg = {}
+    if type(opts) == "table" then
+        for k, v in pairs(opts) do cfg[k] = v end
+    end
+    cfg.placeId = placeId
+    cfg.jobId = jobId
+    return Utils.executeTeleport(cfg)
 end
 
 Utils.robloxGet = function(url)
@@ -1482,8 +1943,11 @@ Utils.serverHop = function(sortOrder)
                 end
                 if #possibleServers > 0 then
                     local chosen = possibleServers[math.random(1, #possibleServers)]
-                    Utils.notify("Found server! Teleporting...", Color3.fromRGB(50, 195, 75)); Utils.setupAutoReinject(); task.wait(0.5)
-                    Services.TeleportService:TeleportToPlaceInstance(placeId, chosen.id, Services.LP)
+                    Utils.teleportToPlaceInstance(placeId, chosen.id, {
+                        notifyText = "Found server! Teleporting...",
+                        notifyColor = Color3.fromRGB(50, 195, 75),
+                        delaySeconds = 0.5
+                    })
                 else Utils.notify("No suitable server found!", Color3.fromRGB(218, 38, 38)) end
             else Utils.notify("No server data in list!", Color3.fromRGB(218, 38, 38)) end
         else Utils.notify("Failed to query Roblox servers proxy!", Color3.fromRGB(218, 38, 38)) end

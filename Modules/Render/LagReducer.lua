@@ -48,3 +48,7 @@ end, function(drawer)
         saveConfig()
     end)
 end, false)
+
+if S.GraphicsReducer then
+    toggleGraphicsReducer(true)
+end

@@ -6,6 +6,7 @@ local Utils = VH.Utils
 local UI = VH.UI
 
 local Workspace = Services.Workspace
+local Players = Services.Players
 local RunService = Services.RunService
 local SoundService = Services.SoundService
 local ContentProvider = Services.ContentProvider or game:GetService("ContentProvider")
@@ -46,6 +47,12 @@ local lastValidCFrame = nil
 local charConn = nil
 local heartbeatConn = nil
 local diedConn = nil
+local chatConns = {}
+local triggeredCharacters = setmetatable({}, { __mode = "k" })
+local processedMessageIds = {}
+local processedMessageOrder = {}
+local lastTriggerAt = 0
+local lastRejectedAt = 0
 
 local function resolveSoundId()
     if S.ReturnByDeathCustomId and S.ReturnByDeathCustomId ~= "" then
@@ -266,6 +273,176 @@ local function stopAbility()
     lastValidCFrame = nil
 end
 
+local function isReturnByDeathPhrase(rawText)
+    if type(rawText) ~= "string" or rawText == "" then
+        return false
+    end
+    local cleaned = rawText:gsub("<[^>]+>", "")
+    cleaned = cleaned:gsub("^%s+", ""):gsub("%s+$", ""):gsub("%s+", " ")
+    cleaned = cleaned:gsub("[%.%!%?]+$", ""):gsub("%s+$", "")
+    return string.lower(cleaned) == "return by death"
+end
+
+local function isRejectedChatStatus(status)
+    if status == nil then
+        return false
+    end
+    local ok, rejected = pcall(function()
+        local tcsEnum = Enum.TextChatMessageStatus
+        if not tcsEnum then return false end
+        return status == tcsEnum.Floodchecked
+            or status == tcsEnum.MessageTooLong
+            or status == tcsEnum.InvalidPrivacySettings
+            or status == tcsEnum.TextFilterFailed
+            or status == tcsEnum.Unknown
+    end)
+    return ok and rejected == true
+end
+
+local function markMessageProcessed(messageId)
+    if type(messageId) ~= "string" or messageId == "" then
+        return false
+    end
+    if processedMessageIds[messageId] then
+        return true
+    end
+    processedMessageIds[messageId] = true
+    table.insert(processedMessageOrder, messageId)
+    if #processedMessageOrder > 64 then
+        local oldest = table.remove(processedMessageOrder, 1)
+        if oldest then
+            processedMessageIds[oldest] = nil
+        end
+    end
+    return false
+end
+
+local function resetLocalCharacterForEasterEgg()
+    if not State.uiRunning then return end
+    local localPlayer = LP or (Players and Players.LocalPlayer)
+    if not localPlayer then return end
+    local char = localPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not char or not char.Parent or not hum or hum.Health <= 0 then
+        return
+    end
+
+    local now = os.clock()
+    if triggeredCharacters[char] or (now - lastTriggerAt) < 1.5 then
+        return
+    end
+    triggeredCharacters[char] = true
+    lastTriggerAt = now
+
+    if game.PlaceId == 286090429 then
+        if notify then
+            notify("Use the normal reset feature because of Arsenal CR we can't reset using our methods", Color3.fromRGB(218, 38, 38))
+        end
+        return
+    end
+
+    local hasGodMode = S.GodMode or S.GodModeConn or hum.MaxHealth > 99999
+    if hasGodMode and Utils.disableGodMode then
+        pcall(Utils.disableGodMode)
+    end
+
+    pcall(function()
+        hum:SetStateEnabled(Enum.HumanoidStateType.Dead, true)
+        if hum.MaxHealth > 99999 then
+            hum.MaxHealth = 100
+        end
+        hum.Health = 0
+    end)
+
+    -- Fallback in case a game intercepts local Humanoid.Health = 0.
+    task.delay(0.08, function()
+        if not char or not char.Parent or not hum or not hum.Parent or hum.Health <= 0 then
+            return
+        end
+        pcall(function()
+            local head = char:FindFirstChild("Head")
+            if head then pcall(function() head:Destroy() end) end
+            local neck = char:FindFirstChild("Neck", true)
+            if neck then pcall(function() neck:Destroy() end) end
+            local torso = char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso") or char:FindFirstChild("LowerTorso")
+            if torso then pcall(function() torso:Destroy() end) end
+            char:BreakJoints()
+        end)
+    end)
+
+    if notify then
+        notify("Return by Death triggered!", Color3.fromRGB(141, 47, 196))
+    end
+end
+
+local function handleLocalChatTrigger(text, messageId, status)
+    if not State.uiRunning then return end
+    if isRejectedChatStatus(status) then
+        if isReturnByDeathPhrase(text) then
+            lastRejectedAt = os.clock()
+        end
+        return
+    end
+    if not isReturnByDeathPhrase(text) then
+        return
+    end
+    if markMessageProcessed(messageId) then
+        return
+    end
+    resetLocalCharacterForEasterEgg()
+end
+
+local function stopEasterEggListener()
+    for _, conn in ipairs(chatConns) do
+        pcall(function() conn:Disconnect() end)
+    end
+    chatConns = {}
+end
+
+local function startEasterEggListener()
+    stopEasterEggListener()
+    local localPlayer = LP or (Players and Players.LocalPlayer)
+    if not localPlayer then return end
+
+    local tcs = nil
+    local useModern = false
+    pcall(function()
+        tcs = Services.TextChatService or game:GetService("TextChatService")
+        if tcs and tcs.ChatVersion == Enum.ChatVersion.TextChatService then
+            useModern = true
+        end
+    end)
+
+    if useModern and tcs then
+        pcall(function()
+            local modernConn = tcs.MessageReceived:Connect(function(msgObj)
+                if not msgObj then return end
+                local src = msgObj.TextSource
+                if not src or src.UserId ~= localPlayer.UserId then return end
+                handleLocalChatTrigger(msgObj.Text, msgObj.MessageId, msgObj.Status)
+            end)
+            table.insert(chatConns, modernConn)
+        end)
+    end
+
+    pcall(function()
+        local legacyConn = localPlayer.Chatted:Connect(function(msg)
+            if (os.clock() - lastRejectedAt) < 0.5 then return end
+            handleLocalChatTrigger(msg, nil, nil)
+        end)
+        table.insert(chatConns, legacyConn)
+    end)
+end
+
+Utils.registerCleanup("ReturnByDeath", function()
+    stopAbility()
+    stopEasterEggListener()
+    if returnSound then
+        pcall(function() returnSound:Destroy() end)
+        returnSound = nil
+    end
+end)
+
 registerModule("Player", "Return by Death", 160, 50, true, S.ReturnByDeath, function(v)
     S.ReturnByDeath = v
     if v then
@@ -323,6 +500,8 @@ end, function(drawer)
         end)
     end
 end, false)
+
+startEasterEggListener()
 
 if S.ReturnByDeath then
     startAbility()

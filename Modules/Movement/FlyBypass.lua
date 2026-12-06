@@ -408,6 +408,14 @@ end
 registerModule("Movement", "Fly Bypass", 300, 50, true, S.FlyBypass, function(v)
     S.FlyBypass = v
     if v then
+        if S.DriftActive then
+            local dMod = moduleButtons and moduleButtons["Drift"]
+            if dMod and dMod.SetActive and dMod.IsActive and dMod.IsActive() then
+                dMod.SetActive(false)
+            else
+                S.DriftActive = false
+            end
+        end
         S.Fly = false
         flyOff()
         local mod = moduleButtons and moduleButtons["Fly Mode"]

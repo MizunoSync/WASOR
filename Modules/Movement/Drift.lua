@@ -8,6 +8,7 @@ local UI = VH.UI
 local RunService = Services.RunService
 local UserInputService = Services.UserInputService
 local LP = Services.LP
+local getChar = Utils.getChar
 local getHRP = Utils.getHRP
 local getHum = Utils.getHum
 local notify = Utils.notify
@@ -17,79 +18,274 @@ local saveConfig = VH.Config.saveConfig
 
 local driftState = {
     on = false,
+    stopping = false,
     hb = nil,
+    stepped = nil,
     died = nil,
     charAdded = nil,
+    charRemoving = nil,
+    ancestry = nil,
+    bgConn = nil,
+    bvConn = nil,
+    char = nil,
+    hum = nil,
+    root = nil,
+    bg = nil,
+    bv = nil,
     walkSpeed = nil,
+    origCanCollide = {},
     max = 78,
     accel = 52
 }
 
-local function stopDrift(silent)
-    driftState.on = false
-    S.DriftActive = false
-    if driftState.hb then pcall(function() driftState.hb:Disconnect() end); driftState.hb = nil end
-    if driftState.died then pcall(function() driftState.died:Disconnect() end); driftState.died = nil end
-    if driftState.charAdded then pcall(function() driftState.charAdded:Disconnect() end); driftState.charAdded = nil end
+local function isExternalNoclipActive()
+    if S.NoClip then return true end
+    if S.FlyBypass and S.FlyBypassVersion ~= "V1" and S.FlyBypassAutoNoclip ~= false then return true end
+    if S.HeadSitActive then return true end
+    if State.activeTeleportTween ~= nil then return true end
+    if (S.WalkFling or S.FlingActive or S.FlingAllActive) and (S.FlingNoclip ~= false) then return true end
+    return false
+end
 
-    local root = getHRP()
-    if root then
-        local g = root:FindFirstChild("_wasorDriftGyro")
-        local v = root:FindFirstChild("_wasorDriftVel")
-        if g then pcall(function() g:Destroy() end) end
-        if v then pcall(function() v:Destroy() end) end
+local function enforceCoreCollisions(char)
+    if not char or not char.Parent then return end
+    for _, part in ipairs(char:GetDescendants()) do
+        if part:IsA("BasePart") then
+            if part.Name == "HumanoidRootPart" then
+                if part.CanCollide then
+                    part.CanCollide = false
+                end
+            elseif not part:IsA("Accessory") and not part:FindFirstAncestorOfClass("Accessory") and not part:FindFirstAncestorOfClass("Tool") then
+                if part.Name == "Torso" or part.Name == "UpperTorso" or part.Name == "LowerTorso" or part.Name == "Head" then
+                    if not part.CanCollide then
+                        part.CanCollide = true
+                    end
+                end
+            end
+        end
     end
+end
 
-    local hum = getHum()
-    if hum then
+local function restoreDriftCollisions(char)
+    if not char or not char.Parent then return end
+    if isExternalNoclipActive() then return end
+
+    for part, wasCollide in pairs(driftState.origCanCollide) do
+        if part and part.Parent and part:IsDescendantOf(char) then
+            pcall(function() part.CanCollide = wasCollide end)
+        end
+    end
+    if Utils.restoreCharacterCollisions then
+        Utils.restoreCharacterCollisions(char)
+    else
+        enforceCoreCollisions(char)
+    end
+end
+
+local function destroyDriftMovers(targetRoot, targetChar)
+    if driftState.bg then
+        pcall(function() driftState.bg:Destroy() end)
+        driftState.bg = nil
+    end
+    if driftState.bv then
+        pcall(function() driftState.bv:Destroy() end)
+        driftState.bv = nil
+    end
+    local roots = { targetRoot, driftState.root, getHRP() }
+    for _, r in ipairs(roots) do
+        if r and r.Parent then
+            local g = r:FindFirstChild("_wasorDriftGyro")
+            local v = r:FindFirstChild("_wasorDriftVel")
+            if g then pcall(function() g:Destroy() end) end
+            if v then pcall(function() v:Destroy() end) end
+        end
+    end
+    local chars = { targetChar, driftState.char, getChar and getChar() }
+    for _, c in ipairs(chars) do
+        if c and c.Parent then
+            for _, desc in ipairs(c:GetDescendants()) do
+                if desc.Name == "_wasorDriftGyro" or desc.Name == "_wasorDriftVel" then
+                    pcall(function() desc:Destroy() end)
+                end
+            end
+        end
+    end
+end
+
+local function disconnectDriftConns()
+    local connKeys = { "hb", "stepped", "died", "charAdded", "charRemoving", "ancestry", "bgConn", "bvConn" }
+    for _, key in ipairs(connKeys) do
+        local conn = driftState[key]
+        if conn then
+            pcall(function() conn:Disconnect() end)
+            driftState[key] = nil
+        end
+    end
+end
+
+local function syncDriftButtonOff()
+    local mod = UI.moduleButtons and UI.moduleButtons["Drift"]
+    if mod and mod.IsActive and mod.IsActive() then
+        local prevStopping = driftState.stopping
+        driftState.stopping = true
+        pcall(mod.SetActive, false)
+        driftState.stopping = prevStopping
+    end
+end
+
+local function deactivateModuleIfActive(modName, stateKey, cleanupFn)
+    if S[stateKey] then
+        S[stateKey] = false
+        if cleanupFn then pcall(cleanupFn) end
+        local mod = UI.moduleButtons and UI.moduleButtons[modName]
+        if mod and mod.IsActive and mod.IsActive() then
+            mod.SetActive(false)
+        end
+        return true
+    end
+    return false
+end
+
+local function stopDrift(silent, skipButtonSync)
+    if driftState.stopping then return end
+    driftState.stopping = true
+
+    local wasOn = driftState.on
+    local trackedChar = driftState.char or (getChar and getChar())
+    local trackedHum = driftState.hum or getHum()
+    local trackedRoot = driftState.root or getHRP()
+    local savedSpeed = driftState.walkSpeed
+
+    driftState.on = false
+    if not skipButtonSync then
+        S.DriftActive = false
+    end
+    disconnectDriftConns()
+    destroyDriftMovers(trackedRoot, trackedChar)
+
+    if trackedRoot and trackedRoot.Parent then
         pcall(function()
-            hum.Sit = false
-            hum.AutoRotate = true
-            if driftState.walkSpeed then hum.WalkSpeed = driftState.walkSpeed end
+            trackedRoot.AssemblyLinearVelocity = Vector3.zero
+            trackedRoot.AssemblyAngularVelocity = Vector3.zero
         end)
     end
-    driftState.walkSpeed = nil
 
-    if not silent then
+    if trackedHum and trackedHum.Parent then
+        pcall(function()
+            if not trackedHum.SeatPart then
+                trackedHum.Sit = false
+            end
+            trackedHum.PlatformStand = false
+            trackedHum.AutoRotate = true
+            local restoreSpeed = (savedSpeed and savedSpeed > 0 and savedSpeed)
+                or (S.ForceWalkSpeed and S.WalkSpeed)
+                or State.gameDefaultSpeed
+                or 16
+            trackedHum.WalkSpeed = restoreSpeed
+            trackedHum:SetStateEnabled(Enum.HumanoidStateType.Running, true)
+            trackedHum:SetStateEnabled(Enum.HumanoidStateType.GettingUp, true)
+            trackedHum:SetStateEnabled(Enum.HumanoidStateType.Freefall, true)
+            trackedHum:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
+            if trackedHum.Health > 0 and not trackedHum.SeatPart then
+                trackedHum:ChangeState(Enum.HumanoidStateType.GettingUp)
+                task.defer(function()
+                    if not driftState.on and trackedHum and trackedHum.Parent and trackedHum.Health > 0 and not trackedHum.SeatPart then
+                        pcall(function() trackedHum:ChangeState(Enum.HumanoidStateType.Running) end)
+                    end
+                end)
+            end
+        end)
+    end
+
+    restoreDriftCollisions(trackedChar)
+    if trackedChar ~= (getChar and getChar()) then
+        restoreDriftCollisions(getChar and getChar())
+    end
+
+    driftState.origCanCollide = {}
+    driftState.walkSpeed = nil
+    driftState.char = nil
+    driftState.hum = nil
+    driftState.root = nil
+
+    if not skipButtonSync then
+        syncDriftButtonOff()
+    end
+    driftState.stopping = false
+
+    if wasOn and not silent then
         notify("Drift disabled.", Color3.fromRGB(241, 196, 15))
     end
 end
 
 local function startDrift()
-    stopDrift(true)
+    stopDrift(true, true)
 
+    local char = getChar and getChar()
     local hum = getHum()
     local root = getHRP()
-    if not hum or not root or hum.Health <= 0 then
+    if not char or not char.Parent or not hum or not hum.Parent or not root or not root.Parent or hum.Health <= 0 then
         S.DriftActive = false
-        local mod = UI.moduleButtons and UI.moduleButtons["Drift"]
-        if mod then mod.SetActive(false) end
+        syncDriftButtonOff()
         return
     end
 
-    if S.Fly then
-        S.Fly = false
-        if Utils.flyOff then pcall(Utils.flyOff) end
-        local flyMod = UI.moduleButtons and UI.moduleButtons["Fly Mode"]
-        if flyMod then flyMod.SetActive(false) end
+    if State.activeTeleportCleanup then
+        pcall(State.activeTeleportCleanup, false)
     end
 
-    if S.NoClip then
-        S.NoClip = false
-        local ncMod = UI.moduleButtons and UI.moduleButtons["Noclip"]
-        if ncMod and ncMod.IsActive and ncMod.IsActive() then
-            ncMod.SetActive(false)
-        end
+    local disabledAny = false
+    disabledAny = deactivateModuleIfActive("Fly Mode", "Fly", Utils.flyOff) or disabledAny
+    disabledAny = deactivateModuleIfActive("Fly Bypass", "FlyBypass", VH.FlyBypassCleanup) or disabledAny
+    disabledAny = deactivateModuleIfActive("Noclip", "NoClip", nil) or disabledAny
+    disabledAny = deactivateModuleIfActive("Head Sit", "HeadSitActive", nil) or disabledAny
+    disabledAny = deactivateModuleIfActive("Backpack Ride", "BackpackCarryActive", function() Utils.stopWeldRide("backpack2") end) or disabledAny
+    disabledAny = deactivateModuleIfActive("Shoulder Sit", "ShoulderSit2Active", function() Utils.stopWeldRide("shouldersit2") end) or disabledAny
+    disabledAny = deactivateModuleIfActive("Air Swim", "AirSwim", nil) or disabledAny
+    disabledAny = deactivateModuleIfActive("Ghost Mode", "GhostMode", Utils.disableGhostMode) or disabledAny
+    disabledAny = deactivateModuleIfActive("Walk Fling", "WalkFling", Utils.stopWalkFling) or disabledAny
+    disabledAny = deactivateModuleIfActive("Fling Player", "FlingActive", nil) or disabledAny
+    disabledAny = deactivateModuleIfActive("Fling All", "FlingAllActive", nil) or disabledAny
+    if disabledAny then
         saveConfig()
     end
 
+    if hum.SeatPart then
+        pcall(function() hum.Sit = false end)
+        if hum.SeatPart then
+            S.DriftActive = false
+            syncDriftButtonOff()
+            notify("Exit your seat before enabling Drift!", Color3.fromRGB(241, 196, 15))
+            return
+        end
+    end
+
+    -- Restore clean baseline character collisions before recording pre-drift CanCollide state.
+    if Utils.restoreCharacterCollisions then
+        Utils.restoreCharacterCollisions(char)
+    else
+        enforceCoreCollisions(char)
+    end
+
+    local savedCollisions = {}
+    for _, part in ipairs(char:GetDescendants()) do
+        if part:IsA("BasePart") and not part:IsA("Accessory") and not part:FindFirstAncestorOfClass("Accessory") and not part:FindFirstAncestorOfClass("Tool") then
+            savedCollisions[part] = part.CanCollide
+        end
+    end
+
     local spdMul = math.clamp(S.DriftSpeed or 1.0, 0.2, 8.0)
-    driftState.walkSpeed = hum.WalkSpeed
+    driftState.origCanCollide = savedCollisions
+    driftState.char = char
+    driftState.hum = hum
+    driftState.root = root
+    driftState.walkSpeed = (hum.WalkSpeed > 0 and hum.WalkSpeed) or (S.ForceWalkSpeed and S.WalkSpeed) or State.gameDefaultSpeed or 16
     driftState.on = true
     S.DriftActive = true
     driftState.max = 78 * spdMul
     driftState.accel = 52 * spdMul
 
+    hum.PlatformStand = false
     hum.Sit = true
     hum.AutoRotate = false
     hum.WalkSpeed = 0
@@ -102,6 +298,7 @@ local function startDrift()
     bg.D = 800
     bg.CFrame = CFrame.Angles(0, yaw, 0)
     bg.Parent = root
+    driftState.bg = bg
 
     local initV = root.AssemblyLinearVelocity
     local vel = Vector3.new(initV.X, 0, initV.Z)
@@ -110,36 +307,72 @@ local function startDrift()
     bv.MaxForce = Vector3.new(6e4, 0, 6e4)
     bv.Velocity = vel
     bv.Parent = root
+    driftState.bv = bv
 
     driftState.died = hum.Died:Connect(function()
         stopDrift(true)
-        local mod = UI.moduleButtons and UI.moduleButtons["Drift"]
-        if mod and mod.IsActive() then mod.SetActive(false) end
+    end)
+
+    driftState.ancestry = char.AncestryChanged:Connect(function(_, parent)
+        if not parent then
+            stopDrift(true)
+        end
+    end)
+
+    driftState.bgConn = bg.AncestryChanged:Connect(function(_, parent)
+        if driftState.on and not parent then
+            stopDrift(true)
+        end
+    end)
+
+    driftState.bvConn = bv.AncestryChanged:Connect(function(_, parent)
+        if driftState.on and not parent then
+            stopDrift(true)
+        end
     end)
 
     if LP then
+        driftState.charRemoving = LP.CharacterRemoving:Connect(function()
+            stopDrift(true)
+        end)
         driftState.charAdded = LP.CharacterAdded:Connect(function()
             stopDrift(true)
-            local mod = UI.moduleButtons and UI.moduleButtons["Drift"]
-            if mod and mod.IsActive() then mod.SetActive(false) end
         end)
     end
+
+    driftState.stepped = RunService.Stepped:Connect(function()
+        if not driftState.on or not S.DriftActive or not State.uiRunning then
+            stopDrift(true)
+            return
+        end
+        if isExternalNoclipActive() or S.Fly or S.AirSwim or S.GhostMode then
+            stopDrift(true)
+            return
+        end
+        local curChar = getChar and getChar()
+        local curHum = getHum()
+        local curRoot = getHRP()
+        if not curChar or curChar ~= char or not curHum or curHum ~= hum or not curRoot or curRoot ~= root or curHum.Health <= 0 or curHum.SeatPart ~= nil or not bg.Parent or not bv.Parent then
+            stopDrift(true)
+            return
+        end
+        -- Prevent Roblox Seated physics from leaving core body parts non-collidable.
+        enforceCoreCollisions(curChar)
+    end)
 
     driftState.hb = RunService.Heartbeat:Connect(function(dt)
         if not driftState.on or not S.DriftActive or not State.uiRunning then
             stopDrift(true)
             return
         end
-        if S.NoClip then
-            S.NoClip = false
-            local ncMod = UI.moduleButtons and UI.moduleButtons["Noclip"]
-            if ncMod and ncMod.IsActive and ncMod.IsActive() then
-                ncMod.SetActive(false)
-            end
+        if isExternalNoclipActive() or S.Fly or S.AirSwim or S.GhostMode then
+            stopDrift(true)
+            return
         end
+        local curChar = getChar and getChar()
         local curHum = getHum()
         local curRoot = getHRP()
-        if not curHum or not curRoot or not bg.Parent or not bv.Parent then
+        if not curChar or curChar ~= char or not curHum or curHum ~= hum or not curRoot or curRoot ~= root or curHum.Health <= 0 or curHum.SeatPart ~= nil or not bg.Parent or not bv.Parent then
             stopDrift(true)
             return
         end
@@ -148,8 +381,10 @@ local function startDrift()
         driftState.max = 78 * curMul
         driftState.accel = 52 * curMul
 
+        curHum.PlatformStand = false
         curHum.Sit = true
         curHum.AutoRotate = false
+        curHum.WalkSpeed = 0
         dt = math.clamp(dt, 0.001, 0.05)
 
         local throttle, steer = 0, 0
@@ -194,6 +429,8 @@ local function startDrift()
 end
 
 Utils.registerCleanup("Drift", function() stopDrift(true) end)
+
+S.DriftActive = false
 
 registerModule("Movement", "Drift", 300, 50, true, S.DriftActive, function(v)
     S.DriftActive = v

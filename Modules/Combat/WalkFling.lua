@@ -6,6 +6,7 @@ local UI = VH.UI
 
 local moduleButtons = UI.moduleButtons
 
+local getChar = Utils.getChar
 local getHRP = Utils.getHRP
 local getHum = Utils.getHum
 local registerModule = UI.registerModule
@@ -14,6 +15,44 @@ local addSliderOption = UI.addSliderOption
 local addKeybindOption = UI.addKeybindOption
 
 local saveConfig = VH.Config.saveConfig
+
+local function cleanupWalkFling()
+    local char = getChar and getChar()
+    if char then
+        for _, desc in ipairs(char:GetDescendants()) do
+            if desc.Name == "_wasorWalkFlingGyro" then
+                pcall(function() desc:Destroy() end)
+            end
+        end
+    end
+
+    local hrp = getHRP()
+    if hrp then
+        local g = hrp:FindFirstChild("_wasorWalkFlingGyro")
+        if g then pcall(function() g:Destroy() end) end
+        pcall(function()
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            hrp.AssemblyAngularVelocity = Vector3.zero
+        end)
+    end
+
+    local hum = getHum()
+    if hum then
+        local restoreSpeed = State.walkFlingPreviousSpeed or (S.ForceWalkSpeed and S.WalkSpeed) or State.gameDefaultSpeed or 16
+        if not S.ForceWalkSpeed and not S.TallAnim and not S.DriftActive then
+            pcall(function() hum.WalkSpeed = restoreSpeed end)
+        elseif S.ForceWalkSpeed then
+            pcall(function() hum.WalkSpeed = S.WalkSpeed end)
+        end
+    end
+    State.walkFlingPreviousSpeed = nil
+end
+
+Utils.stopWalkFling = cleanupWalkFling
+Utils.registerCleanup("WalkFling", function()
+    S.WalkFling = false
+    cleanupWalkFling()
+end)
 
 registerModule("Combat", "Walk Fling", 20, 50, true, S.WalkFling, function(v)
     S.WalkFling = v
@@ -25,16 +64,35 @@ registerModule("Combat", "Walk Fling", 20, 50, true, S.WalkFling, function(v)
         if modPlayer and modPlayer.SetActive then modPlayer.SetActive(false) end
         local modAll = moduleButtons and moduleButtons["Fling All"]
         if modAll and modAll.SetActive then modAll.SetActive(false) end
-    else
-        task.spawn(function()
-            local hrp = getHRP()
-            if hrp then
-                local g = hrp:FindFirstChild("_wasorWalkFlingGyro")
-                if g then pcall(function() g:Destroy() end) end
-                hrp.AssemblyLinearVelocity = Vector3.zero
-                hrp.AssemblyAngularVelocity = Vector3.zero
+
+        if S.DriftActive then
+            local modDrift = moduleButtons and moduleButtons["Drift"]
+            if modDrift and modDrift.SetActive then
+                modDrift.SetActive(false)
+            else
+                S.DriftActive = false
             end
-        end)
+        end
+
+        local hrp = getHRP()
+        if hrp then
+            local g = hrp:FindFirstChild("_wasorWalkFlingGyro")
+            if g then pcall(function() g:Destroy() end) end
+            pcall(function() hrp.AssemblyAngularVelocity = Vector3.zero end)
+        end
+
+        local hum = getHum()
+        if hum then
+            local targetSpeed = S.WalkFlingSpeed or 32
+            if not State.walkFlingPreviousSpeed and not S.ForceWalkSpeed and not S.TallAnim and not S.SprintEnabled and not S.BHop and not S.DriftActive and hum.WalkSpeed > 0 then
+                State.walkFlingPreviousSpeed = hum.WalkSpeed
+            end
+            if not S.ForceWalkSpeed and not S.TallAnim then
+                pcall(function() hum.WalkSpeed = targetSpeed end)
+            end
+        end
+    else
+        cleanupWalkFling()
     end
     saveConfig()
 end, function(drawer)
@@ -42,8 +100,12 @@ end, function(drawer)
         S.WalkFlingKey = k
         saveConfig()
     end)
-    addSliderOption(drawer, "Gyro Spin Power", 16, 250, S.WalkFlingSpeed or 32, function(v)
+    addSliderOption(drawer, "WalkFling Speed", 16, 250, S.WalkFlingSpeed or 32, function(v)
         S.WalkFlingSpeed = v
+        if S.WalkFling and not S.ForceWalkSpeed and not S.TallAnim then
+            local hum = getHum()
+            if hum then pcall(function() hum.WalkSpeed = v end) end
+        end
         saveConfig()
     end, 32)
     addToggleOption(drawer, "Fling Noclip", S.FlingNoclip ~= false, function(v)

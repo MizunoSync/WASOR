@@ -22,7 +22,18 @@ local teleportToHighestPop = Utils.teleportToHighestPop
 local serverStatsLabels = State.serverStatsLabels
 
 registerModule("Misc", "Server Options", 720, 50, false, false, nil, function(drawer)
-    addButtonOption(drawer, "Rejoin Instance", function() notify("Rejoining server instance...", Color3.fromRGB(218, 170, 42)); setupAutoReinject(); task.delay(0.5, function() TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LP) end) end)
+    addButtonOption(drawer, "Rejoin Instance", function()
+        if Utils.teleportToPlaceInstance then
+            Utils.teleportToPlaceInstance(game.PlaceId, game.JobId, {
+                notifyText = "Rejoining server instance...",
+                delaySeconds = 0.5
+            })
+        else
+            notify("Rejoining server instance...", Color3.fromRGB(218, 170, 42))
+            setupAutoReinject()
+            task.delay(0.5, function() pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LP) end) end)
+        end
+    end)
     addButtonOption(drawer, "Standard Server Hop", teleportToRandom)
     addButtonOption(drawer, "Join Random Server", teleportToRandom)
     addButtonOption(drawer, "Join Lowest Population", teleportToLowestPop)
