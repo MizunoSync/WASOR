@@ -4171,7 +4171,7 @@ UI.InitializeUI = function()
     fallbackLogo.TextSize = 18
     fallbackLogo.TextColor3 = Color3.fromRGB(255, 255, 255)
     fallbackLogo.TextStrokeTransparency = 0.35
-    fallbackLogo.Text = "WASOR v5.0"
+    fallbackLogo.Text = "WASOR v5.2"
     fallbackLogo.ZIndex = 19
     fallbackLogo.Parent = clientLogoFrame
     loadClientLogoAsync(logoImg, fallbackLogo)
@@ -4219,8 +4219,8 @@ UI.InitializeUI = function()
     topTitle.RichText = true
     topTitle.ZIndex = 13
     topTitle.Text = isMobileDevice()
-        and "<font color='#ffffff'>WASOR</font> <font color='#dcdce6'>v5.0</font>"
-        or ("<font color='#ffffff'>WeAreSkidding</font> <font color='#e0e0e8'>On Roblox v5.0</font> <font color='#a0a4b2'>(" .. executorName .. ")</font>")
+        and "<font color='#ffffff'>WASOR</font> <font color='#dcdce6'>v5.2</font>"
+        or ("<font color='#ffffff'>WeAreSkidding</font> <font color='#e0e0e8'>On Roblox v5.2</font> <font color='#a0a4b2'>(" .. executorName .. ")</font>")
     topTitle.Parent = leftZone
 
     -- Right Zone: Clean FPS/Ping text + Refresh + Hide + Destroy UI
@@ -4334,7 +4334,7 @@ UI.InitializeUI = function()
             pcall(function() reloadGui.ScreenInsets = Enum.ScreenInsets.None end)
             local rl = Instance.new("TextLabel"); rl.Name = "ReloadWarningText"; rl.Size = UDim2.new(1, 0, 0, 50)
             rl.Position = UDim2.new(0.5, 0, 0.5, 0); rl.AnchorPoint = Vector2.new(0.5, 0.5); rl.BackgroundTransparency = 1
-            rl.Text = "W-A-S-O-R v5.0 Currently reloading... (0%)"; rl.TextColor3 = Color3.fromRGB(255, 255, 255)
+            rl.Text = "W-A-S-O-R v5.2 Currently reloading... (0%)"; rl.TextColor3 = Color3.fromRGB(255, 255, 255)
             rl.Font = Enum.Font.GothamBold; rl.TextSize = 18; rl.TextStrokeColor3 = Color3.fromRGB(0, 0, 0); rl.TextStrokeTransparency = 0.3
             rl.Parent = reloadGui; reloadGui.Parent = getGuiParent()
         end)
@@ -4714,7 +4714,7 @@ UI.InitializeUI = function()
     hudWatermark = Instance.new("TextLabel")
     hudWatermark.Size = UDim2.new(0, 200, 0, 13); hudWatermark.Position = UDim2.new(0, 12, 0, hudBaseY); hudWatermark.BackgroundTransparency = 1
     hudWatermark.Font = Enum.Font.GothamBold; hudWatermark.TextSize = 10; hudWatermark.TextColor3 = State.currentThemeColor
-    hudWatermark.TextXAlignment = Enum.TextXAlignment.Left; hudWatermark.Text = "WASOR v5.0"; hudWatermark.Visible = S.HUDWatermark; hudWatermark.Parent = screenGui
+    hudWatermark.TextXAlignment = Enum.TextXAlignment.Left; hudWatermark.Text = "WASOR v5.2"; hudWatermark.Visible = S.HUDWatermark; hudWatermark.Parent = screenGui
     table.insert(themeTexts, hudWatermark)
 
     hudCoords = Instance.new("TextLabel")
@@ -4730,7 +4730,7 @@ UI.InitializeUI = function()
     -- ========================================================================
     -- PANELS: SETTINGS, (CHAT), BINDS (LOCKED POSITION SO NEVER LOST OFF-SCREEN)
     -- ========================================================================
-    settingsPanel, settingsContent = createPanel("Client Settings - WASOR v5.0", 740, 455, true)
+    settingsPanel, settingsContent = createPanel("Client Settings - WASOR v5.2", 740, 455, true)
     chatPanel, chatContent = createPanel("Network Chat & Server Users", 680, 405, true)
     chatPanel:SetAttribute("MinResizeW", 360); chatPanel:SetAttribute("MinResizeH", 260)
     bindsPanel, bindsContent = createPanel("Keybind Manager", 740, 455, true)
@@ -5259,7 +5259,7 @@ UI.InitializeUI = function()
     local sbInfo = Instance.new("TextLabel")
     sbInfo.Size = UDim2.new(1, -10, 0, 22); sbInfo.Position = UDim2.new(0, 5, 0, 34)
     sbInfo.BackgroundTransparency = 1; sbInfo.Font = Enum.Font.GothamMedium; sbInfo.TextSize = 9
-    sbInfo.TextColor3 = PALETTE.TextDim; sbInfo.Text = "WASOR v5.0  •  " .. executorName
+    sbInfo.TextColor3 = PALETTE.TextDim; sbInfo.Text = "WASOR v5.2  •  " .. executorName
     sbInfo.TextTruncate = Enum.TextTruncate.AtEnd; sbInfo.Parent = sbFooter
 
     local mainContent = Instance.new("Frame")
@@ -5883,7 +5883,7 @@ UI.InitializeUI = function()
     tutTitle.Size = UDim2.new(1, -140, 1, 0); tutTitle.Position = UDim2.new(0, 10, 0, 0)
     tutTitle.BackgroundTransparency = 1; tutTitle.Font = Enum.Font.GothamBold; tutTitle.TextSize = 11
     tutTitle.TextColor3 = Color3.fromRGB(255, 255, 255); tutTitle.TextXAlignment = Enum.TextXAlignment.Left
-    tutTitle.Text = "WASOR v5.0  •  Quick Guide (Setup)"; tutTitle.ZIndex = 43; tutTitle.Parent = tutHeader
+    tutTitle.Text = "WASOR v5.2  •  Quick Guide (Setup)"; tutTitle.ZIndex = 43; tutTitle.Parent = tutHeader
 
     local tutLang = (VH.I18n and VH.I18n.getLanguage and VH.I18n.getLanguage()) or S.UILanguage or S.TutorialLanguage or "EN"
 
@@ -6222,12 +6222,12 @@ UI.InitializeUI = function()
         {
             PT = {
                 title = "Client Watermark (Marca d'água HUD)",
-                desc = "A <b>Client Watermark</b> exibe <b>WASOR v5.0</b> no canto superior esquerdo da tela.\n• Você pode ativar ou desativar em <b>Settings → HUD Settings → Display Client Watermark</b>.\n• Use o botão abaixo para testar instantaneamente!",
+                desc = "A <b>Client Watermark</b> exibe <b>WASOR v5.2</b> no canto superior esquerdo da tela.\n• Você pode ativar ou desativar em <b>Settings → HUD Settings → Display Client Watermark</b>.\n• Use o botão abaixo para testar instantaneamente!",
                 action = function() return "Alternar Watermark (" .. (S.HUDWatermark and "ON" or "OFF") .. ")" end
             },
             EN = {
                 title = "Client Watermark",
-                desc = "The <b>Client Watermark</b> displays <b>WASOR v5.0</b> on your top-left HUD.\n• Toggle it anytime in <b>Settings → HUD Settings → Display Client Watermark</b>.\n• Use the button below to test it right now!",
+                desc = "The <b>Client Watermark</b> displays <b>WASOR v5.2</b> on your top-left HUD.\n• Toggle it anytime in <b>Settings → HUD Settings → Display Client Watermark</b>.\n• Use the button below to test it right now!",
                 action = function() return "Toggle Watermark (" .. (S.HUDWatermark and "ON" or "OFF") .. ")" end
             },
             onAction = function()
@@ -6264,7 +6264,7 @@ UI.InitializeUI = function()
         end
 
         local chrome = (VH.I18n and VH.I18n.getTutorialChrome and VH.I18n.getTutorialChrome()) or {
-            guide = "WASOR v5.0  •  Quick Guide (Setup)", stepFmt = "STEP %d / %d  •  SETUP & GUIDE",
+            guide = "WASOR v5.2  •  Quick Guide (Setup)", stepFmt = "STEP %d / %d  •  SETUP & GUIDE",
             back = "< Back", next = "Next >", finish = "Finish", skip = "Don't show again", lock = "Confirm Key First"
         }
 
@@ -6513,7 +6513,7 @@ UI.InitializeUI = function()
             if isfile and readfile then visited = isfile("utility_hub_visited.txt") end
             if not visited then
                 if writefile then pcall(function() writefile("utility_hub_visited.txt", "true") end) end
-                UI.showToast("Welcome to WASOR v5.0!", State.currentThemeColor)
+                UI.showToast("Welcome to WASOR v5.2!", State.currentThemeColor)
                 task.wait(2.0)
                 UI.showToast("Toggle UI with [Right Control]", State.currentThemeColor)
                 task.wait(2.0)
@@ -6587,7 +6587,7 @@ UI.InitializeUI = function()
         mTitle.Size = UDim2.new(1, -44, 1, 0); mTitle.Position = UDim2.new(0, 34, 0, 0)
         mTitle.BackgroundTransparency = 1; mTitle.Font = Enum.Font.GothamBold; mTitle.TextSize = 12
         mTitle.TextColor3 = Color3.fromRGB(255, 255, 255); mTitle.TextXAlignment = Enum.TextXAlignment.Left
-        bindTr(mTitle, "Text", "WASOR v5.0  •  UI Style & Transparency"); mTitle.ZIndex = 73; mTitle.Parent = mHeader
+        bindTr(mTitle, "Text", "WASOR v5.2  •  UI Style & Transparency"); mTitle.ZIndex = 73; mTitle.Parent = mHeader
 
         local mSub = Instance.new("TextLabel")
         mSub.Size = UDim2.new(1, -32, 0, 26); mSub.Position = UDim2.new(0, 16, 0, 44)
@@ -6824,7 +6824,7 @@ UI.InitializeUI = function()
         mTitle.BackgroundTransparency = 1; mTitle.Font = Enum.Font.GothamBold; mTitle.TextSize = 12
         mTitle.TextColor3 = Color3.fromRGB(255, 255, 255); mTitle.TextXAlignment = Enum.TextXAlignment.Left
         mTitle.TextTruncate = Enum.TextTruncate.AtEnd
-        bindTr(mTitle, "Text", "WASOR v5.0  •  Mobile Compatibility & Setup")
+        bindTr(mTitle, "Text", "WASOR v5.2  •  Mobile Compatibility & Setup")
         mTitle.ZIndex = 73; mTitle.Parent = mHeader
 
         local function closeMobileModal(triggerDone)
@@ -7559,7 +7559,7 @@ UI.InitializeUI = function()
         local titleLbl = Instance.new("TextLabel"); titleLbl.Size = UDim2.new(1, -24, 1, 0); titleLbl.Position = UDim2.new(0, 14, 0, 0)
         titleLbl.BackgroundTransparency = 1; titleLbl.Font = Enum.Font.GothamBold; titleLbl.TextSize = 12
         titleLbl.TextColor3 = Color3.fromRGB(255, 255, 255); titleLbl.TextXAlignment = Enum.TextXAlignment.Left
-        bindTr(titleLbl, "Text", "WASOR v5.0  •  Terms & Setup")
+        bindTr(titleLbl, "Text", "WASOR v5.2  •  Terms & Setup")
         titleLbl.ZIndex = 73; titleLbl.Parent = header
 
         local textBoxBg = Instance.new("Frame")
@@ -7651,7 +7651,7 @@ UI.InitializeUI = function()
         lTitle.Size = UDim2.new(1, -24, 1, 0); lTitle.Position = UDim2.new(0, 14, 0, 0)
         lTitle.BackgroundTransparency = 1; lTitle.Font = Enum.Font.GothamBold; lTitle.TextSize = 12
         lTitle.TextColor3 = Color3.fromRGB(255, 255, 255); lTitle.TextXAlignment = Enum.TextXAlignment.Left
-        bindTr(lTitle, "Text", "WASOR v5.0  •  Select Language"); lTitle.ZIndex = 73; lTitle.Parent = lHeader
+        bindTr(lTitle, "Text", "WASOR v5.2  •  Select Language"); lTitle.ZIndex = 73; lTitle.Parent = lHeader
 
         local lSub = Instance.new("TextLabel")
         lSub.Size = UDim2.new(1, -28, 0, 24); lSub.Position = UDim2.new(0, 14, 0, 42)

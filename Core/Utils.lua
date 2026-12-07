@@ -1328,7 +1328,7 @@ Utils.setupAutoRejoin = function()
             if kind == "teleport" then
                 Utils.restoreTeleportControls(errMsg ~= "" and errMsg or errCodeName)
                 local displayMsg = (errMsg ~= "" and errMsg) or (errCodeName ~= "" and errCodeName) or "Teleport error"
-                Utils.notify("[WASOR 5.0] Teleport message: " .. displayMsg .. " (UI preserved)", Color3.fromRGB(218, 170, 42))
+                Utils.notify("[WASOR 5.2] Teleport message: " .. displayMsg .. " (UI preserved)", Color3.fromRGB(218, 170, 42))
                 return
             end
 
@@ -1353,7 +1353,7 @@ Utils.setupAutoRejoin = function()
             if Services.LP and player and player ~= Services.LP then return end
             local detail = tostring((err and err ~= "" and err) or result or "Unknown error")
             Utils.restoreTeleportControls(detail)
-            Utils.notify("[WASOR 5.0] Teleport Failed: " .. detail .. " (UI preserved)", Color3.fromRGB(218, 38, 38))
+            Utils.notify("[WASOR 5.2] Teleport Failed: " .. detail .. " (UI preserved)", Color3.fromRGB(218, 38, 38))
         end)
         table.insert(S.Connections, tpFailConn)
     end)
@@ -1368,7 +1368,7 @@ Utils.setupAutoRejoin = function()
                     end
                 elseif tpState == Enum.TeleportState.Failed then
                     Utils.restoreTeleportControls("Teleport failed")
-                    Utils.notify("[WASOR 5.0] Teleport Failed (UI preserved)", Color3.fromRGB(218, 38, 38))
+                    Utils.notify("[WASOR 5.2] Teleport Failed (UI preserved)", Color3.fromRGB(218, 38, 38))
                 end
             end)
             table.insert(S.Connections, onTpConn)
@@ -1560,13 +1560,13 @@ Utils.executeTeleport = function(opts)
         end)
         if not ok then
             Utils.restoreTeleportControls(tostring(err))
-            Utils.notify("[WASOR 5.0] Teleport Failed: " .. tostring(err) .. " (UI preserved)", Color3.fromRGB(218, 38, 38))
+            Utils.notify("[WASOR 5.2] Teleport Failed: " .. tostring(err) .. " (UI preserved)", Color3.fromRGB(218, 38, 38))
             return false
         end
         task.delay(15, function()
             if State.isTeleporting and State.teleportToken == myToken then
                 Utils.restoreTeleportControls("Teleport timed out")
-                Utils.notify("[WASOR 5.0] Teleport timed out — controls restored (UI preserved)", Color3.fromRGB(218, 170, 42))
+                Utils.notify("[WASOR 5.2] Teleport timed out — controls restored (UI preserved)", Color3.fromRGB(218, 170, 42))
             end
         end)
         return true

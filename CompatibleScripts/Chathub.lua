@@ -1012,7 +1012,7 @@ do
     tt.Size = UDim2.new(0, 210, 1, 0)
     tt.Position = UDim2.new(0, 30, 0, 0)
     tt.BackgroundTransparency = 1
-    tt.Text = "WASOR Network Chat Hub v5.0"
+    tt.Text = "WASOR Network Chat Hub v5.2"
     tt.TextColor3 = Color3.fromRGB(255, 255, 255)
     tt.Font = HubTheme.fontBold
     tt.TextSize = 11

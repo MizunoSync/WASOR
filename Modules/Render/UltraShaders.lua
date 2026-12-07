@@ -536,7 +536,7 @@ registerModule("Render", "Ultra Shaders", 440, 50, true, S.UltraShadersActive, f
     S.UltraShadersActive = v
     if v then
         applyShaders()
-        notify("Ultra Shaders V5.0 enabled!", Color3.fromRGB(50, 195, 75))
+        notify("Ultra Shaders V5.2 enabled!", Color3.fromRGB(50, 195, 75))
     else
         restoreOriginalEnvironment()
         notify("Ultra Shaders disabled & lighting restored.", Color3.fromRGB(241, 196, 15))

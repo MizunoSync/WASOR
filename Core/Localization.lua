@@ -46,10 +46,10 @@ local RAW_DICTIONARY = {
     ["Hide Mode Disabled"] = { PT = "Modo Ocultar desativado", ES = "Modo Ocultar desactivado", RU = "Режим скрытия выкл", IT = "Modalità nascondi spenta", JA = "非表示モード無効", KO = "숨김 모드 끔", ZH = "隐藏模式已关", FR = "Masquage désactivé", DE = "Ausblenden aus" },
 
     -- Startup Modals: Language, EULA, Style Chooser
-    ["WASOR v5.0  •  Select Language"] = {
-        PT = "WASOR v5.0  •  Escolher Idioma", ES = "WASOR v5.0  •  Elegir Idioma", RU = "WASOR v5.0  •  Выбор языка",
-        IT = "WASOR v5.0  •  Seleziona Lingua", JA = "WASOR v5.0  •  言語を選択", KO = "WASOR v5.0  •  언어 선택",
-        ZH = "WASOR v5.0  •  选择语言", FR = "WASOR v5.0  •  Langue", DE = "WASOR v5.0  •  Sprache"
+    ["WASOR v5.2  •  Select Language"] = {
+        PT = "WASOR v5.2  •  Escolher Idioma", ES = "WASOR v5.2  •  Elegir Idioma", RU = "WASOR v5.2  •  Выбор языка",
+        IT = "WASOR v5.2  •  Seleziona Lingua", JA = "WASOR v5.2  •  言語を選択", KO = "WASOR v5.2  •  언어 선택",
+        ZH = "WASOR v5.2  •  选择语言", FR = "WASOR v5.2  •  Langue", DE = "WASOR v5.2  •  Sprache"
     },
     ["Choose your interface language (changeable anytime in Quick Guide or Settings):"] = {
         PT = "Escolha o idioma da interface (altere quando quiser no Guia ou em Configurações):",
@@ -85,10 +85,10 @@ local RAW_DICTIONARY = {
     ["Continue  >"] = { PT = "Continuar  >", ES = "Continuar  >", RU = "Далее  >", IT = "Continua  >", JA = "続ける  >", KO = "계속  >", ZH = "继续  >", FR = "Continuer  >", DE = "Weiter  >" },
     ["Interface Language"] = { PT = "Idioma da UI", ES = "Idioma de la UI", RU = "Язык интерфейса", IT = "Lingua UI", JA = "UI言語", KO = "UI 언어", ZH = "界面语言", FR = "Langue UI", DE = "UI-Sprache" },
     ["Language Selector"] = { PT = "Selecionar Idioma", ES = "Selector de Idioma", RU = "Выбор языка", IT = "Seleziona Lingua", JA = "言語選択", KO = "언어 선택", ZH = "语言选择", FR = "Langue", DE = "Sprache" },
-    ["WASOR v5.0  •  Terms & Setup"] = {
-        PT = "WASOR v5.0  •  Termos e Início", ES = "WASOR v5.0  •  Términos e Inicio", RU = "WASOR v5.0  •  Условия",
-        IT = "WASOR v5.0  •  Termini", JA = "WASOR v5.0  •  利用規約", KO = "WASOR v5.0  •  약관 및 설정",
-        ZH = "WASOR v5.0  •  条款与设置", FR = "WASOR v5.0  •  Conditions", DE = "WASOR v5.0  •  Bedingungen"
+    ["WASOR v5.2  •  Terms & Setup"] = {
+        PT = "WASOR v5.2  •  Termos e Início", ES = "WASOR v5.2  •  Términos e Inicio", RU = "WASOR v5.2  •  Условия",
+        IT = "WASOR v5.2  •  Termini", JA = "WASOR v5.2  •  利用規約", KO = "WASOR v5.2  •  약관 및 설정",
+        ZH = "WASOR v5.2  •  条款与设置", FR = "WASOR v5.2  •  Conditions", DE = "WASOR v5.2  •  Bedingungen"
     },
     ["This script may trigger anti-cheat bans in strict games due to client modifications. Use at your own discretion — your decision is saved after continuing.\n\nBy clicking Agree, you connect to WASOR's Supabase network service for client detection, synced chat, and live remote features. If you prefer an offline build, you can fork this open-source, unobfuscated repository and remove those services."] = {
         PT = "Este script pode causar banimento em jogos com anti-cheat rigoroso. Use por sua conta e risco — sua escolha fica salva ao continuar.\n\nAo aceitar, você se conecta ao serviço Supabase do WASOR para detecção de clientes e chat sincronizado.",
@@ -103,10 +103,10 @@ local RAW_DICTIONARY = {
     },
     ["Agree & Continue"] = { PT = "Aceitar e Continuar", ES = "Aceptar y Continuar", RU = "Принять", IT = "Accetta e Continua", JA = "同意して続ける", KO = "동의 및 계속", ZH = "同意并继续", FR = "Accepter", DE = "Akzeptieren" },
     ["Decline & Exit"]   = { PT = "Recusar e Sair", ES = "Rechazar y Salir", RU = "Выйти", IT = "Rifiuta ed Esci", JA = "終了", KO = "거절 및 종료", ZH = "拒绝并退出", FR = "Refuser", DE = "Ablehnen" },
-    ["WASOR v5.0  •  UI Style & Transparency"] = {
-        PT = "WASOR v5.0  •  Estilo e Transparência", ES = "WASOR v5.0  •  Estilo y Transparencia", RU = "WASOR v5.0  •  Стиль и прозрачность",
-        IT = "WASOR v5.0  •  Stile e Trasparenza", JA = "WASOR v5.0  •  スタイル設定", KO = "WASOR v5.0  •  스타일 및 투명도",
-        ZH = "WASOR v5.0  •  界面风格", FR = "WASOR v5.0  •  Style UI", DE = "WASOR v5.0  •  UI-Stil"
+    ["WASOR v5.2  •  UI Style & Transparency"] = {
+        PT = "WASOR v5.2  •  Estilo e Transparência", ES = "WASOR v5.2  •  Estilo y Transparencia", RU = "WASOR v5.2  •  Стиль и прозрачность",
+        IT = "WASOR v5.2  •  Stile e Trasparenza", JA = "WASOR v5.2  •  スタイル設定", KO = "WASOR v5.2  •  스타일 및 투명도",
+        ZH = "WASOR v5.2  •  界面风格", FR = "WASOR v5.2  •  Style UI", DE = "WASOR v5.2  •  UI-Stil"
     },
     ["Choose your preferred panel style (changeable anytime in Settings -> UI):"] = {
         PT = "Escolha o estilo dos painéis (altere quando quiser em Configurações → Aparência UI):",
@@ -149,7 +149,7 @@ local RAW_DICTIONARY = {
     ["Confirm Style & Continue  >"] = { PT = "Confirmar e Continuar  >", ES = "Confirmar y Continuar  >", RU = "Подтвердить  >", IT = "Conferma Stile  >", JA = "確定して続行  >", KO = "확인 및 계속  >", ZH = "确认并继续  >", FR = "Confirmer  >", DE = "Bestätigen & Weiter  >" },
 
     -- Panels & Headers
-    ["Client Settings - WASOR v5.0"] = { PT = "Configurações - WASOR v5.0", ES = "Ajustes - WASOR v5.0", RU = "Настройки - WASOR v5.0", IT = "Impostazioni - WASOR v5.0", JA = "設定 - WASOR v5.0", KO = "설정 - WASOR v5.0", ZH = "客户端设置 - WASOR v5.0", FR = "Paramètres - WASOR v5.0", DE = "Einstellungen - WASOR v5.0" },
+    ["Client Settings - WASOR v5.2"] = { PT = "Configurações - WASOR v5.2", ES = "Ajustes - WASOR v5.2", RU = "Настройки - WASOR v5.2", IT = "Impostazioni - WASOR v5.2", JA = "設定 - WASOR v5.2", KO = "설정 - WASOR v5.2", ZH = "客户端设置 - WASOR v5.2", FR = "Paramètres - WASOR v5.2", DE = "Einstellungen - WASOR v5.2" },
     ["Network Chat & Server Users"] = { PT = "Chat de Rede e Jogadores", ES = "Chat de Red y Jugadores", RU = "Сетевой чат и игроки", IT = "Chat di Rete e Utenti", JA = "ネットチャット & ユーザー", KO = "네트워크 채팅 및 유저", ZH = "网络聊天与用户", FR = "Chat Réseau & Joueurs", DE = "Netzwerk-Chat & Spieler" },
     ["Keybind Manager"] = { PT = "Gerenciador de Teclas", ES = "Gestor de Atajos", RU = "Менеджер биндов", IT = "Gestore Tasti", JA = "キー設定", KO = "단축키 관리", ZH = "快捷键管理", FR = "Raccourcis Clavier", DE = "Tastenbelegung" },
 
@@ -234,11 +234,11 @@ local RAW_DICTIONARY = {
     ["Destruct Client GUI Completely"] = { PT = "Fechar WASOR", ES = "Cerrar WASOR", RU = "Закрыть WASOR", IT = "Chiudi WASOR", JA = "WASORを終了", KO = "WASOR 종료", ZH = "关闭 WASOR", FR = "Fermer WASOR", DE = "WASOR schließen" },
 
     -- Unified Mobile Compatibility Setup Prompt (Experimental + Remember/Forget/Ignore + Double-Check)
-    ["WASOR v5.0  •  Mobile Compatibility & Setup"] = {
-        PT = "WASOR v5.0  •  Compatibilidade Mobile", ES = "WASOR v5.0  •  Configuración Móvil",
-        RU = "WASOR v5.0  •  Настройка для моб.", IT = "WASOR v5.0  •  Setup Mobile",
-        JA = "WASOR v5.0  •  モバイル設定", KO = "WASOR v5.0  •  모바일 설정",
-        ZH = "WASOR v5.0  •  移动端适配设置", FR = "WASOR v5.0  •  Configuration Mobile", DE = "WASOR v5.0  •  Mobil-Setup"
+    ["WASOR v5.2  •  Mobile Compatibility & Setup"] = {
+        PT = "WASOR v5.2  •  Compatibilidade Mobile", ES = "WASOR v5.2  •  Configuración Móvil",
+        RU = "WASOR v5.2  •  Настройка для моб.", IT = "WASOR v5.2  •  Setup Mobile",
+        JA = "WASOR v5.2  •  モバイル設定", KO = "WASOR v5.2  •  모바일 설정",
+        ZH = "WASOR v5.2  •  移动端适配设置", FR = "WASOR v5.2  •  Configuration Mobile", DE = "WASOR v5.2  •  Mobil-Setup"
     },
     ["⚠ EXPERIMENTAL: Mobile tools (Delta Keyboard / Floating Binds) and UI Translations are experimental."] = {
         PT = "⚠ EXPERIMENTAL: Controles Mobile (Delta Keyboard / Botões Flutuantes) e Traduções são experimentais.",
@@ -677,16 +677,16 @@ local TUTORIAL_COPY = {
         }
     },
     chrome = {
-        EN = { guide = "WASOR v5.0  •  Quick Guide", stepFmt = "STEP %d / %d", back = "< Back", next = "Next >", finish = "Finish", skip = "Don't show again", lock = "Confirm Key First" },
-        PT = { guide = "WASOR v5.0  •  Guia Rápido", stepFmt = "PASSO %d / %d", back = "< Anterior", next = "Próximo >", finish = "Concluir", skip = "Não mostrar mais", lock = "Confirme Primeiro" },
-        ES = { guide = "WASOR v5.0  •  Guía Rápida", stepFmt = "PASO %d / %d", back = "< Atrás", next = "Siguiente >", finish = "Finalizar", skip = "No mostrar más", lock = "Confirma la Tecla" },
-        RU = { guide = "WASOR v5.0  •  Гид", stepFmt = "ШАГ %d / %d", back = "< Назад", next = "Далее >", finish = "Готово", skip = "Больше не показывать", lock = "Подтвердите" },
-        IT = { guide = "WASOR v5.0  •  Guida", stepFmt = "PASSO %d / %d", back = "< Indietro", next = "Avanti >", finish = "Fine", skip = "Non mostrare più", lock = "Conferma Tasto" },
-        JA = { guide = "WASOR v5.0  •  ガイド", stepFmt = "ステップ %d / %d", back = "< 戻る", next = "次へ >", finish = "完了", skip = "今後表示しない", lock = "キー確認" },
-        KO = { guide = "WASOR v5.0  •  가이드", stepFmt = "단계 %d / %d", back = "< 이전", next = "다음 >", finish = "완료", skip = "다시 안 보기", lock = "키 확인 필요" },
-        ZH = { guide = "WASOR v5.0  •  快速指南", stepFmt = "第 %d / %d 步", back = "< 上一步", next = "下一步 >", finish = "完成", skip = "不再显示", lock = "请先确认" },
-        FR = { guide = "WASOR v5.0  •  Guide", stepFmt = "ÉTAPE %d / %d", back = "< Retour", next = "Suivant >", finish = "Terminer", skip = "Ne plus afficher", lock = "Confirmer Touche" },
-        DE = { guide = "WASOR v5.0  •  Guide", stepFmt = "SCHRITT %d / %d", back = "< Zurück", next = "Weiter >", finish = "Fertig", skip = "Nicht mehr zeigen", lock = "Taste bestätigen" }
+        EN = { guide = "WASOR v5.2  •  Quick Guide", stepFmt = "STEP %d / %d", back = "< Back", next = "Next >", finish = "Finish", skip = "Don't show again", lock = "Confirm Key First" },
+        PT = { guide = "WASOR v5.2  •  Guia Rápido", stepFmt = "PASSO %d / %d", back = "< Anterior", next = "Próximo >", finish = "Concluir", skip = "Não mostrar mais", lock = "Confirme Primeiro" },
+        ES = { guide = "WASOR v5.2  •  Guía Rápida", stepFmt = "PASO %d / %d", back = "< Atrás", next = "Siguiente >", finish = "Finalizar", skip = "No mostrar más", lock = "Confirma la Tecla" },
+        RU = { guide = "WASOR v5.2  •  Гид", stepFmt = "ШАГ %d / %d", back = "< Назад", next = "Далее >", finish = "Готово", skip = "Больше не показывать", lock = "Подтвердите" },
+        IT = { guide = "WASOR v5.2  •  Guida", stepFmt = "PASSO %d / %d", back = "< Indietro", next = "Avanti >", finish = "Fine", skip = "Non mostrare più", lock = "Conferma Tasto" },
+        JA = { guide = "WASOR v5.2  •  ガイド", stepFmt = "ステップ %d / %d", back = "< 戻る", next = "次へ >", finish = "完了", skip = "今後表示しない", lock = "キー確認" },
+        KO = { guide = "WASOR v5.2  •  가이드", stepFmt = "단계 %d / %d", back = "< 이전", next = "다음 >", finish = "완료", skip = "다시 안 보기", lock = "키 확인 필요" },
+        ZH = { guide = "WASOR v5.2  •  快速指南", stepFmt = "第 %d / %d 步", back = "< 上一步", next = "下一步 >", finish = "完成", skip = "不再显示", lock = "请先确认" },
+        FR = { guide = "WASOR v5.2  •  Guide", stepFmt = "ÉTAPE %d / %d", back = "< Retour", next = "Suivant >", finish = "Terminer", skip = "Ne plus afficher", lock = "Confirmer Touche" },
+        DE = { guide = "WASOR v5.2  •  Guide", stepFmt = "SCHRITT %d / %d", back = "< Zurück", next = "Weiter >", finish = "Fertig", skip = "Nicht mehr zeigen", lock = "Taste bestätigen" }
     }
 }
 
