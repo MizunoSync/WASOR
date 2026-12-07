@@ -4,6 +4,29 @@ local UI = {}
 local Services = VH.Services or {}
 local State = VH.State or {}
 
+local function tr(key, ...)
+    local i18n = VH and VH.I18n
+    if i18n and i18n.t then
+        return i18n.t(key, ...)
+    end
+    if select("#", ...) > 0 then
+        local ok, formatted = pcall(string.format, tostring(key or ""), ...)
+        if ok then return formatted end
+    end
+    return tostring(key or "")
+end
+
+local function bindTr(inst, prop, keyOrFn)
+    local i18n = VH and VH.I18n
+    if i18n and i18n.bind then
+        i18n.bind(inst, prop, keyOrFn)
+    elseif inst then
+        pcall(function()
+            inst[prop] = (type(keyOrFn) == "function") and keyOrFn(i18n) or tostring(keyOrFn or "")
+        end)
+    end
+end
+
 UI.tabButtons = {}
 UI.windows = {}
 UI.moduleButtons = {}
@@ -44,6 +67,7 @@ UI.themeGradients = {
 }
 
 local PALETTE = {
+    BgWindow = Color3.fromRGB(6, 6, 9),
     BgPanel = Color3.fromRGB(7, 7, 10),
     BgSidebar = Color3.fromRGB(5, 5, 8),
     BgSurface = Color3.fromRGB(11, 11, 16),
@@ -52,6 +76,8 @@ local PALETTE = {
     BgTopBar = Color3.fromRGB(10, 10, 14),
     Border = Color3.fromRGB(26, 27, 36),
     BorderSoft = Color3.fromRGB(19, 20, 28),
+    TextPrimary = Color3.fromRGB(242, 244, 250),
+    TextSecondary = Color3.fromRGB(165, 170, 188),
     TextMain = Color3.fromRGB(242, 244, 250),
     TextMuted = Color3.fromRGB(165, 170, 188),
     TextDim = Color3.fromRGB(118, 124, 142)
@@ -80,13 +106,26 @@ local LUCIDE_ICONS = {
     ["Render"] = "rbxassetid://7733774602",
     ["World"] = "rbxassetid://7733954760",
     ["Misc"] = "rbxassetid://7743868936",
+    ["home"] = "rbxassetid://7733960981",
     ["search"] = "rbxassetid://7734052925",
     ["eyeOff"] = "rbxassetid://7733774495",
     ["sliders"] = "rbxassetid://7734058803",
     ["trash2"] = "rbxassetid://7743873772",
     ["refreshCw"] = "rbxassetid://7734051052",
-    ["helpCircle"] = "rbxassetid://7733956210"
+    ["helpCircle"] = "rbxassetid://7733956210",
+    ["mapPin"] = "rbxassetid://7733992789",
+    ["edit"] = "rbxassetid://7733771472",
+    ["lock"] = "rbxassetid://7733992528",
+    ["unlock"] = "rbxassetid://7743875263",
+    ["check"] = "rbxassetid://7733715400",
+    ["plus"] = "rbxassetid://7734042071",
+    ["pin"] = "rbxassetid://8997386648",
+    ["palette"] = "rbxassetid://7734021595",
+    ["users"] = "rbxassetid://7743876054",
+    ["clock"] = "rbxassetid://7733734848"
 }
+UI.LUCIDE_ICONS = LUCIDE_ICONS
+UI.PALETTE = PALETTE
 
 local themeHeaders, themeTexts, themeFills, themeToggles, themeGradientsList = {}, {}, {}, {}, {}
 local themeLeftCornerFills, themeRightCornerFills, themeScrollBars = {}, {}, {}
@@ -163,6 +202,8 @@ local function registerTransparencyTarget(obj, classicTrans, glassTrans)
     table.insert(transparencyEntries, { obj = obj, classic = classicTrans, glass = glassTrans })
     obj.BackgroundTransparency = isClassicOpaque() and classicTrans or glassTrans
 end
+UI.isClassicOpaque = isClassicOpaque
+UI.registerTransparencyTarget = registerTransparencyTarget
 
 local function getModuleRowBaseTrans(isPatched, isHover)
     if isClassicOpaque() then
@@ -174,9 +215,11 @@ local function getModuleRowBaseTrans(isPatched, isHover)
 end
 
 local function isScrollSuppressed(sf)
-    if State and State.uiVisible == false then return true end
+    if mainUIContainer and sf and sf:IsDescendantOf(mainUIContainer) and State and State.uiVisible == false then
+        return true
+    end
     local cur = sf
-    while cur and cur ~= screenGui do
+    while cur and cur ~= screenGui and cur ~= nil do
         if cur:GetAttribute("SuppressScrollBar") == true then return true end
         cur = cur.Parent
     end
@@ -227,6 +270,7 @@ local function styleScrollBar(sf, thickness)
     table.insert(scrollBarRefreshers, syncScrollBarVisibility)
     task.defer(syncScrollBarVisibility)
 end
+UI.styleScrollBar = styleScrollBar
 
 -- ============================================================================
 -- SMOOTH TWEEN ENGINE (CANCELS OVERLAPPING TWEENS FOR SILKY FLUIDITY)
@@ -367,6 +411,28 @@ local function isMobileDevice()
     return false
 end
 
+local function isMobileExecutor()
+    local execFn = identifyexecutor or getexecutorname
+    if type(execFn) == "function" then
+        local ok, execName = pcall(execFn)
+        if ok and type(execName) == "string" then
+            local low = string.lower(execName)
+            if string.find(low, "delta", 1, true)
+                or string.find(low, "arceus", 1, true)
+                or string.find(low, "codex", 1, true)
+                or string.find(low, "hydrogen", 1, true)
+                or string.find(low, "vega", 1, true) then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function isIdentifiedAsMobile()
+    return isMobileDevice() or isMobileExecutor()
+end
+
 local function getTopGuiInsetY()
     local insetY = 0
     pcall(function()
@@ -434,9 +500,16 @@ local function getGuiParent()
     return Services.LP:WaitForChild("PlayerGui")
 end
 
+local HIDEABLE_MISC_MODULES = { ["Mobile Floating Binds"] = true }
+UI.isHideableModule = function(name)
+    if not name then return false end
+    local cat = UI.moduleCategories and UI.moduleCategories[name]
+    return (cat ~= "Misc") or (HIDEABLE_MISC_MODULES[name] == true)
+end
+
 UI.isModuleDisabled = function(name)
     if not name then return false end
-    if UI.moduleCategories and UI.moduleCategories[name] == "Misc" then return false end
+    if UI.moduleCategories and UI.moduleCategories[name] == "Misc" and not HIDEABLE_MISC_MODULES[name] then return false end
     return (State.S.DisabledModules and State.S.DisabledModules[name] == true)
 end
 
@@ -450,7 +523,7 @@ UI.updateModuleVisual = function(name)
 
     local cat = UI.moduleCategories and UI.moduleCategories[name]
     local activeBar = btn:FindFirstChild("ActiveBar")
-    if cat == "Misc" then
+    if cat == "Misc" and not HIDEABLE_MISC_MODULES[name] then
         container.Visible = true
         local isMiscAct = (itemObj and itemObj.IsActive and itemObj.IsActive() == true)
         if activeBar then
@@ -542,21 +615,35 @@ end
 
 UI.setModuleDisabled = function(name, disabled)
     if not name then return false end
-    if UI.moduleCategories and UI.moduleCategories[name] == "Misc" then
+    if UI.moduleCategories and UI.moduleCategories[name] == "Misc" and not HIDEABLE_MISC_MODULES[name] then
         UI.showToast("Cannot hide modules in the Misc tab!", Color3.fromRGB(218, 38, 38))
         return false
     end
     State.S.DisabledModules = State.S.DisabledModules or {}
     if disabled then
         State.S.DisabledModules[name] = true
-        local item = UI.moduleButtons[name]
-        if item and item.IsActive and item.IsActive() then
-            item.SetActive(false)
+        if name == "Mobile Floating Binds" then
+            if State.S.ShowMobileDockOnPC then
+                State.S.ShowMobileDockOnPC = false
+                if UI._syncShowMobileDockToggles then pcall(UI._syncShowMobileDockToggles, false) end
+            end
+            if UI.setMobileFloatingBindsEnabled then
+                UI.setMobileFloatingBindsEnabled(false, true)
+            end
+        else
+            local item = UI.moduleButtons[name]
+            if item and item.IsActive and item.IsActive() then
+                item.SetActive(false)
+            end
         end
     else
         State.S.DisabledModules[name] = nil
     end
     UI.updateModuleVisual(name)
+    if UI.updateMobileBarBtn then pcall(UI.updateMobileBarBtn) end
+    if UI._syncMobileModuleHiddenToggle then pcall(UI._syncMobileModuleHiddenToggle, UI.isModuleDisabled("Mobile Floating Binds")) end
+    if UI.refreshMobileFloatingBinds then pcall(UI.refreshMobileFloatingBinds) end
+    if UI.refreshMobileSheetPage then pcall(UI.refreshMobileSheetPage) end
     VH.Config.saveConfig()
     if UI.refreshDisabledModulesList then
         pcall(UI.refreshDisabledModulesList)
@@ -564,14 +651,29 @@ UI.setModuleDisabled = function(name, disabled)
     if UI.relayoutCategoryWindows then
         pcall(UI.relayoutCategoryWindows)
     end
+    if name == "Mobile Floating Binds" and not disabled and not isIdentifiedAsMobile() and not State.S.PCMobileEggWarned then
+        task.defer(function()
+            if UI.openPCMobileEasterEggPrompt then pcall(UI.openPCMobileEasterEggPrompt, true) end
+        end)
+    end
     return true
 end
 
 UI.revertAllDisabled = function()
+    local wasMobileHidden = UI.isModuleDisabled("Mobile Floating Binds")
     State.S.DisabledModules = {}
     UI.updateAllModuleVisuals()
+    if UI.updateMobileBarBtn then pcall(UI.updateMobileBarBtn) end
+    if UI._syncMobileModuleHiddenToggle then pcall(UI._syncMobileModuleHiddenToggle, false) end
+    if UI.refreshMobileFloatingBinds then pcall(UI.refreshMobileFloatingBinds) end
+    if UI.refreshMobileSheetPage then pcall(UI.refreshMobileSheetPage) end
     VH.Config.saveConfig()
     UI.showToast("All hidden modules restored!", Color3.fromRGB(46, 204, 113))
+    if wasMobileHidden and not isIdentifiedAsMobile() and not State.S.PCMobileEggWarned then
+        task.defer(function()
+            if UI.openPCMobileEasterEggPrompt then pcall(UI.openPCMobileEasterEggPrompt, true) end
+        end)
+    end
 end
 
 -- ============================================================================
@@ -581,6 +683,11 @@ UI.showToast = function(message, color, iconOrUserId)
     local S = State.S
     if not S.ToastEnabled then return end
     if not toastContainer then return end
+
+    local i18n = VH and VH.I18n
+    if i18n and i18n.translateDynamic and type(message) == "string" then
+        message = i18n.translateDynamic(message)
+    end
 
     local toastColor = color or State.currentThemeColor or Color3.fromRGB(141, 47, 196)
     local msgStr = tostring(message or "")
@@ -808,8 +915,9 @@ UI.updateHUDArrayList = function()
         return
     end
 
-    table.sort(activeMods, function(a, b) return #a > #b end)
-    local sig = table.concat(activeMods, "\0")
+    table.sort(activeMods, function(a, b) return #tr(a) > #tr(b) end)
+    local curLang = (VH and VH.I18n and VH.I18n.getLanguage and VH.I18n.getLanguage()) or "EN"
+    local sig = curLang .. "\0" .. table.concat(activeMods, "\0")
 
     if sig == lastHUDArrayListSig then
         if State.currentThemeColor ~= lastHUDThemeColor then
@@ -837,12 +945,15 @@ UI.updateHUDArrayList = function()
         local lbl = Instance.new("TextLabel")
         lbl.Size = UDim2.new(1, 0, 0, 14); lbl.BackgroundTransparency = 1
         lbl.Font = Enum.Font.GothamBold; lbl.TextSize = 9.5; lbl.TextColor3 = State.currentThemeColor
-        lbl.TextXAlignment = Enum.TextXAlignment.Left; lbl.Text = "  " .. modName; lbl.Parent = hudArrayListFrame
+        lbl.TextXAlignment = Enum.TextXAlignment.Left; lbl.Text = "  " .. tr(modName); lbl.Parent = hudArrayListFrame
         local accent = Instance.new("Frame")
         accent.Size = UDim2.new(0, 2, 1, 0); accent.Position = UDim2.new(0, 0, 0, 0)
         accent.BackgroundColor3 = State.currentThemeColor; accent.BorderSizePixel = 0; accent.Parent = lbl
     end
     clampHudArrayListInBounds(false)
+    if mobileToggleBtn and mobileToggleBtn.Parent and UI.clampFrameToViewport then
+        UI.clampFrameToViewport(mobileToggleBtn, false)
+    end
 end
 
 -- ============================================================================
@@ -1018,7 +1129,7 @@ UI.relayoutCategoryWindows = function()
     local virtH = vp.Y / s
     local hudLines = getVisibleHudLinesCount()
     local startY = cachedTopBarY + cachedTopBarH + 6 + (hudLines > 0 and (hudLines * 13 + 5) or 4)
-    local bottomMargin = isMobileDevice() and 14 or 16
+    local bottomMargin = (State.S and State.S.MobileFloatingBindsEnabled) and 72 or (isMobileDevice() and 18 or 16)
     local availH = math.max(160, virtH - startY - bottomMargin)
 
     local mobile = isMobileDevice()
@@ -1031,6 +1142,8 @@ UI.relayoutCategoryWindows = function()
             if not wData.UserDragged then
                 wData.BasePosition = UDim2.new(0, xPos, 0, startY)
                 wData.Frame.Position = wData.BasePosition
+            elseif UI.clampFrameToViewport then
+                UI.clampFrameToViewport(wData.Frame, false)
             end
             if wData.SyncHeight then wData.SyncHeight(false) end
         end
@@ -1055,6 +1168,8 @@ UI.relayoutCategoryWindows = function()
             if not wData.UserDragged then
                 wData.BasePosition = UDim2.new(0, xPos, 0, yPos)
                 wData.Frame.Position = wData.BasePosition
+            elseif UI.clampFrameToViewport then
+                UI.clampFrameToViewport(wData.Frame, false)
             end
             if wData.SyncHeight then wData.SyncHeight(false) end
         end
@@ -1090,6 +1205,9 @@ UI.relayoutCategoryWindows = function()
         end
     end
     clampHudArrayListInBounds(false)
+    if UI.clampAllWindowsToViewport then
+        UI.clampAllWindowsToViewport(false)
+    end
 end
 
 UI.applyUIScale = function(scaleFactor)
@@ -1214,6 +1332,20 @@ local function addHeaderGradient(obj)
     UI.updateSingleGradient(grad)
     return grad
 end
+UI.addHeaderGradient = addHeaderGradient
+
+UI.registerThemeHeader = function(headerObj, fillL, fillR)
+    if headerObj and not table.find(themeHeaders, headerObj) then
+        table.insert(themeHeaders, headerObj)
+        addHeaderGradient(headerObj)
+    end
+    if fillL and not table.find(themeLeftCornerFills, fillL) then
+        table.insert(themeLeftCornerFills, fillL)
+    end
+    if fillR and not table.find(themeRightCornerFills, fillR) then
+        table.insert(themeRightCornerFills, fillR)
+    end
+end
 
 UI.parseHexColor = function(hexStr)
     if not hexStr or typeof(hexStr) ~= "string" then return nil end
@@ -1238,10 +1370,30 @@ local function getGalaxyBgColor()
     elseif style == "Custom Hex" then return UI.parseHexColor(S.GalaxyCustomBgHex) or Color3.fromRGB(10, 10, 15)
     else return Color3.fromRGB(10, 11, 16) end
 end
+UI.getGalaxyBgColor = getGalaxyBgColor
 
 local galaxyContainers = {}
 local galaxyStars = {}
 local galaxyActive = false
+local customGalaxyPanels = {}
+
+UI.attachGalaxyTarget = function(obj, count, bgTrans, zIndex)
+    if not obj then return end
+    for _, item in ipairs(customGalaxyPanels) do
+        if item.obj == obj then
+            item.count = count or item.count
+            item.bgTrans = bgTrans or item.bgTrans
+            item.zIndex = zIndex or item.zIndex
+            return
+        end
+    end
+    table.insert(customGalaxyPanels, { obj = obj, count = count or 16, bgTrans = bgTrans or 0.25, zIndex = zIndex or 1 })
+    if State and State.S and State.S.ThemeColor == "Galaxy" then
+        task.defer(function()
+            if UI.applyThemeColor then pcall(UI.applyThemeColor, "Galaxy") end
+        end)
+    end
+end
 
 local function initGalaxyBackground()
     galaxyContainers = {}
@@ -1262,10 +1414,19 @@ local function initGalaxyBackground()
             table.insert(targets, { obj = pnl, count = 18, bgTrans = 0.25 })
         end
     end
+    for i = #customGalaxyPanels, 1, -1 do
+        local item = customGalaxyPanels[i]
+        if item.obj and item.obj.Parent then
+            table.insert(targets, { obj = item.obj, count = item.count, bgTrans = item.bgTrans, zIndex = item.zIndex, isExternal = not (screenGui and item.obj:IsDescendantOf(screenGui)) })
+        else
+            table.remove(customGalaxyPanels, i)
+        end
+    end
 
     local bgCol = getGalaxyBgColor()
     for _, item in ipairs(targets) do
         local parentObj = item.obj
+        local targetZ = item.zIndex or 1
         local c = parentObj:FindFirstChild("GalaxyStarContainer")
         if not c then
             c = Instance.new("Frame")
@@ -1275,10 +1436,10 @@ local function initGalaxyBackground()
             c.BackgroundTransparency = item.bgTrans
             c.BorderSizePixel = 0
             c.ClipsDescendants = true
-            c.ZIndex = 1
+            c.ZIndex = targetZ
             c.Parent = parentObj
         else
-            c.ZIndex = 1
+            c.ZIndex = targetZ
             c.BackgroundColor3 = bgCol
             c.BackgroundTransparency = item.bgTrans
             c.Visible = true
@@ -1290,7 +1451,7 @@ local function initGalaxyBackground()
         if parentCorner and not c:FindFirstChildOfClass("UICorner") then
             local cCorner = Instance.new("UICorner"); cCorner.CornerRadius = parentCorner.CornerRadius; cCorner.Parent = c
         end
-        table.insert(galaxyContainers, { frame = c, bgTrans = item.bgTrans })
+        table.insert(galaxyContainers, { frame = c, bgTrans = item.bgTrans, isExternal = item.isExternal == true })
 
         for _ = 1, item.count do
             local sz = math.random(1, 2)
@@ -1315,13 +1476,14 @@ local function initGalaxyBackground()
     end
 end
 
-local function setGalaxyContainersVisible(vis)
+local function setGalaxyContainersVisible(vis, allowExternalOnly)
     local bgCol = getGalaxyBgColor()
     for _, entry in ipairs(galaxyContainers) do
         local c = entry.frame
         if c and c.Parent then
-            c.Visible = vis
-            if vis then
+            local showThis = vis or (allowExternalOnly and entry.isExternal == true)
+            c.Visible = showThis
+            if showThis then
                 c.BackgroundColor3 = bgCol
                 c.BackgroundTransparency = entry.bgTrans
             end
@@ -1334,14 +1496,23 @@ local function startGalaxyCycle()
     galaxyActive = true
     task.spawn(function()
         initGalaxyBackground()
-        setGalaxyContainersVisible(true)
-        local wasVisible = true
+        local overlayVisible = (State.S.MobileFloatingBindsEnabled == true) or (State.S.ShowMobileDockOnPC == true)
+        setGalaxyContainersVisible(State.uiVisible, overlayVisible)
+        local wasMainVis = State.uiVisible
+        local wasOverlayVis = overlayVisible
         while State.S.ThemeColor == "Galaxy" and State.uiRunning do
-            if not State.uiVisible then
-                if wasVisible then wasVisible = false; setGalaxyContainersVisible(false) end
+            local extVis = (State.S.MobileFloatingBindsEnabled == true) or (State.S.ShowMobileDockOnPC == true)
+            if not State.uiVisible and not extVis then
+                if wasMainVis or wasOverlayVis then
+                    wasMainVis = false; wasOverlayVis = false
+                    setGalaxyContainersVisible(false, false)
+                end
                 task.wait(0.2)
             else
-                if not wasVisible then wasVisible = true; setGalaxyContainersVisible(true) end
+                if wasMainVis ~= State.uiVisible or wasOverlayVis ~= extVis then
+                    wasMainVis = State.uiVisible; wasOverlayVis = extVis
+                    setGalaxyContainersVisible(State.uiVisible, extVis)
+                end
                 task.wait(0.04)
                 local now = tick()
                 for _, s in ipairs(galaxyStars) do
@@ -1496,7 +1667,7 @@ UI.applyThemeColor = function(colorName)
         for _, obj in ipairs(themeHeaders) do pcall(function() obj.BackgroundColor3 = bgCol end) end
         for _, obj in ipairs(themeLeftCornerFills) do pcall(function() obj.BackgroundColor3 = bgCol end) end
         for _, obj in ipairs(themeRightCornerFills) do pcall(function() obj.BackgroundColor3 = bgCol end) end
-        setGalaxyContainersVisible(true)
+        setGalaxyContainersVisible(State.uiVisible, (S.MobileFloatingBindsEnabled == true) or (S.ShowMobileDockOnPC == true))
         task.spawn(startGalaxyCycle)
     else
         for _, obj in ipairs(themeHeaders) do pcall(function() obj.BackgroundColor3 = Color3.fromRGB(255, 255, 255) end) end
@@ -1590,9 +1761,127 @@ UI.applyTransparencyMode = function(mode)
 end
 
 -- ============================================================================
--- DRAG & RESIZE HELPERS
+-- DRAG & RESIZE HELPERS (AUTO-CLAMP + SNAP BACK INTO VIEWPORT)
 -- ============================================================================
+local registeredClampTargets = {}
+local visibleClampHooked = setmetatable({}, { __mode = "k" })
+
+local function getAncestorUIScale(frame)
+    if not frame then return getUIScale() end
+    local total = 1
+    local cur = frame.Parent
+    local sawScreenGui = false
+    while cur do
+        for _, ch in ipairs(cur:GetChildren()) do
+            if ch:IsA("UIScale") and ch.Scale and ch.Scale > 0 then
+                total = total * ch.Scale
+            end
+        end
+        if cur:IsA("ScreenGui") then
+            sawScreenGui = true
+            break
+        end
+        cur = cur.Parent
+    end
+    if not sawScreenGui then return getUIScale() end
+    return math.max(0.35, total)
+end
+
+local function clampFrameToViewport(frame, animate, scaleOverride, extraMarginPx)
+    if not frame or not frame.Parent then return end
+    local sc = math.max(0.35, scaleOverride or getAncestorUIScale(frame))
+    local vp = getViewportSize()
+    local virtW, virtH = vp.X / sc, vp.Y / sc
+    local fw = (frame.AbsoluteSize.X > 4 and (frame.AbsoluteSize.X / sc)) or frame.Size.X.Offset
+    local fh = (frame.AbsoluteSize.Y > 4 and (frame.AbsoluteSize.Y / sc)) or frame.Size.Y.Offset
+    fw = math.max(40, fw)
+    fh = math.max(20, fh)
+
+    local pos = frame.Position
+    local ap = frame.AnchorPoint
+    local curLeft = pos.X.Scale * virtW + pos.X.Offset - ap.X * fw
+    local curTop = pos.Y.Scale * virtH + pos.Y.Offset - ap.Y * fh
+
+    local allowSlack = extraMarginPx or 0
+    local minLeft = 6 - allowSlack
+    local maxLeft = math.max(6, virtW - math.min(fw, math.max(60, virtW - 12)) - 6) + allowSlack
+    local underTopBar = (mainUIContainer and topBar and topBar.Visible and frame:IsDescendantOf(mainUIContainer) and frame ~= topBar and frame ~= clientLogoFrame)
+    local baseMinTop = underTopBar and math.max(6, (cachedTopBarY or 4) + (cachedTopBarH or 38) + 4) or 6
+    local minTop = baseMinTop - allowSlack
+    local visibleH = math.min(fh, math.max(36, virtH - baseMinTop - 6))
+    local maxTop = math.max(baseMinTop, virtH - visibleH - 6) + allowSlack
+
+    local clampedLeft = math.clamp(curLeft, minLeft, math.max(minLeft, maxLeft))
+    local clampedTop = math.clamp(curTop, minTop, math.max(minTop, maxTop))
+
+    local targetOffX = math.round(clampedLeft + ap.X * fw - pos.X.Scale * virtW)
+    local targetOffY = math.round(clampedTop + ap.Y * fh - pos.Y.Scale * virtH)
+    local targetPos = UDim2.new(pos.X.Scale, targetOffX, pos.Y.Scale, targetOffY)
+
+    if math.abs(targetOffX - pos.X.Offset) <= 0.5 and math.abs(targetOffY - pos.Y.Offset) <= 0.5 then
+        return
+    end
+    if animate and State and State.S and State.S.UIAnimations ~= false then
+        playTween(frame, 0.18, { Position = targetPos }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+    else
+        frame.Position = targetPos
+    end
+end
+UI.clampFrameToViewport = clampFrameToViewport
+
+UI.registerClampTarget = function(frame)
+    if not frame or not frame:IsA("GuiObject") then return end
+    for i = #registeredClampTargets, 1, -1 do
+        local f = registeredClampTargets[i]
+        if not f or not f.Parent then
+            table.remove(registeredClampTargets, i)
+        elseif f == frame then
+            return
+        end
+    end
+    table.insert(registeredClampTargets, frame)
+    if not visibleClampHooked[frame] then
+        visibleClampHooked[frame] = true
+        frame:GetPropertyChangedSignal("Visible"):Connect(function()
+            if frame.Visible and frame.Parent and State.uiRunning then
+                clampFrameToViewport(frame, false)
+            end
+        end)
+    end
+end
+
+UI.clampAllWindowsToViewport = function(animate)
+    for _, wData in pairs(UI.windows) do
+        if wData.UserDragged and wData.Frame and wData.Frame.Parent then
+            clampFrameToViewport(wData.Frame, animate, nil, 0)
+        end
+    end
+    for _, fWin in ipairs(UI.floatingWindows) do
+        if fWin and fWin.Parent then
+            clampFrameToViewport(fWin, animate, nil, 0)
+        end
+    end
+    if hudArrayListFrame and hudArrayListFrame.Parent then
+        clampHudArrayListInBounds(false)
+    end
+    if mobileToggleBtn and mobileToggleBtn.Parent then
+        clampFrameToViewport(mobileToggleBtn, false, nil, 0)
+    end
+    for i = #registeredClampTargets, 1, -1 do
+        local f = registeredClampTargets[i]
+        if not f or not f.Parent then
+            table.remove(registeredClampTargets, i)
+        elseif f ~= topBar and f ~= clientLogoFrame then
+            clampFrameToViewport(f, animate, nil, 0)
+        end
+    end
+end
+
 local function makeDraggable(frame, handle, onDragEnd, keepInBounds)
+    local enforceBounds = (keepInBounds ~= false)
+    if enforceBounds and UI.registerClampTarget then
+        UI.registerClampTarget(frame)
+    end
     local dragging = false
     local dragStart = Vector3.zero
     local startPos = UDim2.new()
@@ -1604,7 +1893,7 @@ local function makeDraggable(frame, handle, onDragEnd, keepInBounds)
             dragging = true
             dragStart = input.Position
             startPos = frame.Position
-            scaleFactor = getUIScale()
+            scaleFactor = getAncestorUIScale(frame)
 
             if dragConn then dragConn:Disconnect(); dragConn = nil end
             if endConn then endConn:Disconnect(); endConn = nil end
@@ -1614,15 +1903,11 @@ local function makeDraggable(frame, handle, onDragEnd, keepInBounds)
                     local delta = moveInput.Position - dragStart
                     local nextX = startPos.X.Offset + delta.X / scaleFactor
                     local nextY = startPos.Y.Offset + delta.Y / scaleFactor
-                    if keepInBounds then
-                        local vp = getViewportSize()
-                        local virtW, virtH = vp.X / scaleFactor, vp.Y / scaleFactor
-                        local fw = math.max(80, (frame.AbsoluteSize.X > 0 and (frame.AbsoluteSize.X / scaleFactor)) or frame.Size.X.Offset)
-                        local fh = math.max(24, (frame.AbsoluteSize.Y > 0 and (frame.AbsoluteSize.Y / scaleFactor)) or frame.Size.Y.Offset)
-                        nextX = math.clamp(nextX, 6, math.max(6, virtW - fw - 6))
-                        nextY = math.clamp(nextY, 8, math.max(8, virtH - math.min(fh, 120) - 8))
-                    end
                     frame.Position = UDim2.new(startPos.X.Scale, nextX, startPos.Y.Scale, nextY)
+                    if enforceBounds then
+                        -- Give gentle 12px slack while dragging, then smoothly pull back into screen on drop
+                        clampFrameToViewport(frame, false, scaleFactor, 12)
+                    end
                 end
             end)
             endConn = Services.UserInputService.InputEnded:Connect(function(endInput)
@@ -1630,6 +1915,9 @@ local function makeDraggable(frame, handle, onDragEnd, keepInBounds)
                     dragging = false
                     if dragConn then dragConn:Disconnect(); dragConn = nil end
                     if endConn then endConn:Disconnect(); endConn = nil end
+                    if enforceBounds then
+                        clampFrameToViewport(frame, true, scaleFactor, 0)
+                    end
                     if onDragEnd then onDragEnd(frame.Position) end
                 end
             end)
@@ -1649,16 +1937,20 @@ local function makeResizable(frame, handle)
             resizing = true
             resizeStart = input.Position
             startSize = frame.Size
-            scaleFactor = getUIScale()
+            scaleFactor = getAncestorUIScale(frame)
             if moveConn then moveConn:Disconnect(); moveConn = nil end
             if endConn then endConn:Disconnect(); endConn = nil end
 
             moveConn = Services.UserInputService.InputChanged:Connect(function(moveInput)
                 if resizing and (moveInput.UserInputType == Enum.UserInputType.MouseMovement or moveInput.UserInputType == Enum.UserInputType.Touch) then
                     local delta = moveInput.Position - resizeStart
+                    local vp = getViewportSize()
+                    local virtW, virtH = vp.X / scaleFactor, vp.Y / scaleFactor
                     local minW = frame:GetAttribute("MinResizeW") or 160
                     local minH = frame:GetAttribute("MinResizeH") or 80
-                    frame.Size = UDim2.new(0, math.max(minW, startSize.X.Offset + delta.X / scaleFactor), 0, math.max(minH, startSize.Y.Offset + delta.Y / scaleFactor))
+                    local maxW = math.max(minW, virtW - 12)
+                    local maxH = math.max(minH, virtH - 12)
+                    frame.Size = UDim2.new(0, math.clamp(startSize.X.Offset + delta.X / scaleFactor, minW, maxW), 0, math.clamp(startSize.Y.Offset + delta.Y / scaleFactor, minH, maxH))
                 end
             end)
             endConn = Services.UserInputService.InputEnded:Connect(function(endInput)
@@ -1667,6 +1959,7 @@ local function makeResizable(frame, handle)
                     frame:SetAttribute("UserResized", true)
                     if moveConn then moveConn:Disconnect(); moveConn = nil end
                     if endConn then endConn:Disconnect(); endConn = nil end
+                    clampFrameToViewport(frame, true, scaleFactor, 0)
                 end
             end)
         end
@@ -1771,7 +2064,7 @@ UI.addToggleOption = function(parent, name, defaultVal, callback)
     label.TextColor3 = PALETTE.TextMain
     label.TextXAlignment = Enum.TextXAlignment.Left
     label.TextTruncate = Enum.TextTruncate.AtEnd
-    label.Text = name
+    bindTr(label, "Text", name)
     label.Parent = row
 
     local btn = Instance.new("TextButton")
@@ -1832,7 +2125,7 @@ UI.addSliderOption = function(parent, name, min, max, defaultVal, callback, defa
     label.TextColor3 = PALETTE.TextMain
     label.TextXAlignment = Enum.TextXAlignment.Left
     label.TextTruncate = Enum.TextTruncate.AtEnd
-    label.Text = name
+    bindTr(label, "Text", name)
     label.Parent = row
 
     local valLabel = Instance.new("TextLabel")
@@ -1967,7 +2260,7 @@ UI.addDropdownOption = function(parent, name, optionsList, defaultValIndex, call
     label.TextColor3 = PALETTE.TextMain
     label.TextXAlignment = Enum.TextXAlignment.Left
     label.TextTruncate = Enum.TextTruncate.AtEnd
-    label.Text = name
+    bindTr(label, "Text", name)
     label.Parent = row
 
     local dropBtn = Instance.new("TextButton")
@@ -2075,6 +2368,8 @@ UI.addDropdownOption = function(parent, name, optionsList, defaultValIndex, call
 end
 
 local keybindRegistry = {}
+UI.refreshMobileBindPins = function() end
+
 UI.addKeybindOption = function(parent, name, defaultKey, callback)
     local isCard = (parent and parent:GetAttribute("UseCardSurface") == true)
     local padX = isCard and 10 or 4
@@ -2082,7 +2377,7 @@ UI.addKeybindOption = function(parent, name, defaultKey, callback)
     styleCardRow(row, parent, isCard and 30 or 22)
 
     local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(1, -78, 1, 0)
+    label.Size = UDim2.new(1, -(62 + padX), 1, 0)
     label.Position = UDim2.new(0, padX, 0, 0)
     label.BackgroundTransparency = 1
     label.Font = Enum.Font.GothamMedium
@@ -2090,12 +2385,12 @@ UI.addKeybindOption = function(parent, name, defaultKey, callback)
     label.TextColor3 = PALETTE.TextMain
     label.TextXAlignment = Enum.TextXAlignment.Left
     label.TextTruncate = Enum.TextTruncate.AtEnd
-    label.Text = name
+    bindTr(label, "Text", name)
     label.Parent = row
 
     local bindBtn = Instance.new("TextButton")
-    bindBtn.Size = UDim2.new(0, 62, 0, isCard and 20 or 17)
-    bindBtn.Position = UDim2.new(1, -(62 + padX), 0.5, isCard and -10 or -8)
+    bindBtn.Size = UDim2.new(0, 56, 0, isCard and 20 or 17)
+    bindBtn.Position = UDim2.new(1, -(56 + padX), 0.5, isCard and -10 or -8)
     bindBtn.BackgroundColor3 = PALETTE.BgElevated
     bindBtn.BorderSizePixel = 0
     bindBtn.AutoButtonColor = false
@@ -2108,6 +2403,7 @@ UI.addKeybindOption = function(parent, name, defaultKey, callback)
     bindBtn.Parent = row
     local btnCorner = Instance.new("UICorner"); btnCorner.CornerRadius = UDim.new(0, 5); btnCorner.Parent = bindBtn
     local stroke = Instance.new("UIStroke"); stroke.Color = isSetInit and State.currentThemeColor or PALETTE.Border; stroke.Thickness = 1; stroke.Parent = bindBtn
+
     table.insert(themeToggles, function()
         local kNow = (bindBtn.Text ~= "[none]" and bindBtn.Text ~= "...")
         stroke.Color = kNow and State.currentThemeColor or PALETTE.Border
@@ -2250,10 +2546,11 @@ UI.addTextboxOption = function(parent, name, placeholder, callback, initialText)
     label.TextColor3 = PALETTE.TextMain
     label.TextXAlignment = Enum.TextXAlignment.Left
     label.TextTruncate = Enum.TextTruncate.AtEnd
-    label.Text = name
+    bindTr(label, "Text", name)
     label.Parent = row
 
     local box = Instance.new("TextBox")
+    box:SetAttribute("WASOR_InputField", true)
     box.Size = UDim2.new(1, -(padX * 2), 0, isCard and 19 or 15)
     box.Position = UDim2.new(0, padX, 0, isCard and 19 or 15)
     box.BackgroundColor3 = Color3.fromRGB(20, 22, 32)
@@ -2262,7 +2559,7 @@ UI.addTextboxOption = function(parent, name, placeholder, callback, initialText)
     box.TextSize = 10
     box.TextColor3 = Color3.fromRGB(255, 255, 255)
     box.PlaceholderColor3 = Color3.fromRGB(152, 160, 184)
-    box.PlaceholderText = placeholder
+    bindTr(box, "PlaceholderText", placeholder)
     box.Text = initialText or ""
     box.ClearTextOnFocus = false
     box.Parent = row
@@ -2270,10 +2567,40 @@ UI.addTextboxOption = function(parent, name, placeholder, callback, initialText)
     local stroke = Instance.new("UIStroke"); stroke.Color = Color3.fromRGB(76, 82, 108); stroke.Thickness = 1; stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; stroke.Parent = box
     local boxPad = Instance.new("UIPadding"); boxPad.PaddingLeft = UDim.new(0, 6); boxPad.PaddingRight = UDim.new(0, 6); boxPad.Parent = box
 
+    local function resolveOwningModuleName()
+        local cur = row
+        while cur do
+            if cur:IsA("Frame") and cur.Name:sub(1, 4) == "Mod_" then
+                return cur.Name:sub(5)
+            end
+            cur = cur.Parent
+        end
+        return nil
+    end
+
     box.Focused:Connect(function() playTween(stroke, 0.14, {Color = State.currentThemeColor}, Enum.EasingStyle.Quad) end)
+    box:GetPropertyChangedSignal("Text"):Connect(function()
+        if box.Text ~= "" then
+            local mName = resolveOwningModuleName()
+            if mName then
+                State.mobileFieldConfigured = State.mobileFieldConfigured or {}
+                State.mobileFieldConfigured[mName] = true
+            end
+        end
+    end)
     box.FocusLost:Connect(function()
-        playTween(stroke, 0.14, {Color = Color3.fromRGB(76, 82, 108)}, Enum.EasingStyle.Quad)
-        callback(box.Text)
+        local mName = resolveOwningModuleName()
+        if mName then
+            State.mobileFieldConfigured = State.mobileFieldConfigured or {}
+            State.mobileFieldConfigured[mName] = true
+        end
+        pcall(callback, box.Text)
+        playTween(stroke, 0.14, {Color = Color3.fromRGB(46, 204, 113)}, Enum.EasingStyle.Quad)
+        task.delay(0.65, function()
+            if stroke and stroke.Parent and not box:IsFocused() then
+                playTween(stroke, 0.18, {Color = Color3.fromRGB(76, 82, 108)}, Enum.EasingStyle.Quad)
+            end
+        end)
     end)
     return { Set = function(valText) box.Text = valText end }
 end
@@ -2296,7 +2623,7 @@ UI.addButtonOption = function(parent, name, callback)
     btn.Font = Enum.Font.GothamBold
     btn.TextSize = isCard and 11 or 10
     btn.TextColor3 = Color3.fromRGB(248, 249, 255)
-    btn.Text = name
+    bindTr(btn, "Text", name)
     btn.Parent = row
     local btnGrad = Instance.new("UIGradient")
     btnGrad.Color = ColorSequence.new({
@@ -2322,7 +2649,7 @@ UI.addButtonOption = function(parent, name, callback)
         UI.playSound("click")
         callback()
     end)
-    return { Button = btn, SetText = function(str) btn.Text = str end }
+    return { Button = btn, SetText = function(str) bindTr(btn, "Text", str) end }
 end
 
 UI.addSectionHeader = function(parent, title)
@@ -2337,7 +2664,8 @@ UI.addSectionHeader = function(parent, title)
     text.Size = UDim2.new(1, -12, 1, 0); text.Position = UDim2.new(0, 10, 0, 0)
     text.BackgroundTransparency = 1; text.Font = Enum.Font.GothamBold; text.TextSize = 10
     text.TextColor3 = PALETTE.TextMuted; text.TextXAlignment = Enum.TextXAlignment.Left
-    text.Text = title:upper(); text.Parent = row
+    bindTr(text, "Text", function() return tr(title):upper() end)
+    text.Parent = row
 end
 
 UI.addInfoRowOption = function(parent, name, initialValue)
@@ -2349,7 +2677,7 @@ UI.addInfoRowOption = function(parent, name, initialValue)
     local label = Instance.new("TextLabel")
     label.Size = UDim2.new(0.55, -padX, 1, 0); label.Position = UDim2.new(0, padX, 0, 0)
     label.BackgroundTransparency = 1; label.Font = Enum.Font.GothamMedium; label.TextSize = isCard and 11 or 10
-    label.TextColor3 = PALETTE.TextMuted; label.TextXAlignment = Enum.TextXAlignment.Left; label.Text = name; label.Parent = row
+    label.TextColor3 = PALETTE.TextMuted; label.TextXAlignment = Enum.TextXAlignment.Left; bindTr(label, "Text", name); label.Parent = row
 
     local valLabel = Instance.new("TextLabel")
     valLabel.Size = UDim2.new(0.45, -padX, 1, 0); valLabel.Position = UDim2.new(0.55, 0, 0, 0)
@@ -2468,7 +2796,7 @@ UI.getOrCreateWindow = function(catName, defaultX, defaultY)
     titleLbl.ZIndex = 5
     titleLbl.BackgroundTransparency = 1; titleLbl.Font = Enum.Font.GothamBold; titleLbl.TextSize = 10
     titleLbl.TextColor3 = Color3.fromRGB(255, 255, 255); titleLbl.TextXAlignment = Enum.TextXAlignment.Left
-    titleLbl.Text = catName; titleLbl.Parent = header
+    bindTr(titleLbl, "Text", catName); titleLbl.Parent = header
 
     local collapseBtn = Instance.new("TextLabel")
     collapseBtn.Size = UDim2.new(0, 20, 0, 22); collapseBtn.Position = UDim2.new(1, -20, 0, 0); collapseBtn.ZIndex = 5
@@ -2668,17 +2996,20 @@ UI.getOrCreateWindow = function(catName, defaultX, defaultY)
                         if not winData.Collapsed then
                             list:SetAttribute("SuppressScrollBar", false)
                             UI.refreshAllScrollBars()
+                            if winData.UserDragged then clampFrameToViewport(win, true) end
                         end
                     end)
                 else
                     list:SetAttribute("SuppressScrollBar", false)
                     UI.refreshAllScrollBars()
+                    if winData.UserDragged then clampFrameToViewport(win, false) end
                 end
             else
                 cancelTween(win)
                 win.Size = UDim2.new(0, targetW, 0, targetH)
                 list:SetAttribute("SuppressScrollBar", false)
                 task.defer(UI.refreshAllScrollBars)
+                if winData.UserDragged then clampFrameToViewport(win, false) end
             end
         end
     end
@@ -2701,6 +3032,15 @@ UI.getOrCreateWindow = function(catName, defaultX, defaultY)
         collapseBtn.Text = winData.Collapsed and "+" or "-"
         syncHeight(true)
     end)
+
+    winData.SetCollapsed = function(isCol)
+        local targetCol = (isCol == true)
+        if winData.Collapsed ~= targetCol then
+            winData.Collapsed = targetCol
+            collapseBtn.Text = targetCol and "+" or "-"
+            syncHeight(true)
+        end
+    end
 
     UI.windows[catName] = winData
     if UI.relayoutCategoryWindows then task.defer(UI.relayoutCategoryWindows) end
@@ -2881,9 +3221,12 @@ UI.registerModule = function(catName, name, defaultX, defaultY, isToggle, defaul
     barCorner.CornerRadius = UDim.new(1, 0)
     barCorner.Parent = activeBar
 
+    local hasGear = (populateOptionsFunc ~= nil or isPatched)
+    local rightPadOff = hasGear and -20 or -8
+    local rightPadOn  = hasGear and -25 or -13
     local modTextLabel = Instance.new("TextLabel")
     modTextLabel.Name = "ModTextLabel"
-    modTextLabel.Size = initOn and UDim2.new(1, -27, 1, 0) or UDim2.new(1, -22, 1, 0)
+    modTextLabel.Size = initOn and UDim2.new(1, rightPadOn, 1, 0) or UDim2.new(1, rightPadOff, 1, 0)
     modTextLabel.Position = initOn and UDim2.new(0, 11, 0, 0) or UDim2.new(0, 6, 0, 0)
     modTextLabel.BackgroundTransparency = 1
     modTextLabel.Font = Enum.Font.Gotham
@@ -2892,7 +3235,7 @@ UI.registerModule = function(catName, name, defaultX, defaultY, isToggle, defaul
     if isPatched then modTextLabel.TextTransparency = 0.25 end
     modTextLabel.TextXAlignment = Enum.TextXAlignment.Left
     modTextLabel.TextTruncate = Enum.TextTruncate.AtEnd
-    modTextLabel.Text = name
+    bindTr(modTextLabel, "Text", name)
     modTextLabel.ZIndex = 5
     modTextLabel.Parent = btn
     btn.TextColor3 = modTextLabel.TextColor3
@@ -2944,7 +3287,7 @@ UI.registerModule = function(catName, name, defaultX, defaultY, isToggle, defaul
         playTween(modTextLabel, 0.14, {
             TextColor3 = c,
             Position = on and UDim2.new(0, 11, 0, 0) or UDim2.new(0, 6, 0, 0),
-            Size = on and UDim2.new(1, -27, 1, 0) or UDim2.new(1, -22, 1, 0)
+            Size = on and UDim2.new(1, rightPadOn, 1, 0) or UDim2.new(1, rightPadOff, 1, 0)
         }, Enum.EasingStyle.Quad)
         if not isMenuOpenedNow() then
             playTween(btn, 0.14, {
@@ -3073,7 +3416,7 @@ UI.registerModule = function(catName, name, defaultX, defaultY, isToggle, defaul
         if useSeparateWindow then
             if not floatingWin then
                 local w = winWidth or 210; local h = winHeight or 200
-                floatingWin, drawer = UI.createFloatingWindow(name .. " Options", w, h, win.Frame.Position.X.Offset + 190, win.Frame.Position.Y.Offset)
+                floatingWin, drawer = UI.createFloatingWindow(tr(name) .. " Options", w, h, win.Frame.Position.X.Offset + 190, win.Frame.Position.Y.Offset)
                 floatingWin:GetPropertyChangedSignal("Visible"):Connect(updateBg)
                 floatingWin:GetAttributeChangedSignal("UserOpen"):Connect(updateBg)
                 if isPatched then
@@ -3222,11 +3565,46 @@ UI.registerModule = function(catName, name, defaultX, defaultY, isToggle, defaul
         UI.moduleGears[name] = gear
     end
 
+    local function openMenuOnly(focusInput)
+        if win and win.SetCollapsed and win.Collapsed then
+            win.SetCollapsed(false)
+        end
+        local needOpen = (populateOptionsFunc or isPatched) and not isMenuOpenedNow()
+        if needOpen then
+            toggleMenu()
+        end
+        local waitDur = needOpen and 0.22 or 0.05
+        task.delay(waitDur, function()
+            pcall(function()
+                if win and win.List and container and container.Parent then
+                    local sc = math.max(0.5, getUIScale())
+                    local relY = (container.AbsolutePosition.Y - win.List.AbsolutePosition.Y) / sc + win.List.CanvasPosition.Y
+                    win.List.CanvasPosition = Vector2.new(0, math.max(0, relY - 8))
+                end
+            end)
+            if focusInput ~= false then
+                pcall(function()
+                    local searchRoot = floatingWin or drawer
+                    local tb = searchRoot and (searchRoot:FindFirstChildWhichIsA("TextBox", true))
+                    if tb and tb.Parent then
+                        local st = tb:FindFirstChildOfClass("UIStroke")
+                        if st then
+                            local origCol = st.Color
+                            st.Color = State.currentThemeColor
+                            task.delay(1.2, function() if st and st.Parent and not tb:IsFocused() then st.Color = origCol end end)
+                        end
+                        tb:CaptureFocus()
+                    end
+                end)
+            end
+        end)
+    end
+
     btn.MouseButton2Click:Connect(toggleMenu)
     btn.MouseButton1Click:Connect(function()
         if gearClicked then gearClicked = false; return end
         if State.S.ModuleDisableMode then
-            if catName == "Misc" then
+            if catName == "Misc" and not HIDEABLE_MISC_MODULES[name] then
                 UI.showToast("Cannot hide modules in the Misc tab!", Color3.fromRGB(218, 38, 38))
                 return
             end
@@ -3268,7 +3646,25 @@ UI.registerModule = function(catName, name, defaultX, defaultY, isToggle, defaul
             end
         end,
         IsActive = function() return isToggle and active end,
-        ToggleMenu = toggleMenu
+        IsToggle = (isToggle == true),
+        HasOptions = hasGear,
+        ToggleMenu = toggleMenu,
+        OpenOptions = openMenuOnly,
+        IsMenuOpen = isMenuOpenedNow,
+        HasBuiltTextbox = function()
+            local searchRoot = floatingWin or drawer
+            return searchRoot ~= nil and (searchRoot:FindFirstChildWhichIsA("TextBox", true) ~= nil)
+        end,
+        HasNonEmptyTextbox = function()
+            local searchRoot = floatingWin or drawer
+            if not searchRoot then return false end
+            for _, d in ipairs(searchRoot:GetDescendants()) do
+                if d:IsA("TextBox") and tostring(d.Text or "") ~= "" then
+                    return true
+                end
+            end
+            return false
+        end
     }
     UI.moduleButtons[name] = itemObj
     task.defer(function()
@@ -3335,7 +3731,7 @@ local function selectTab(tabName, silent)
                     local isSelectMode = (State.S.ModuleDisableMode == true)
                     local style = State.S.DisabledModuleStyle or "Greyish"
                     local hiddenByDisable = (isDisabled and style == "Invisible" and not isSelectMode)
-                    local matches = (query == "") or (modName:lower():find(query, 1, true) ~= nil)
+                    local matches = (query == "") or (modName:lower():find(query, 1, true) ~= nil) or (tr(modName):lower():find(query, 1, true) ~= nil)
                     local showMod = matches and not hiddenByDisable
                     child.Visible = showMod
                     if showMod then hasVisibleModule = true end
@@ -3388,6 +3784,86 @@ UI.ResetAllToggles = function()
     end
 end
 
+local INPUT_FIELD_MODULES = {
+    ["Fling Player"] = true,
+    ["Head Sit"] = true,
+    ["UI Name Spoof"] = true
+}
+
+UI.moduleHasInputFields = function(modName)
+    if not modName then return false end
+    return INPUT_FIELD_MODULES[modName] == true
+end
+
+UI.moduleHasOptions = function(modName)
+    local item = modName and UI.moduleButtons and UI.moduleButtons[modName]
+    return (item and item.HasOptions == true) == true
+end
+
+UI.isModuleMenuOpen = function(modName)
+    local item = modName and UI.moduleButtons and UI.moduleButtons[modName]
+    return (item and item.IsMenuOpen and item.IsMenuOpen() == true) and (State.uiVisible == true)
+end
+
+UI.markModuleFieldConfigured = function(modName)
+    if not modName then return end
+    State.mobileFieldConfigured = State.mobileFieldConfigured or {}
+    State.mobileFieldConfigured[modName] = true
+end
+
+UI.isModuleFieldConfigured = function(modName)
+    if not modName then return false end
+    if State.mobileFieldConfigured and State.mobileFieldConfigured[modName] then return true end
+    local item = UI.moduleButtons and UI.moduleButtons[modName]
+    if item and item.HasNonEmptyTextbox and item.HasNonEmptyTextbox() then return true end
+    local S = State.S or {}
+    if modName == "Fling Player" and S.FlingTarget ~= nil then return true end
+    if modName == "Annoy" and type(S.AnnoyTargetName) == "string" and S.AnnoyTargetName ~= "" then return true end
+    if modName == "Head Sit" and type(S.HeadSitTargetPlayer) == "string" and S.HeadSitTargetPlayer ~= "" then return true end
+    if modName == "Shoulder Sit" and type(S.ShoulderSit2TargetName) == "string" and S.ShoulderSit2TargetName ~= "" then return true end
+    if modName == "Backpack Ride" and type(S.BackpackCarryTargetName) == "string" and S.BackpackCarryTargetName ~= "" then return true end
+    if modName == "Sky Push" and type(S.SkyPushTargetName) == "string" and S.SkyPushTargetName ~= "" then return true end
+    if modName == "UI Name Spoof" and type(S.CustomUIText) == "string" and S.CustomUIText ~= "" then return true end
+    if modName == "Fire All Prompts" and type(S.FirePromptsFilter) == "string" and S.FirePromptsFilter ~= "" then return true end
+    if modName == "Fire CD Detectors" and type(S.FireCDFilter) == "string" and S.FireCDFilter ~= "" then return true end
+    if modName == "Fire touchinterests" and type(S.FireTouchFilter) == "string" and S.FireTouchFilter ~= "" then return true end
+    return false
+end
+
+UI.openModuleSettingsInUI = function(modName, focusInput)
+    if not modName then return false end
+    local item = UI.moduleButtons and UI.moduleButtons[modName]
+    if not item then return false end
+    UI.markModuleFieldConfigured(modName)
+    if UI.closeMobileSheet then pcall(UI.closeMobileSheet) end
+    if searchBox and searchBox.Text ~= "" and not modName:lower():find(searchBox.Text:lower(), 1, true) then
+        searchBox.Text = ""
+    end
+    local wasHidden = (not State.uiVisible) or not (mainUIContainer and mainUIContainer.Visible)
+    activeTab = "Modules"
+    local function openTargetDrawer()
+        selectTab("Modules", true)
+        if item.OpenOptions then
+            item.OpenOptions(focusInput ~= false)
+        elseif item.ToggleMenu then
+            item.ToggleMenu()
+        end
+        if VH.Utils and VH.Utils.notify then
+            VH.Utils.notify(string.format("Opened '%s' options in UI", tr(modName)), State.currentThemeColor)
+        end
+    end
+    if wasHidden then
+        State.uiVisible = true
+        UI.animateToggleUI(true, function()
+            local animOn = (State and State.S and State.S.UIAnimations ~= false)
+            task.delay(animOn and 0.24 or 0.03, openTargetDrawer)
+        end)
+    else
+        openTargetDrawer()
+    end
+    return true
+end
+
 -- ============================================================================
 -- PANEL SHELL BUILDER WITH LAYERED NEBULA BACKGROUND
 -- ============================================================================
@@ -3425,7 +3901,7 @@ local function createPanel(title, width, height, lockPosition)
     local titleLbl = Instance.new("TextLabel")
     titleLbl.Size = UDim2.new(1, -34, 1, 0); titleLbl.Position = UDim2.new(0, 10, 0, 0); titleLbl.ZIndex = 6
     titleLbl.BackgroundTransparency = 1; titleLbl.Font = Enum.Font.GothamBold; titleLbl.TextSize = 11
-    titleLbl.TextColor3 = Color3.fromRGB(255, 255, 255); titleLbl.TextXAlignment = Enum.TextXAlignment.Left; titleLbl.Text = title; titleLbl.Parent = header
+    titleLbl.TextColor3 = Color3.fromRGB(255, 255, 255); titleLbl.TextXAlignment = Enum.TextXAlignment.Left; bindTr(titleLbl, "Text", title); titleLbl.Parent = header
 
     local closeBtn = Instance.new("TextButton")
     closeBtn.Size = UDim2.new(0, 24, 0, 24); closeBtn.Position = UDim2.new(1, -24, 0, 0); closeBtn.ZIndex = 6
@@ -3605,7 +4081,7 @@ UI.InitializeUI = function()
         for _, parent in ipairs(getGuiContainers()) do
             pcall(function()
                 for _, child in ipairs(parent:GetChildren()) do
-                    if child.Name == "MeteorRobloxGUI" or child.Name == "DiscordNetworkHub" or child.Name == "MinimapGui" or child.Name == "VoidCustomNametag" or child.Name == "EulaFrame" or child.Name == "WASOR_PaperDollHUD" or child.Name == "WASOR_ESPPreviewGui" or child.Name == "MinimalVisualizerGui" or child.Name == "VoidNo3DCoverGui" or child.Name == "TranscendingViewportGui" or child:FindFirstChild("MainUIContainer") or child:FindFirstChild("StudioTopRibbon") then
+                    if child.Name == "MeteorRobloxGUI" or child.Name == "DiscordNetworkHub" or child.Name == "MinimapGui" or child.Name == "VoidCustomNametag" or child.Name == "EulaFrame" or child.Name == "WASOR_PaperDollHUD" or child.Name == "WASOR_ESPPreviewGui" or child.Name == "MinimalVisualizerGui" or child.Name == "VoidNo3DCoverGui" or child.Name == "TranscendingViewportGui" or child.Name == "WASOR_MobileFloatingBinds" or child.Name == "WASOR_PlaceCheckpointsGui" or child.Name == "WASOR_PlayerLogsGui" or child:FindFirstChild("MainUIContainer") or child:FindFirstChild("StudioTopRibbon") then
                         pcall(function() child:Destroy() end)
                     end
                 end
@@ -3716,7 +4192,11 @@ UI.InitializeUI = function()
     local topStroke = Instance.new("UIStroke"); topStroke.Color = Color3.fromRGB(32, 32, 38); topStroke.Thickness = 1; topStroke.Parent = topBar
 
     local function getExecutorName()
-        if identifyexecutor then local ok, name = pcall(identifyexecutor); if ok and name then return name end end
+        local execFn = identifyexecutor or getexecutorname
+        if type(execFn) == "function" then
+            local ok, name = pcall(execFn)
+            if ok and type(name) == "string" and name ~= "" then return name end
+        end
         if syn then return "Synapse" end; if krnl then return "Krnl" end; if fluxus then return "Fluxus" end
         return "Executor"
     end
@@ -3816,7 +4296,7 @@ UI.InitializeUI = function()
     destroyBtn.Font = Enum.Font.GothamBold
     destroyBtn.TextSize = 9
     destroyBtn.TextColor3 = Color3.fromRGB(255, 235, 235)
-    destroyBtn.Text = "   Destroy"
+    bindTr(destroyBtn, "Text", "   Destroy")
     destroyBtn.LayoutOrder = 4
     destroyBtn.ZIndex = 13
     destroyBtn.Parent = rightZone
@@ -3930,7 +4410,7 @@ UI.InitializeUI = function()
         tabLbl.TextSize = 10.5
         tabLbl.TextColor3 = on and Color3.fromRGB(255, 255, 255) or PALETTE.TextMuted
         tabLbl.TextXAlignment = Enum.TextXAlignment.Left
-        tabLbl.Text = tabName
+        bindTr(tabLbl, "Text", tabName)
         tabLbl.ZIndex = 14
         tabLbl.Parent = btn
 
@@ -4003,7 +4483,7 @@ UI.InitializeUI = function()
     searchBox.TextSize = 9.5
     searchBox.TextColor3 = Color3.fromRGB(255, 255, 255)
     searchBox.PlaceholderColor3 = Color3.fromRGB(165, 168, 178)
-    searchBox.PlaceholderText = "Search modules..."
+    bindTr(searchBox, "PlaceholderText", "Search modules...")
     searchBox.Text = ""
     searchBox.TextXAlignment = Enum.TextXAlignment.Left
     searchBox.ClearTextOnFocus = false
@@ -4036,13 +4516,16 @@ UI.InitializeUI = function()
 
     local function updateAnimToggleBtn()
         local on = (State.S.UIAnimations ~= false)
-        animToggleBtn.Text = on and "   Anims: ON" or "   Anims: OFF"
+        animToggleBtn.Text = on and tr("   Anims: ON") or tr("   Anims: OFF")
         animToggleBtn.BackgroundColor3 = on and State.currentThemeColor or Color3.fromRGB(32, 33, 38)
         animToggleBtn.TextColor3 = on and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(205, 208, 218)
         animStroke.Color = on and State.currentThemeColor:Lerp(Color3.fromRGB(255, 255, 255), 0.35) or Color3.fromRGB(115, 122, 148)
     end
     updateAnimToggleBtn()
+    if VH.I18n and VH.I18n.onLanguageChanged then VH.I18n.onLanguageChanged(updateAnimToggleBtn) end
+    updateAnimToggleBtn()
     table.insert(themeToggles, updateAnimToggleBtn)
+    if VH.I18n and VH.I18n.onLanguageChanged then VH.I18n.onLanguageChanged(updateAnimToggleBtn) end
     UI.updateAnimToggleBtn = updateAnimToggleBtn
     animToggleBtn.MouseButton1Click:Connect(function()
         UI.playSound("click")
@@ -4055,6 +4538,60 @@ UI.InitializeUI = function()
         UI.showToast(State.S.UIAnimations and "UI Animations: Enabled" or "UI Animations: Disabled", State.currentThemeColor)
     end)
 
+    local mobileBarBtn = Instance.new("TextButton")
+    mobileBarBtn.Size = UDim2.new(0, 74, 0, 17)
+    mobileBarBtn.BackgroundColor3 = State.S.MobileFloatingBindsEnabled and State.currentThemeColor or Color3.fromRGB(32, 33, 38)
+    mobileBarBtn.BorderSizePixel = 0; mobileBarBtn.AutoButtonColor = false
+    mobileBarBtn.Font = Enum.Font.GothamBold; mobileBarBtn.TextSize = 9
+    mobileBarBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    mobileBarBtn.Text = State.S.MobileFloatingBindsEnabled and "📱 Mobile" or "Mobile"
+    mobileBarBtn.LayoutOrder = 8; mobileBarBtn.ZIndex = 13; mobileBarBtn.Parent = navBar
+    Instance.new("UICorner", mobileBarBtn).CornerRadius = UDim.new(0, 4)
+    local mbStroke = Instance.new("UIStroke", mobileBarBtn)
+    mbStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; mbStroke.Thickness = 1
+
+    local function updateMobileBarBtn()
+        local isHiddenMod = UI.isModuleDisabled and UI.isModuleDisabled("Mobile Floating Binds")
+        local dockOnPC = (State.S.ShowMobileDockOnPC == true)
+        mobileBarBtn.Visible = (not isHiddenMod) or dockOnPC
+        local on = (State.S.MobileFloatingBindsEnabled == true) or dockOnPC
+        mobileBarBtn.Text = on and ("📱 " .. tr("Mobile") .. ": ON") or tr("Mobile")
+        mobileBarBtn.BackgroundColor3 = on and State.currentThemeColor or Color3.fromRGB(32, 33, 38)
+        mobileBarBtn.TextColor3 = on and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(205, 208, 218)
+        mbStroke.Color = on and State.currentThemeColor:Lerp(Color3.fromRGB(255, 255, 255), 0.35) or Color3.fromRGB(58, 62, 78)
+    end
+    updateMobileBarBtn()
+    table.insert(themeToggles, updateMobileBarBtn)
+    if VH.I18n and VH.I18n.onLanguageChanged then VH.I18n.onLanguageChanged(updateMobileBarBtn) end
+    UI.updateMobileBarBtn = updateMobileBarBtn
+
+    mobileBarBtn.MouseButton1Click:Connect(function()
+        UI.playSound("click")
+        local isActiveOverlay = (State.S.MobileFloatingBindsEnabled == true) or (State.S.ShowMobileDockOnPC == true)
+        if not isActiveOverlay then
+            if UI.setMobileFloatingBindsEnabled then
+                UI.setMobileFloatingBindsEnabled(true, true)
+            elseif UI.openMobileFloatingBindsManager then
+                UI.openMobileFloatingBindsManager()
+            end
+            updateMobileBarBtn()
+            return
+        end
+        if UI.isMobileMenuSheetOpen and UI.isMobileMenuSheetOpen() then
+            if UI.closeMobileSheet then UI.closeMobileSheet() end
+        elseif UI.openMobileFloatingBindsManager then
+            UI.openMobileFloatingBindsManager()
+        end
+        updateMobileBarBtn()
+    end)
+    mobileBarBtn.MouseButton2Click:Connect(function()
+        UI.playSound("click")
+        if UI.setMobileFloatingBindsEnabled then
+            UI.setMobileFloatingBindsEnabled(not State.S.MobileFloatingBindsEnabled, true)
+        end
+        updateMobileBarBtn()
+    end)
+
     local guideBtn = Instance.new("TextButton")
     guideBtn.Size = UDim2.new(0, 22, 0, 17)
     guideBtn.BackgroundColor3 = Color3.fromRGB(32, 33, 38)
@@ -4064,7 +4601,7 @@ UI.InitializeUI = function()
     guideBtn.TextSize = 10
     guideBtn.TextColor3 = Color3.fromRGB(190, 195, 215)
     guideBtn.Text = "?"
-    guideBtn.LayoutOrder = 8
+    guideBtn.LayoutOrder = 9
     guideBtn.ZIndex = 13
     guideBtn.Parent = navBar
 
@@ -4074,7 +4611,7 @@ UI.InitializeUI = function()
     disableModeBtn.BorderSizePixel = 0; disableModeBtn.AutoButtonColor = false
     disableModeBtn.Font = Enum.Font.Gotham; disableModeBtn.TextSize = 9
     disableModeBtn.TextColor3 = Color3.fromRGB(205, 208, 218); disableModeBtn.Text = "   Disable Mode: OFF"
-    disableModeBtn.LayoutOrder = 9; disableModeBtn.ZIndex = 13; disableModeBtn.Parent = navBar
+    disableModeBtn.LayoutOrder = 10; disableModeBtn.ZIndex = 13; disableModeBtn.Parent = navBar
     local disIcon = Instance.new("ImageLabel")
     disIcon.Size = UDim2.new(0, 10, 0, 10); disIcon.Position = UDim2.new(0, 5, 0.5, -5)
     disIcon.BackgroundTransparency = 1; disIcon.Image = LUCIDE_ICONS.eyeOff
@@ -4085,12 +4622,13 @@ UI.InitializeUI = function()
 
     local function updateDisableModeBtn()
         local on = (State.S.ModuleDisableMode == true)
-        disableModeBtn.Text = on and "   Hide Mode: ON" or "   Disable Mode: OFF"
+        disableModeBtn.Text = on and tr("   Hide Mode: ON") or tr("   Disable Mode: OFF")
         disableModeBtn.BackgroundColor3 = on and Color3.fromRGB(180, 80, 30) or Color3.fromRGB(32, 33, 38)
         disableModeBtn.TextColor3 = on and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(205, 208, 218)
         disIcon.ImageColor3 = disableModeBtn.TextColor3
         disStroke.Color = on and Color3.fromRGB(220, 105, 42) or Color3.fromRGB(45, 45, 52)
     end
+    if VH.I18n and VH.I18n.onLanguageChanged then VH.I18n.onLanguageChanged(updateDisableModeBtn) end
     disableModeBtn.Activated:Connect(function()
         UI.playSound("click")
         State.S.ModuleDisableMode = not State.S.ModuleDisableMode
@@ -4131,8 +4669,7 @@ UI.InitializeUI = function()
     mobileToggleBtn.ZIndex = 50
     mobileToggleBtn.Parent = screenGui
     local mtC = Instance.new("UICorner"); mtC.CornerRadius = UDim.new(1, 0); mtC.Parent = mobileToggleBtn
-    local mtS = Instance.new("UIStroke"); mtS.Color = State.currentThemeColor; mtS.Thickness = 1.2; mtS.Parent = mobileToggleBtn
-    table.insert(themeToggles, function() mtS.Color = State.currentThemeColor end)
+    local mtS = Instance.new("UIStroke"); mtS.Color = PALETTE.Border; mtS.Thickness = 1.2; mtS.Parent = mobileToggleBtn
     makeDraggable(mobileToggleBtn, mobileToggleBtn)
     mobileToggleBtn.MouseButton1Click:Connect(function()
         UI.playSound("open")
@@ -4460,7 +4997,7 @@ UI.InitializeUI = function()
     bindsSearch.BackgroundColor3 = PALETTE.BgPanel
     bindsSearch.BorderSizePixel = 0; bindsSearch.Font = Enum.Font.Gotham; bindsSearch.TextSize = 10
     bindsSearch.TextColor3 = Color3.fromRGB(255, 255, 255); bindsSearch.PlaceholderColor3 = PALETTE.TextDim
-    bindsSearch.PlaceholderText = "Search binds..."; bindsSearch.Text = ""; bindsSearch.ClearTextOnFocus = false
+    bindTr(bindsSearch, "PlaceholderText", "Search binds..."); bindsSearch.Text = ""; bindsSearch.ClearTextOnFocus = false
     bindsSearch.ZIndex = 6; bindsSearch.Parent = bindsToolbar
     local bsc = Instance.new("UICorner"); bsc.CornerRadius = UDim.new(0, 5); bsc.Parent = bindsSearch
     local bsp = Instance.new("UIPadding"); bsp.PaddingLeft = UDim.new(0, 7); bsp.PaddingRight = UDim.new(0, 7); bsp.Parent = bindsSearch
@@ -4479,7 +5016,7 @@ UI.InitializeUI = function()
     local function refreshBindsFilter()
         local q = (bindsSearch.Text or ""):lower()
         for _, item in ipairs(bindItems) do
-            local matchesText = (q == "") or (item.Name:lower():find(q, 1, true) ~= nil)
+            local matchesText = (q == "") or (item.Name:lower():find(q, 1, true) ~= nil) or (tr(item.Name):lower():find(q, 1, true) ~= nil)
             local isBound = (item.Opt and item.Opt.GetKey and item.Opt.GetKey() ~= Enum.KeyCode.Unknown)
             local matchesCat = (bindsFilterMode == "All")
                 or (bindsFilterMode == "Bound" and isBound)
@@ -4496,7 +5033,7 @@ UI.InitializeUI = function()
         fb.Size = UDim2.new(0, (fName == "Movement" and 60) or 48, 0, 22)
         fb.BackgroundColor3 = (fName == bindsFilterMode) and State.currentThemeColor or PALETTE.BgElevated
         fb.BorderSizePixel = 0; fb.AutoButtonColor = false; fb.Font = Enum.Font.GothamBold; fb.TextSize = 9
-        fb.TextColor3 = Color3.fromRGB(255, 255, 255); fb.Text = fName; fb.ZIndex = 6; fb.Parent = filterContainer
+        fb.TextColor3 = Color3.fromRGB(255, 255, 255); bindTr(fb, "Text", fName); fb.ZIndex = 6; fb.Parent = filterContainer
         local fbc = Instance.new("UICorner"); fbc.CornerRadius = UDim.new(0, 4); fbc.Parent = fb
         bindsFilterBtns[fName] = fb
         fb.MouseButton1Click:Connect(function()
@@ -4518,7 +5055,7 @@ UI.InitializeUI = function()
     saveBindsBtn.Size = UDim2.new(0, 82, 0, 22); saveBindsBtn.Position = UDim2.new(1, -176, 0.5, -11)
     saveBindsBtn.BackgroundColor3 = Color3.fromRGB(36, 128, 75); saveBindsBtn.BorderSizePixel = 0; saveBindsBtn.AutoButtonColor = false
     saveBindsBtn.Font = Enum.Font.GothamBold; saveBindsBtn.TextSize = 10; saveBindsBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-    saveBindsBtn.Text = "Save Binds"; saveBindsBtn.ZIndex = 6; saveBindsBtn.Parent = bindsToolbar
+    bindTr(saveBindsBtn, "Text", "Save Binds"); saveBindsBtn.ZIndex = 6; saveBindsBtn.Parent = bindsToolbar
     local sbc = Instance.new("UICorner"); sbc.CornerRadius = UDim.new(0, 4); sbc.Parent = saveBindsBtn
     saveBindsBtn.MouseButton1Click:Connect(function()
         UI.playSound("toggle_on")
@@ -4530,7 +5067,7 @@ UI.InitializeUI = function()
     clearBindsBtn.Size = UDim2.new(0, 82, 0, 22); clearBindsBtn.Position = UDim2.new(1, -88, 0.5, -11)
     clearBindsBtn.BackgroundColor3 = Color3.fromRGB(140, 42, 46); clearBindsBtn.BorderSizePixel = 0; clearBindsBtn.AutoButtonColor = false
     clearBindsBtn.Font = Enum.Font.GothamBold; clearBindsBtn.TextSize = 10; clearBindsBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-    clearBindsBtn.Text = "Clear Mod Binds"; clearBindsBtn.ZIndex = 6; clearBindsBtn.Parent = bindsToolbar
+    bindTr(clearBindsBtn, "Text", "Clear Mod Binds"); clearBindsBtn.ZIndex = 6; clearBindsBtn.Parent = bindsToolbar
     local cbc = Instance.new("UICorner"); cbc.CornerRadius = UDim.new(0, 4); cbc.Parent = clearBindsBtn
     clearBindsBtn.MouseButton1Click:Connect(function()
         UI.playSound("toggle_off")
@@ -4546,11 +5083,37 @@ UI.InitializeUI = function()
     end)
 
     local bindsTip = Instance.new("TextLabel")
-    bindsTip.Size = UDim2.new(1, -16, 0, 16); bindsTip.Position = UDim2.new(0, 10, 0, 44)
+    bindsTip.Size = UDim2.new(1, -172, 0, 16); bindsTip.Position = UDim2.new(0, 10, 0, 44)
     bindsTip.BackgroundTransparency = 1; bindsTip.Font = Enum.Font.Gotham; bindsTip.TextSize = 10
     bindsTip.TextColor3 = PALETTE.TextDim; bindsTip.TextXAlignment = Enum.TextXAlignment.Left
-    bindsTip.Text = "Left-click a key button to bind  •  Right-click or press Backspace/Delete to clear  •  Esc to cancel"
+    bindTr(bindsTip, "Text", "Left-click a key button to bind  •  Right-click or press Backspace/Delete to clear  •  Esc to cancel")
     bindsTip.ZIndex = 5; bindsTip.Parent = bindsContent
+
+    local openMobShortcutsBtn = Instance.new("TextButton")
+    openMobShortcutsBtn.Size = UDim2.new(0, 148, 0, 18)
+    openMobShortcutsBtn.Position = UDim2.new(1, -156, 0, 43)
+    openMobShortcutsBtn.BackgroundColor3 = PALETTE.BgElevated
+    openMobShortcutsBtn.BorderSizePixel = 0
+    openMobShortcutsBtn.AutoButtonColor = false
+    openMobShortcutsBtn.Font = Enum.Font.GothamBold
+    openMobShortcutsBtn.TextSize = 9.5
+    openMobShortcutsBtn.TextColor3 = Color3.fromRGB(240, 244, 255)
+    bindTr(openMobShortcutsBtn, "Text", "Mobile Floating Binds")
+    openMobShortcutsBtn.ZIndex = 6
+    openMobShortcutsBtn.Parent = bindsContent
+    Instance.new("UICorner", openMobShortcutsBtn).CornerRadius = UDim.new(0, 4)
+    local omsStroke = Instance.new("UIStroke", openMobShortcutsBtn); omsStroke.Color = State.currentThemeColor; omsStroke.Thickness = 1
+    table.insert(themeToggles, function() omsStroke.Color = State.currentThemeColor end)
+    openMobShortcutsBtn.MouseButton1Click:Connect(function()
+        UI.playSound("click")
+        local mb = UI.moduleButtons and UI.moduleButtons["Mobile Floating Binds"]
+        if mb and mb.IsActive and not mb.IsActive() and mb.SetActive then
+            mb.SetActive(true)
+        end
+        if UI.openMobileFloatingBindsManager then
+            UI.openMobileFloatingBindsManager()
+        end
+    end)
 
     local bindsGridScroll = Instance.new("ScrollingFrame")
     bindsGridScroll.Size = UDim2.new(1, -16, 1, -68)
@@ -4687,7 +5250,7 @@ UI.InitializeUI = function()
     sbSave.Size = UDim2.new(1, -10, 0, 24); sbSave.Position = UDim2.new(0, 5, 0, 5)
     sbSave.BackgroundColor3 = Color3.fromRGB(36, 128, 75); sbSave.BorderSizePixel = 0; sbSave.AutoButtonColor = false
     sbSave.Font = Enum.Font.GothamBold; sbSave.TextSize = 10; sbSave.TextColor3 = Color3.fromRGB(255, 255, 255)
-    sbSave.Text = "Save All Config"; sbSave.Parent = sbFooter
+    bindTr(sbSave, "Text", "Save All Config"); sbSave.Parent = sbFooter
     local sbsc = Instance.new("UICorner"); sbsc.CornerRadius = UDim.new(0, 4); sbsc.Parent = sbSave
     sbSave.MouseButton1Click:Connect(function()
         UI.playSound("toggle_on"); VH.Config.saveConfig(); UI.showToast("Configuration saved!", Color3.fromRGB(50, 195, 75))
@@ -4775,7 +5338,7 @@ UI.InitializeUI = function()
         end
         for _, btn in ipairs(sbList:GetChildren()) do
             if btn:IsA("TextButton") then
-                local on = (btn.Text == tabName)
+                local on = ((btn:GetAttribute("TabId") or btn.Text) == tabName)
                 playTween(btn, 0.16, {
                     BackgroundColor3 = on and State.currentThemeColor or Color3.fromRGB(22, 24, 34),
                     TextColor3 = on and Color3.fromRGB(255, 255, 255) or PALETTE.TextMuted
@@ -4789,11 +5352,12 @@ UI.InitializeUI = function()
 
     local function createSidebarButton(tabName)
         local btn = Instance.new("TextButton")
+        btn:SetAttribute("TabId", tabName)
         btn.Size = UDim2.new(1, 0, 0, 28)
         btn.BackgroundColor3 = Color3.fromRGB(22, 24, 34)
         btn.BorderSizePixel = 0; btn.AutoButtonColor = false
         btn.Font = Enum.Font.GothamBold; btn.TextSize = 11
-        btn.TextColor3 = PALETTE.TextMuted; btn.Text = tabName; btn.Parent = sbList
+        btn.TextColor3 = PALETTE.TextMuted; bindTr(btn, "Text", tabName); btn.Parent = sbList
         local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 5); c.Parent = btn
         btn.MouseEnter:Connect(function() if currentSelectedSettingsTabName ~= tabName then playTween(btn, 0.12, {BackgroundColor3 = PALETTE.BgElevated, TextColor3 = Color3.fromRGB(255, 255, 255)}, Enum.EasingStyle.Quad) end end)
         btn.MouseLeave:Connect(function() if currentSelectedSettingsTabName ~= tabName then playTween(btn, 0.12, {BackgroundColor3 = Color3.fromRGB(22, 24, 34), TextColor3 = PALETTE.TextMuted}, Enum.EasingStyle.Quad) end end)
@@ -4823,16 +5387,16 @@ UI.InitializeUI = function()
 
         local ttl = Instance.new("TextLabel"); ttl.Size = UDim2.new(1, -14, 0, 18); ttl.Position = UDim2.new(0, 8, 0, 8)
         ttl.BackgroundTransparency = 1; ttl.Font = Enum.Font.GothamBold; ttl.TextSize = 11; ttl.TextColor3 = Color3.fromRGB(255, 255, 255)
-        ttl.TextXAlignment = Enum.TextXAlignment.Left; ttl.Text = title; ttl.Parent = card
+        ttl.TextXAlignment = Enum.TextXAlignment.Left; bindTr(ttl, "Text", title); ttl.Parent = card
 
         local dsc = Instance.new("TextLabel"); dsc.Size = UDim2.new(1, -14, 1, -64); dsc.Position = UDim2.new(0, 8, 0, 28)
         dsc.BackgroundTransparency = 1; dsc.Font = Enum.Font.Gotham; dsc.TextSize = 9.5; dsc.TextColor3 = PALETTE.TextMuted
         dsc.TextXAlignment = Enum.TextXAlignment.Left; dsc.TextYAlignment = Enum.TextYAlignment.Top; dsc.TextWrapped = true
-        dsc.Text = descText; dsc.Parent = card
+        bindTr(dsc, "Text", descText); dsc.Parent = card
 
         local btn = Instance.new("TextButton"); btn.Size = UDim2.new(1, -14, 0, 24); btn.Position = UDim2.new(0, 7, 1, -30)
         btn.BackgroundColor3 = badgeCol; btn.BackgroundTransparency = 0.2; btn.BorderSizePixel = 0; btn.AutoButtonColor = false
-        btn.Font = Enum.Font.GothamBold; btn.TextSize = 10; btn.TextColor3 = Color3.fromRGB(255, 255, 255); btn.Text = btnText; btn.Parent = card
+        btn.Font = Enum.Font.GothamBold; btn.TextSize = 10; btn.TextColor3 = Color3.fromRGB(255, 255, 255); bindTr(btn, "Text", btnText); btn.Parent = card
         local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0, 4); bc.Parent = btn
         btn.MouseButton1Click:Connect(function() UI.playSound("toggle_on"); applyFn() end)
     end
@@ -4876,6 +5440,54 @@ UI.InitializeUI = function()
     -- PAGE 2: UI CUSTOMIZATION (2-COLUMN LAYOUT)
     local uiLeft, uiRight = createTwoColRow(pageUI)
     UI.addSectionHeader(uiLeft, "Theme & Galaxy Style")
+    do
+        local langOptions = {}
+        local codeByDisplay = {}
+        local displayByCode = {}
+        local curCode = (VH.I18n and VH.I18n.getLanguage and VH.I18n.getLanguage()) or S.UILanguage or "EN"
+        local defIdx = 1
+        local langs = (VH.I18n and VH.I18n.Languages) or {
+            { code = "EN", native = "English" }, { code = "PT", native = "Português" },
+            { code = "ES", native = "Español" }, { code = "RU", native = "Русский" },
+            { code = "IT", native = "Italiano" }, { code = "JA", native = "日本語" },
+            { code = "KO", native = "한국어" }, { code = "ZH", native = "中文" },
+            { code = "FR", native = "Français" }, { code = "DE", native = "Deutsch" }
+        }
+        for i, info in ipairs(langs) do
+            local labelStr = string.format("[%s] %s", info.code, info.native)
+            table.insert(langOptions, labelStr)
+            codeByDisplay[labelStr] = info.code
+            displayByCode[info.code] = labelStr
+            if info.code == curCode then defIdx = i end
+        end
+        local langDrop = UI.addDropdownOption(uiLeft, "Interface Language", langOptions, defIdx, function(_, opt)
+            local chosen = codeByDisplay[opt]
+            if chosen and VH.I18n and VH.I18n.setLanguage then
+                S.LanguageChosen = true
+                VH.I18n.setLanguage(chosen, true)
+                UI.updateHUDArrayList()
+            end
+        end)
+        local langExpRow = UI.addInfoRowOption(uiLeft, "Translations Status", "⚠ EXPERIMENTAL")
+        if langExpRow and langExpRow.SetColor then langExpRow:SetColor(Color3.fromRGB(245, 190, 75)) end
+        if VH.I18n and VH.I18n.onLanguageChanged then
+            VH.I18n.onLanguageChanged(function()
+                if langExpRow and langExpRow.SetValue then
+                    langExpRow:SetValue("⚠ " .. tr("EXPERIMENTAL"))
+                end
+            end)
+        end
+        UI._syncLanguageDropdown = function(code)
+            if langDrop and langDrop.Set and displayByCode[code] then
+                langDrop.Set(displayByCode[code])
+            end
+        end
+        if VH.I18n and VH.I18n.onLanguageChanged then
+            VH.I18n.onLanguageChanged(function(code)
+                if UI._syncLanguageDropdown then UI._syncLanguageDropdown(code) end
+            end)
+        end
+    end
     local allThemes = {"Galaxy", "Purple", "Red", "Green", "Blue", "Yellow", "Cyan", "Pink", "Orange", "Sunset", "Emerald", "Midnight", "Gold Rush", "Rainbow", "Custom"}
     UI.addDropdownOption(uiLeft, "Active Theme", allThemes, table.find(allThemes, S.ThemeColor or "Galaxy") or 1, function(_, opt)
         UI.applyThemeColor(opt); VH.Config.saveConfig()
@@ -5012,7 +5624,37 @@ UI.InitializeUI = function()
     end)
     UI.addToggleOption(hudLeft, "Display Active ArrayList", S.HUDArrayList, function(v) S.HUDArrayList = v; UI.updateHUDArrayList(); VH.Config.saveConfig() end)
     UI.addToggleOption(hudLeft, "ArrayList Outside Main UI", S.HUDArrayListOutside, function(v) S.HUDArrayListOutside = v; UI.updateHUDArrayList(); VH.Config.saveConfig() end)
+    local mobileDockToggleRefs = {}
+    UI._syncShowMobileDockToggles = function(val)
+        for _, ctrl in ipairs(mobileDockToggleRefs) do
+            if ctrl and ctrl.Set then pcall(ctrl.Set, val == true) end
+        end
+    end
+    local function addShowMobileDockToggle(parent)
+        local ctrl = UI.addToggleOption(parent, "Show Mobile Pill Dock (PC)", S.ShowMobileDockOnPC == true, function(v)
+            S.ShowMobileDockOnPC = v
+            UI._syncShowMobileDockToggles(v)
+            if UI.setMobileDockVisibleOnPC then
+                UI.setMobileDockVisibleOnPC(v, true)
+            elseif v and UI.openMobileFloatingBindsManager then
+                UI.openMobileFloatingBindsManager()
+            end
+            if UI.updateMobileBarBtn then pcall(UI.updateMobileBarBtn) end
+            VH.Config.saveConfig()
+        end)
+        table.insert(mobileDockToggleRefs, ctrl)
+        return ctrl
+    end
+
     UI.addToggleOption(hudLeft, "Show Mobile Floating Toggle", S.ShowMobileToggle ~= false, function(v) S.ShowMobileToggle = v; VH.Config.saveConfig() end)
+    addShowMobileDockToggle(hudLeft)
+    UI.addButtonOption(hudRight, "Manage Mobile Floating Binds", function()
+        if UI.openMobileFloatingBindsManager then
+            UI.openMobileFloatingBindsManager()
+        else
+            UI.showToast("Enable Mobile Floating Binds in Misc first!", Color3.fromRGB(241, 196, 15))
+        end
+    end)
 
     UI.addSectionHeader(hudRight, "HUD Layout & Quick Actions")
     do
@@ -5092,6 +5734,9 @@ UI.InitializeUI = function()
     end
 
     UI.addSectionHeader(cfgRight, "Saves, Teleport & Guide")
+    UI.addButtonOption(cfgRight, "View v5.2 Changelog", function()
+        if UI.openChangelogV52 then UI.openChangelogV52() end
+    end)
     UI.addToggleOption(cfgRight, "Persist Toggles Across Teleports", S.SaveConfigBetweenTeleports == true, function(v)
         S.SaveConfigBetweenTeleports = v; VH.Config.saveConfig()
     end)
@@ -5101,8 +5746,18 @@ UI.InitializeUI = function()
     UI.addButtonOption(cfgRight, "Open Experimental Tutorial Guide", function()
         if UI.openTutorial then UI.openTutorial() end
     end)
+    UI.addButtonOption(cfgRight, "Open Mobile Setup Prompt", function()
+        if UI.openMobileSetupPrompt then UI.openMobileSetupPrompt() end
+    end)
+    addShowMobileDockToggle(cfgRight)
+    UI.addButtonOption(cfgRight, "Open Mobile Menu", function()
+        if UI.openMobileFloatingBindsManager then UI.openMobileFloatingBindsManager() end
+    end)
+    UI.addButtonOption(cfgRight, "Forget Saved Choice", function()
+        if UI.forgetMobileSetupChoice then UI.forgetMobileSetupChoice(false) end
+    end)
     UI.addButtonOption(cfgRight, "Save Current Settings", function() VH.Config.saveConfig(); VH.Utils.notify("Configuration saved!", Color3.fromRGB(50, 195, 75)) end)
-    UI.addButtonOption(cfgRight, "Load Stored Settings", function() VH.Config.loadConfig(); VH.Utils.notify("Configuration loaded!", Color3.fromRGB(50, 195, 75)) end)
+    UI.addButtonOption(cfgRight, "Load Stored Settings", function() VH.Config.loadConfig(false); VH.Utils.notify("Configuration loaded!", Color3.fromRGB(50, 195, 75)) end)
     UI.addButtonOption(cfgRight, "Reset All Settings to Default", function()
         UI:ResetAllToggles()
         S.WalkSpeed = 16; S.JumpPower = 50; S.ThemeColor = "Galaxy"; S.UIAutoScale = true; S.UIScale = 1.0
@@ -5120,12 +5775,26 @@ UI.InitializeUI = function()
         UI.updateAllModuleVisuals()
     end)
     local styleBtn = nil
-    styleBtn = UI.addButtonOption(mmRight, "Hidden Style: " .. (S.DisabledModuleStyle or "Invisible"), function()
+    styleBtn = UI.addButtonOption(mmRight, "Hidden Style", function()
         S.DisabledModuleStyle = (S.DisabledModuleStyle == "Invisible") and "Greyish" or "Invisible"
-        if styleBtn and styleBtn.SetText then styleBtn.SetText("Hidden Style: " .. S.DisabledModuleStyle) end
         VH.Config.saveConfig(); UI.updateAllModuleVisuals()
+        if VH.I18n and VH.I18n.refreshAll then VH.I18n.refreshAll() end
     end)
+    if styleBtn and styleBtn.Button then
+        bindTr(styleBtn.Button, "Text", function()
+            return tr("Hidden Style") .. ": " .. tr(S.DisabledModuleStyle or "Invisible")
+        end)
+    end
     UI.addButtonOption(pageModules, "Restore All Hidden Modules", function() UI.revertAllDisabled() end)
+    do
+        local hideMobCtrl = UI.addToggleOption(pageModules, "Hide Mobile Floating Binds (PC)", UI.isModuleDisabled("Mobile Floating Binds"), function(v)
+            UI.setModuleDisabled("Mobile Floating Binds", v)
+        end)
+        UI._syncMobileModuleHiddenToggle = function(val)
+            if hideMobCtrl and hideMobCtrl.Set then hideMobCtrl.Set(val == true) end
+        end
+        addShowMobileDockToggle(pageModules)
+    end
     UI.addSectionHeader(pageModules, "Currently Hidden Modules")
 
     local disabledListContainer = Instance.new("Frame")
@@ -5140,7 +5809,7 @@ UI.InitializeUI = function()
         local sortedList = {}
         if S.DisabledModules then
             for modName, disabled in pairs(S.DisabledModules) do
-                if disabled and (not UI.moduleCategories or UI.moduleCategories[modName] ~= "Misc") then
+                if disabled and (not UI.moduleCategories or UI.moduleCategories[modName] ~= "Misc" or HIDEABLE_MISC_MODULES[modName]) then
                     table.insert(sortedList, modName)
                 end
             end
@@ -5149,7 +5818,7 @@ UI.InitializeUI = function()
         if #sortedList == 0 then
             local emptyLabel = Instance.new("TextLabel")
             emptyLabel.Size = UDim2.new(1, 0, 0, 24); emptyLabel.BackgroundTransparency = 1; emptyLabel.Font = Enum.Font.Gotham
-            emptyLabel.TextSize = 10; emptyLabel.TextColor3 = PALETTE.TextDim; emptyLabel.Text = "No modules are currently hidden."
+            emptyLabel.TextSize = 10; emptyLabel.TextColor3 = PALETTE.TextDim; bindTr(emptyLabel, "Text", "No modules are currently hidden.")
             emptyLabel.Parent = disabledListContainer
         else
             for _, modName in ipairs(sortedList) do
@@ -5158,10 +5827,11 @@ UI.InitializeUI = function()
                 local rC = Instance.new("UICorner"); rC.CornerRadius = UDim.new(0, 5); rC.Parent = row
                 local lbl = Instance.new("TextLabel"); lbl.Size = UDim2.new(1, -72, 1, 0); lbl.Position = UDim2.new(0, 8, 0, 0)
                 lbl.BackgroundTransparency = 1; lbl.Font = Enum.Font.GothamMedium; lbl.TextSize = 10; lbl.TextColor3 = PALETTE.TextMain
-                lbl.TextXAlignment = Enum.TextXAlignment.Left; lbl.TextTruncate = Enum.TextTruncate.AtEnd; lbl.Text = "[" .. cat .. "] " .. modName; lbl.Parent = row
+                lbl.TextXAlignment = Enum.TextXAlignment.Left; lbl.TextTruncate = Enum.TextTruncate.AtEnd
+                bindTr(lbl, "Text", function() return "[" .. tr(cat) .. "] " .. tr(modName) end); lbl.Parent = row
                 local revBtn = Instance.new("TextButton"); revBtn.Size = UDim2.new(0, 60, 0, 20); revBtn.Position = UDim2.new(1, -65, 0.5, -10)
                 revBtn.BackgroundColor3 = State.currentThemeColor; revBtn.BackgroundTransparency = 0.2; revBtn.BorderSizePixel = 0
-                revBtn.Font = Enum.Font.GothamBold; revBtn.TextSize = 9; revBtn.TextColor3 = Color3.fromRGB(255, 255, 255); revBtn.Text = "Restore"; revBtn.Parent = row
+                revBtn.Font = Enum.Font.GothamBold; revBtn.TextSize = 9; revBtn.TextColor3 = Color3.fromRGB(255, 255, 255); bindTr(revBtn, "Text", "Restore"); revBtn.Parent = row
                 local revC = Instance.new("UICorner"); revC.CornerRadius = UDim.new(0, 4); revC.Parent = revBtn
                 revBtn.Activated:Connect(function()
                     UI.playSound("toggle_on"); UI.setModuleDisabled(modName, false); refreshDisabledList()
@@ -5210,19 +5880,48 @@ UI.InitializeUI = function()
     local thc = Instance.new("UICorner"); thc.CornerRadius = UDim.new(0, 6); thc.Parent = tutHeader
 
     local tutTitle = Instance.new("TextLabel")
-    tutTitle.Size = UDim2.new(1, -120, 1, 0); tutTitle.Position = UDim2.new(0, 10, 0, 0)
+    tutTitle.Size = UDim2.new(1, -140, 1, 0); tutTitle.Position = UDim2.new(0, 10, 0, 0)
     tutTitle.BackgroundTransparency = 1; tutTitle.Font = Enum.Font.GothamBold; tutTitle.TextSize = 11
     tutTitle.TextColor3 = Color3.fromRGB(255, 255, 255); tutTitle.TextXAlignment = Enum.TextXAlignment.Left
     tutTitle.Text = "WASOR v5.0  •  Quick Guide (Setup)"; tutTitle.ZIndex = 43; tutTitle.Parent = tutHeader
 
-    local tutLang = (S.TutorialLanguage == "PT") and "PT" or "EN"
+    local tutLang = (VH.I18n and VH.I18n.getLanguage and VH.I18n.getLanguage()) or S.UILanguage or S.TutorialLanguage or "EN"
 
     local langBtn = Instance.new("TextButton")
-    langBtn.Size = UDim2.new(0, 38, 0, 18); langBtn.Position = UDim2.new(1, -68, 0.5, -9)
+    langBtn.Size = UDim2.new(0, 56, 0, 18); langBtn.Position = UDim2.new(1, -86, 0.5, -9)
     langBtn.BackgroundColor3 = PALETTE.BgElevated; langBtn.BorderSizePixel = 0; langBtn.Font = Enum.Font.GothamBold
-    langBtn.TextSize = 9; langBtn.TextColor3 = Color3.fromRGB(220, 225, 245); langBtn.Text = tutLang
-    langBtn.ZIndex = 43; langBtn.Parent = tutHeader
+    langBtn.TextSize = 9.5; langBtn.TextColor3 = Color3.fromRGB(220, 225, 245); langBtn.Text = tutLang .. " ▾"
+    langBtn.ZIndex = 45; langBtn.Parent = tutHeader
     local lbc = Instance.new("UICorner"); lbc.CornerRadius = UDim.new(0, 4); lbc.Parent = langBtn
+    local lbStroke = Instance.new("UIStroke"); lbStroke.Color = State.currentThemeColor; lbStroke.Thickness = 1; lbStroke.Transparency = 0.35; lbStroke.Parent = langBtn
+
+    local tutLangPopup = Instance.new("Frame")
+    tutLangPopup.Name = "BlackboxLanguageSelector"
+    tutLangPopup.Size = UDim2.new(0, 166, 0, 224)
+    tutLangPopup.Position = UDim2.new(1, -172, 0, 29)
+    tutLangPopup.BackgroundColor3 = Color3.fromRGB(14, 15, 22)
+    tutLangPopup.BackgroundTransparency = 0.02
+    tutLangPopup.BorderSizePixel = 0
+    tutLangPopup.Visible = false
+    tutLangPopup.ZIndex = 58
+    tutLangPopup.Parent = tutorialPanel
+    Instance.new("UICorner", tutLangPopup).CornerRadius = UDim.new(0, 6)
+    local tlpStroke = Instance.new("UIStroke", tutLangPopup); tlpStroke.Color = State.currentThemeColor; tlpStroke.Thickness = 1.2
+
+    local tlpWarn = Instance.new("TextLabel")
+    tlpWarn.Size = UDim2.new(1, -8, 0, 18); tlpWarn.Position = UDim2.new(0, 4, 0, 3)
+    tlpWarn.BackgroundColor3 = Color3.fromRGB(55, 36, 12); tlpWarn.BackgroundTransparency = 0.25; tlpWarn.BorderSizePixel = 0
+    tlpWarn.Font = Enum.Font.GothamBold; tlpWarn.TextSize = 8.5; tlpWarn.TextColor3 = Color3.fromRGB(255, 195, 85)
+    bindTr(tlpWarn, "Text", function() return "⚠ " .. tr("EXPERIMENTAL") end)
+    tlpWarn.ZIndex = 59; tlpWarn.Parent = tutLangPopup
+    Instance.new("UICorner", tlpWarn).CornerRadius = UDim.new(0, 4)
+
+    local tlpScroll = Instance.new("ScrollingFrame")
+    tlpScroll.Size = UDim2.new(1, -6, 1, -26); tlpScroll.Position = UDim2.new(0, 3, 0, 23)
+    tlpScroll.BackgroundTransparency = 1; tlpScroll.BorderSizePixel = 0
+    tlpScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y; tlpScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+    tlpScroll.ScrollBarThickness = 3; tlpScroll.ZIndex = 59; tlpScroll.Parent = tutLangPopup
+    local tlpLayout = Instance.new("UIListLayout", tlpScroll); tlpLayout.Padding = UDim.new(0, 2)
 
     local tutCloseBtn = Instance.new("TextButton")
     tutCloseBtn.Size = UDim2.new(0, 24, 0, 24); tutCloseBtn.Position = UDim2.new(1, -26, 0.5, -12)
@@ -5316,12 +6015,12 @@ UI.InitializeUI = function()
 
         local function refreshTutKeyUi()
             local k = (S.UIToggleKey and S.UIToggleKey ~= Enum.KeyCode.Unknown) and S.UIToggleKey or Enum.KeyCode.RightControl
-            if tutLang == "PT" then
-                keyPickBtn.Text = "Tecla Menu: [" .. k.Name .. "]"
-                keyConfirmBtn.Text = menuKeyConfirmed and ("Confirmado (" .. k.Name .. ") ✓") or ("Confirmar [" .. k.Name .. "]")
+            keyPickBtn.Text = tr("Menu Toggle Key") .. ": [" .. k.Name .. "]"
+            if menuKeyConfirmed then
+                keyConfirmBtn.Text = "✓ [" .. k.Name .. "]"
             else
-                keyPickBtn.Text = "Menu Key: [" .. k.Name .. "]"
-                keyConfirmBtn.Text = menuKeyConfirmed and ("Confirmed (" .. k.Name .. ") ✓") or ("Double-Check & Confirm")
+                local chrome = (VH.I18n and VH.I18n.getTutorialChrome and VH.I18n.getTutorialChrome())
+                keyConfirmBtn.Text = (chrome and chrome.lock) or "Double-Check & Confirm"
             end
             keyConfirmBtn.BackgroundColor3 = menuKeyConfirmed and Color3.fromRGB(36, 150, 86) or Color3.fromRGB(46, 204, 113)
             kcStroke.Color = menuKeyConfirmed and Color3.fromRGB(115, 245, 165) or Color3.fromRGB(70, 225, 138)
@@ -5541,22 +6240,46 @@ UI.InitializeUI = function()
     }
 
     renderTutStep = function()
+        tutLang = (VH.I18n and VH.I18n.getLanguage and VH.I18n.getLanguage()) or S.UILanguage or tutLang or "EN"
+        langBtn.Text = tutLang .. (tutLangPopup.Visible and " ▴" or " ▾")
+        local mode = nil
+        local titleStr, bodyStr, actionStr = "", "", nil
+        if VH.I18n and VH.I18n.getTutorialStepCopy then
+            local stepCopy, stepMode = VH.I18n.getTutorialStepCopy(currentTutStep)
+            mode = stepMode
+            titleStr = stepCopy.title or ""
+            bodyStr = stepCopy.body or ""
+            actionStr = stepCopy.action
+        end
         local st = TUT_STEPS[currentTutStep]
-        local copy = st[tutLang] or st.EN
-        stepBadge.Text = string.format("STEP %d / %d  •  SETUP & GUIDE", currentTutStep, #TUT_STEPS)
-        stepBadge.TextColor3 = State.currentThemeColor
-        stepHeading.Text = copy.title
-        stepDesc.Text = (type(copy.desc) == "function") and copy.desc() or copy.desc
+        if st then mode = st.customMode or mode end
 
-        local mode = st.customMode
+        if mode == "menuKey" then
+            local k = (S.UIToggleKey and S.UIToggleKey ~= Enum.KeyCode.Unknown) and S.UIToggleKey.Name or "RightControl"
+            bodyStr = bodyStr .. "\n[" .. k .. "] " .. (menuKeyConfirmed and "✓" or "!")
+        elseif mode == "uiScale" then
+            local vp = getViewportSize()
+            local multPct = math.round((S.UIScale or 1.0) * 100)
+            bodyStr = bodyStr .. string.format("\n%dx%d (%s)  •  %.0f%% (%d%%)", math.round(vp.X), math.round(vp.Y), isMobileDevice() and "Mobile" or "PC", getUIScale() * 100, multPct)
+        end
+
+        local chrome = (VH.I18n and VH.I18n.getTutorialChrome and VH.I18n.getTutorialChrome()) or {
+            guide = "WASOR v5.0  •  Quick Guide (Setup)", stepFmt = "STEP %d / %d  •  SETUP & GUIDE",
+            back = "< Back", next = "Next >", finish = "Finish", skip = "Don't show again", lock = "Confirm Key First"
+        }
+
+        stepBadge.Text = string.format(chrome.stepFmt, currentTutStep, #TUT_STEPS)
+        stepBadge.TextColor3 = State.currentThemeColor
+        stepHeading.Text = titleStr
+        stepDesc.Text = bodyStr
+
         tutKeyRow.Visible = (mode == "menuKey")
         tutScaleRow.Visible = (mode == "uiScale")
-        stepActionBtn.Visible = (mode == nil and copy.action ~= nil)
+        stepActionBtn.Visible = (mode == nil and actionStr ~= nil)
         if mode == "menuKey" and UI._tutRefreshKey then UI._tutRefreshKey() end
         if mode == "uiScale" and UI._tutRefreshScale then UI._tutRefreshScale() end
         if stepActionBtn.Visible then
-            local actText = (type(copy.action) == "function") and copy.action() or copy.action
-            stepActionBtn.Text = actText
+            stepActionBtn.Text = tostring(actionStr)
             stepActionBtn.BackgroundColor3 = State.currentThemeColor
         end
 
@@ -5564,27 +6287,73 @@ UI.InitializeUI = function()
         nextStepBtn.BackgroundColor3 = lockedNext and Color3.fromRGB(58, 62, 78) or State.currentThemeColor
         nextStepBtn.TextColor3 = lockedNext and Color3.fromRGB(165, 170, 185) or Color3.fromRGB(255, 255, 255)
         prevStepBtn.Visible = (currentTutStep > 1)
-        if tutLang == "PT" then
-            tutTitle.Text = "WASOR v5.0  •  Guia Rápido (Configuração)"
-            prevStepBtn.Text = "< Anterior"
-            skipTutBtn.Text = "Não mostrar novamente"
-            nextStepBtn.Text = lockedNext and "Confirme Primeiro" or ((currentTutStep == #TUT_STEPS) and "Concluir" or "Próximo >")
-        else
-            tutTitle.Text = "WASOR v5.0  •  Quick Guide (Setup)"
-            prevStepBtn.Text = "< Back"
-            skipTutBtn.Text = "Don't show again"
-            nextStepBtn.Text = lockedNext and "Confirm Key First" or ((currentTutStep == #TUT_STEPS) and "Finish" or "Next >")
-        end
+        tutTitle.Text = chrome.guide
+        prevStepBtn.Text = chrome.back
+        skipTutBtn.Text = chrome.skip
+        nextStepBtn.Text = lockedNext and chrome.lock or ((currentTutStep == #TUT_STEPS) and chrome.finish or chrome.next)
     end
 
-    langBtn.MouseButton1Click:Connect(function()
-        UI.playSound("click")
-        tutLang = (tutLang == "PT") and "EN" or "PT"
-        langBtn.Text = tutLang
-        S.TutorialLanguage = tutLang
-        VH.Config.saveConfig()
-        renderTutStep()
-    end)
+    do
+        local langs = (VH.I18n and VH.I18n.Languages) or {
+            { code = "EN", native = "English" }, { code = "PT", native = "Português" },
+            { code = "ES", native = "Español" }, { code = "RU", native = "Русский" },
+            { code = "IT", native = "Italiano" }, { code = "JA", native = "日本語" },
+            { code = "KO", native = "한국어" }, { code = "ZH", native = "中文" },
+            { code = "FR", native = "Français" }, { code = "DE", native = "Deutsch" }
+        }
+        local langRowBtns = {}
+        local function refreshPopupHighlight()
+            local cur = (VH.I18n and VH.I18n.getLanguage and VH.I18n.getLanguage()) or tutLang
+            for code, b in pairs(langRowBtns) do
+                local active = (code == cur)
+                b.BackgroundColor3 = active and State.currentThemeColor or Color3.fromRGB(22, 24, 34)
+                b.TextColor3 = active and Color3.fromRGB(255, 255, 255) or PALETTE.TextMain
+            end
+        end
+        for _, info in ipairs(langs) do
+            local optBtn = Instance.new("TextButton")
+            optBtn.Size = UDim2.new(1, 0, 0, 20)
+            optBtn.BackgroundColor3 = Color3.fromRGB(22, 24, 34)
+            optBtn.BorderSizePixel = 0; optBtn.AutoButtonColor = false
+            optBtn.Font = Enum.Font.GothamBold; optBtn.TextSize = 9.5
+            optBtn.TextXAlignment = Enum.TextXAlignment.Left
+            optBtn.Text = string.format(" [%s] %s", info.code, info.native)
+            optBtn.ZIndex = 60; optBtn.Parent = tlpScroll
+            Instance.new("UICorner", optBtn).CornerRadius = UDim.new(0, 4)
+            langRowBtns[info.code] = optBtn
+            optBtn.MouseButton1Click:Connect(function()
+                UI.playSound("click")
+                tutLang = info.code
+                S.LanguageChosen = true
+                if VH.I18n and VH.I18n.setLanguage then
+                    VH.I18n.setLanguage(info.code, true)
+                else
+                    S.TutorialLanguage = info.code
+                    S.UILanguage = info.code
+                    VH.Config.saveConfig()
+                end
+                tutLangPopup.Visible = false
+                refreshPopupHighlight()
+                renderTutStep()
+                UI.updateHUDArrayList()
+            end)
+        end
+        langBtn.MouseButton1Click:Connect(function()
+            UI.playSound("click")
+            tutLangPopup.Visible = not tutLangPopup.Visible
+            refreshPopupHighlight()
+            langBtn.Text = tutLang .. (tutLangPopup.Visible and " ▴" or " ▾")
+        end)
+        if VH.I18n and VH.I18n.onLanguageChanged then
+            VH.I18n.onLanguageChanged(function(code)
+                tutLang = code
+                refreshPopupHighlight()
+                if tutorialPanel and tutorialPanel.Visible then
+                    renderTutStep()
+                end
+            end)
+        end
+    end
 
     stepActionBtn.MouseButton1Click:Connect(function()
         UI.playSound("click")
@@ -5684,7 +6453,7 @@ UI.InitializeUI = function()
                     local isSelectMode = (State.S.ModuleDisableMode == true)
                     local style = State.S.DisabledModuleStyle or "Greyish"
                     local hiddenByDisable = (isDisabled and style == "Invisible" and not isSelectMode)
-                    local matches = (query == "") or (modName:lower():find(query, 1, true) ~= nil)
+                    local matches = (query == "") or (modName:lower():find(query, 1, true) ~= nil) or (tr(modName):lower():find(query, 1, true) ~= nil)
                     local showMod = matches and not hiddenByDisable
                     child.Visible = showMod
                     if showMod then hasVisibleModule = true end
@@ -5818,13 +6587,13 @@ UI.InitializeUI = function()
         mTitle.Size = UDim2.new(1, -44, 1, 0); mTitle.Position = UDim2.new(0, 34, 0, 0)
         mTitle.BackgroundTransparency = 1; mTitle.Font = Enum.Font.GothamBold; mTitle.TextSize = 12
         mTitle.TextColor3 = Color3.fromRGB(255, 255, 255); mTitle.TextXAlignment = Enum.TextXAlignment.Left
-        mTitle.Text = "WASOR v5.0  •  UI Style & Transparency"; mTitle.ZIndex = 73; mTitle.Parent = mHeader
+        bindTr(mTitle, "Text", "WASOR v5.0  •  UI Style & Transparency"); mTitle.ZIndex = 73; mTitle.Parent = mHeader
 
         local mSub = Instance.new("TextLabel")
         mSub.Size = UDim2.new(1, -32, 0, 26); mSub.Position = UDim2.new(0, 16, 0, 44)
         mSub.BackgroundTransparency = 1; mSub.Font = Enum.Font.GothamMedium; mSub.TextSize = 11
         mSub.TextColor3 = PALETTE.TextMuted; mSub.TextXAlignment = Enum.TextXAlignment.Left
-        mSub.Text = "Choose your preferred panel style (changeable anytime in Settings -> UI):"
+        bindTr(mSub, "Text", "Choose your preferred panel style (changeable anytime in Settings -> UI):")
         mSub.ZIndex = 72; mSub.Parent = modal
 
         local cardsRow = Instance.new("Frame")
@@ -5846,7 +6615,7 @@ UI.InitializeUI = function()
             badge.Size = UDim2.new(0, 66, 0, 16); badge.Position = UDim2.new(1, -74, 0, 8)
             badge.BackgroundColor3 = Color3.fromRGB(46, 204, 113); badge.BorderSizePixel = 0
             badge.Font = Enum.Font.GothamBold; badge.TextSize = 8.5; badge.TextColor3 = Color3.fromRGB(255, 255, 255)
-            badge.Text = "SELECTED"; badge.ZIndex = 76; badge.Parent = card
+            bindTr(badge, "Text", "SELECTED"); badge.ZIndex = 76; badge.Parent = card
             Instance.new("UICorner", badge).CornerRadius = UDim.new(1, 0)
 
             local mock = Instance.new("Frame")
@@ -5885,19 +6654,19 @@ UI.InitializeUI = function()
             cTitle.Size = UDim2.new(1, -18, 0, 20); cTitle.Position = UDim2.new(0, 9, 0, 120)
             cTitle.BackgroundTransparency = 1; cTitle.Font = Enum.Font.GothamBold; cTitle.TextSize = 12.5
             cTitle.TextColor3 = Color3.fromRGB(246, 248, 255); cTitle.TextXAlignment = Enum.TextXAlignment.Left
-            cTitle.Text = titleText; cTitle.ZIndex = 74; cTitle.Parent = card
+            bindTr(cTitle, "Text", titleText); cTitle.ZIndex = 74; cTitle.Parent = card
 
             local cTag = Instance.new("TextLabel")
             cTag.Size = UDim2.new(1, -18, 0, 14); cTag.Position = UDim2.new(0, 9, 0, 140)
             cTag.BackgroundTransparency = 1; cTag.Font = Enum.Font.GothamBold; cTag.TextSize = 9.5
             cTag.TextColor3 = Color3.fromRGB(46, 204, 113); cTag.TextXAlignment = Enum.TextXAlignment.Left
-            cTag.Text = tagText; cTag.ZIndex = 74; cTag.Parent = card
+            bindTr(cTag, "Text", tagText); cTag.ZIndex = 74; cTag.Parent = card
 
             local cDesc = Instance.new("TextLabel")
             cDesc.Size = UDim2.new(1, -18, 0, 44); cDesc.Position = UDim2.new(0, 9, 0, 158)
             cDesc.BackgroundTransparency = 1; cDesc.Font = Enum.Font.Gotham; cDesc.TextSize = 10
             cDesc.TextColor3 = PALETTE.TextMuted; cDesc.TextXAlignment = Enum.TextXAlignment.Left; cDesc.TextYAlignment = Enum.TextYAlignment.Top
-            cDesc.TextWrapped = true; cDesc.Text = descText; cDesc.ZIndex = 74; cDesc.Parent = card
+            cDesc.TextWrapped = true; bindTr(cDesc, "Text", descText); cDesc.ZIndex = 74; cDesc.Parent = card
 
             return { card = card, stroke = cs, badge = badge, mode = modeKey }
         end
@@ -5930,7 +6699,7 @@ UI.InitializeUI = function()
         confirmBtn.Size = UDim2.new(1, -32, 0, 38); confirmBtn.Position = UDim2.new(0, 16, 1, -52)
         confirmBtn.BackgroundColor3 = Color3.fromRGB(46, 204, 113); confirmBtn.BorderSizePixel = 0; confirmBtn.AutoButtonColor = false
         confirmBtn.Font = Enum.Font.GothamBold; confirmBtn.TextSize = 12; confirmBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-        confirmBtn.Text = "Confirm Style & Continue  >"
+        bindTr(confirmBtn, "Text", "Confirm Style & Continue  >")
         confirmBtn.ZIndex = 73; confirmBtn.Parent = modal
         Instance.new("UICorner", confirmBtn).CornerRadius = UDim.new(0, 6)
         confirmBtn.MouseEnter:Connect(function() confirmBtn.BackgroundColor3 = Color3.fromRGB(58, 220, 125) end)
@@ -5976,11 +6745,747 @@ UI.InitializeUI = function()
         end
     end
 
+    local showMobileSetupPrompt, runMobileSetupStep
+    local activeMobileSetupModal = nil
+
+    showMobileSetupPrompt = function(opts)
+        opts = opts or {}
+        local onDone = opts.onDone
+        local forceOpen = (opts.forceOpen == true)
+        if activeMobileSetupModal and activeMobileSetupModal.Parent then
+            if onDone then pcall(onDone) end
+            return
+        end
+
+        modalBlurCount = modalBlurCount + 1
+        UI.updateMenuBlur()
+
+        local vp = getViewportSize()
+        local sc = math.max(0.5, getUIScale())
+        local virtW, virtH = vp.X / sc, vp.Y / sc
+        local mw = math.min(516, math.max(304, math.floor(virtW - 22)))
+        local mh = math.min(448, math.max(304, math.floor(virtH - 22)))
+
+        local mobShield = Instance.new("TextButton")
+        mobShield.Name = "MobileSetupShield"
+        mobShield.Size = UDim2.new(1, 0, 1, 0)
+        mobShield.BackgroundColor3 = Color3.fromRGB(4, 5, 10)
+        mobShield.BackgroundTransparency = 0.54
+        mobShield.BorderSizePixel = 0; mobShield.AutoButtonColor = false; mobShield.Text = ""; mobShield.Modal = true
+        mobShield.ZIndex = 69; mobShield.Parent = screenGui
+
+        local cursorConn = nil
+        pcall(function() Services.UserInputService.MouseBehavior = Enum.MouseBehavior.Default end)
+        cursorConn = Services.RunService.RenderStepped:Connect(function()
+            if Services.UserInputService and Services.UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
+                Services.UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+            end
+        end)
+
+        local mobFrame = Instance.new("Frame")
+        mobFrame.Name = "MobileCompatibilitySetupModal"
+        mobFrame.Size = UDim2.new(0, mw, 0, mh)
+        mobFrame.Position = UDim2.new(0, math.max(11, math.floor(virtW / 2 - mw / 2)), 0, math.max(12, math.floor(virtH / 2 - mh / 2)))
+        mobFrame.BackgroundColor3 = getGalaxyBgColor(); mobFrame.BorderSizePixel = 0; mobFrame.ClipsDescendants = true
+        mobFrame.ZIndex = 70; mobFrame.Parent = screenGui
+        activeMobileSetupModal = mobFrame
+        Instance.new("UICorner", mobFrame).CornerRadius = UDim.new(0, 10)
+        local mfStroke = Instance.new("UIStroke", mobFrame); mfStroke.Color = Color3.fromRGB(68, 72, 98); mfStroke.Thickness = 1.2
+        attachCarbonBackground(mobFrame, 71, 0.22, 0.34, 36)
+
+        do
+            local starHolder = Instance.new("Frame")
+            starHolder.Size = UDim2.fromScale(1, 1); starHolder.BackgroundTransparency = 1; starHolder.ZIndex = 71; starHolder.Parent = mobFrame
+            local starCols = { Color3.fromRGB(255, 255, 255), Color3.fromRGB(165, 220, 255), Color3.fromRGB(190, 155, 255) }
+            for i = 1, 16 do
+                local st = Instance.new("Frame")
+                st.Size = UDim2.new(0, (i % 3 == 0) and 2 or 1, 0, (i % 3 == 0) and 2 or 1)
+                st.Position = UDim2.new(math.random(), 0, math.random(), 0)
+                st.BackgroundColor3 = starCols[(i % #starCols) + 1]
+                st.BackgroundTransparency = 0.32; st.BorderSizePixel = 0
+                Instance.new("UICorner", st).CornerRadius = UDim.new(1, 0)
+                st.Parent = starHolder
+            end
+        end
+
+        local mHeader = Instance.new("Frame")
+        mHeader.Size = UDim2.new(1, 0, 0, 36); mHeader.BackgroundColor3 = getGalaxyBgColor()
+        mHeader.BorderSizePixel = 0; mHeader.ZIndex = 72; mHeader.Parent = mobFrame
+        Instance.new("UICorner", mHeader).CornerRadius = UDim.new(0, 10)
+        local mGrad = Instance.new("UIGradient", mHeader)
+        mGrad.Color = ColorSequence.new(Color3.fromRGB(130, 80, 255), Color3.fromRGB(0, 210, 255))
+        mGrad.Transparency = NumberSequence.new(0.24)
+        local mHide = Instance.new("Frame")
+        mHide.Size = UDim2.new(1, 0, 0, 9); mHide.Position = UDim2.new(0, 0, 1, -9)
+        mHide.BackgroundColor3 = Color3.fromRGB(12, 13, 22); mHide.BorderSizePixel = 0; mHide.ZIndex = 72; mHide.Parent = mHeader
+
+        local mTitle = Instance.new("TextLabel")
+        mTitle.Size = UDim2.new(1, -46, 1, 0); mTitle.Position = UDim2.new(0, 14, 0, 0)
+        mTitle.BackgroundTransparency = 1; mTitle.Font = Enum.Font.GothamBold; mTitle.TextSize = 12
+        mTitle.TextColor3 = Color3.fromRGB(255, 255, 255); mTitle.TextXAlignment = Enum.TextXAlignment.Left
+        mTitle.TextTruncate = Enum.TextTruncate.AtEnd
+        bindTr(mTitle, "Text", "WASOR v5.0  •  Mobile Compatibility & Setup")
+        mTitle.ZIndex = 73; mTitle.Parent = mHeader
+
+        local function closeMobileModal(triggerDone)
+            if cursorConn then cursorConn:Disconnect(); cursorConn = nil end
+            activeMobileSetupModal = nil
+            modalBlurCount = math.max(0, modalBlurCount - 1)
+            if mobShield and mobShield.Parent then mobShield:Destroy() end
+            if mobFrame and mobFrame.Parent then mobFrame:Destroy() end
+            UI.updateMenuBlur()
+            if triggerDone and onDone then pcall(onDone) end
+        end
+
+        if forceOpen then
+            local xBtn = Instance.new("TextButton")
+            xBtn.Size = UDim2.new(0, 26, 0, 26); xBtn.Position = UDim2.new(1, -30, 0.5, -13)
+            xBtn.BackgroundTransparency = 1; xBtn.Font = Enum.Font.GothamBold; xBtn.TextSize = 12
+            xBtn.TextColor3 = Color3.fromRGB(235, 238, 250); xBtn.Text = "X"
+            xBtn.ZIndex = 74; xBtn.Parent = mHeader
+            xBtn.MouseButton1Click:Connect(function()
+                UI.playSound("click")
+                closeMobileModal(false)
+            end)
+        end
+
+        -- Read initial selection defaults cleanly
+        local legacyDelta = nil
+        pcall(function()
+            if readfile and isfile and isfile("WASOR_Cache/delta_kb_prompt.txt") then
+                legacyDelta = string.lower(tostring(readfile("WASOR_Cache/delta_kb_prompt.txt") or ""))
+            end
+        end)
+        local wantDeltaKb
+        if S.MobilePromptRememberMode == "remember" then
+            wantDeltaKb = (S.DeltaKeyboardRemembered == true)
+        elseif legacyDelta == "yes" then
+            wantDeltaKb = true
+        elseif legacyDelta == "no" then
+            wantDeltaKb = false
+        else
+            wantDeltaKb = isIdentifiedAsMobile()
+        end
+
+        local wantFloatingBinds
+        if S.MobilePromptRememberMode == "remember" and S.MobileFloatingRemembered ~= nil then
+            wantFloatingBinds = (S.MobileFloatingRemembered == true)
+        elseif S.MobileFloatingBindsEnabled ~= nil and S.MobileBindsUserOverride ~= nil then
+            wantFloatingBinds = (S.MobileFloatingBindsEnabled == true)
+        else
+            wantFloatingBinds = (S.MobileFloatingBindsEnabled == true) or isIdentifiedAsMobile()
+        end
+        local selectedInputMode = S.MobileInputMode
+        if selectedInputMode ~= "keyboard" and selectedInputMode ~= "modules" and selectedInputMode ~= "both" then
+            if wantDeltaKb and wantFloatingBinds then selectedInputMode = "both"
+            elseif wantFloatingBinds then selectedInputMode = "modules"
+            else selectedInputMode = "keyboard" end
+        end
+        local openMenuAfterConfirm = wantFloatingBinds
+
+        -- Screen 1 Container
+        local step1Frame = Instance.new("Frame")
+        step1Frame.Size = UDim2.new(1, 0, 1, -38); step1Frame.Position = UDim2.new(0, 0, 0, 38)
+        step1Frame.BackgroundTransparency = 1; step1Frame.ZIndex = 72; step1Frame.Parent = mobFrame
+
+        local bodyScroll = Instance.new("ScrollingFrame")
+        bodyScroll.Size = UDim2.new(1, -24, 1, -96); bodyScroll.Position = UDim2.new(0, 12, 0, 4)
+        bodyScroll.BackgroundTransparency = 1; bodyScroll.BorderSizePixel = 0
+        bodyScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y; bodyScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+        bodyScroll.ScrollBarThickness = 3; bodyScroll.ZIndex = 72; bodyScroll.Parent = step1Frame
+        local bLayout = Instance.new("UIListLayout", bodyScroll); bLayout.Padding = UDim.new(0, 7)
+
+        local introLbl = Instance.new("TextLabel")
+        introLbl.Size = UDim2.new(1, 0, 0, 0); introLbl.AutomaticSize = Enum.AutomaticSize.Y
+        introLbl.BackgroundTransparency = 1; introLbl.Font = Enum.Font.GothamMedium; introLbl.TextSize = 10.5
+        introLbl.TextColor3 = Color3.fromRGB(228, 232, 246); introLbl.TextWrapped = true; introLbl.TextXAlignment = Enum.TextXAlignment.Left
+        bindTr(introLbl, "Text", function()
+            return isIdentifiedAsMobile()
+                and string.format("📱 %s  •  %s", tr("You were identified as a Mobile player. Select which helpers you want enabled:"), executorName)
+                or string.format("💻 PC Mode (%s)  •  %s", executorName, tr("Select control mode (Keyboard, Modules Only, or Both):"))
+        end)
+        introLbl.ZIndex = 73; introLbl.Parent = bodyScroll
+
+        local expBanner = Instance.new("Frame")
+        expBanner.Size = UDim2.new(1, 0, 0, 0); expBanner.AutomaticSize = Enum.AutomaticSize.Y
+        expBanner.BackgroundColor3 = Color3.fromRGB(58, 38, 12); expBanner.BackgroundTransparency = 0.22
+        expBanner.BorderSizePixel = 0; expBanner.ZIndex = 73; expBanner.Parent = bodyScroll
+        Instance.new("UICorner", expBanner).CornerRadius = UDim.new(0, 6)
+        local ebStroke = Instance.new("UIStroke", expBanner); ebStroke.Color = Color3.fromRGB(245, 175, 65); ebStroke.Thickness = 1; ebStroke.Transparency = 0.35
+        local ebPad = Instance.new("UIPadding", expBanner); ebPad.PaddingTop = UDim.new(0, 6); ebPad.PaddingBottom = UDim.new(0, 6); ebPad.PaddingLeft = UDim.new(0, 8); ebPad.PaddingRight = UDim.new(0, 8)
+        local expTxt = Instance.new("TextLabel")
+        expTxt.Size = UDim2.new(1, 0, 0, 0); expTxt.AutomaticSize = Enum.AutomaticSize.Y
+        expTxt.BackgroundTransparency = 1; expTxt.Font = Enum.Font.GothamBold; expTxt.TextSize = 9.8
+        expTxt.TextColor3 = Color3.fromRGB(255, 205, 110); expTxt.TextWrapped = true; expTxt.TextXAlignment = Enum.TextXAlignment.Left
+        bindTr(expTxt, "Text", isIdentifiedAsMobile()
+            and "⚠ EXPERIMENTAL: Mobile tools (Delta Keyboard / Floating Binds) and UI Translations are experimental."
+            or "⚠ WARNING (PC): Mobile Floating Binds is made for Mobile & EXPERIMENTAL — it CAN BREAK on PC. Keyboard is strongly recommended on PC!")
+        expTxt.ZIndex = 74; expTxt.Parent = expBanner
+
+        -- 3-Way Input Mode Selector (Keyboard | Modules Only | Both)
+        local modeRow = Instance.new("Frame")
+        modeRow.Size = UDim2.new(1, 0, 0, 32); modeRow.BackgroundTransparency = 1; modeRow.ZIndex = 73; modeRow.Parent = bodyScroll
+        local mrLay = Instance.new("UIListLayout", modeRow); mrLay.FillDirection = Enum.FillDirection.Horizontal; mrLay.Padding = UDim.new(0, 6)
+
+        local modeBtns = {}
+        local syncDeltaCardFn, syncFloatingCardFn, syncOpenAfterFn
+        local function applyPromptModeSelection(modeId)
+            selectedInputMode = modeId
+            if modeId == "keyboard" then
+                wantDeltaKb = true
+                wantFloatingBinds = false
+            elseif modeId == "modules" then
+                wantDeltaKb = false
+                wantFloatingBinds = true
+            else
+                wantDeltaKb = true
+                wantFloatingBinds = true
+            end
+            openMenuAfterConfirm = wantFloatingBinds
+            for _, mb in ipairs(modeBtns) do
+                local active = (mb.id == selectedInputMode)
+                mb.btn.BackgroundColor3 = active and (mb.id == "keyboard" and Color3.fromRGB(34, 96, 60) or State.currentThemeColor:Lerp(Color3.fromRGB(16, 18, 28), 0.45)) or Color3.fromRGB(16, 18, 28)
+                mb.stroke.Color = active and (mb.id == "keyboard" and Color3.fromRGB(46, 204, 113) or State.currentThemeColor) or Color3.fromRGB(52, 56, 74)
+                mb.btn.TextColor3 = active and Color3.fromRGB(255, 255, 255) or PALETTE.TextMuted
+            end
+            if syncDeltaCardFn then syncDeltaCardFn(wantDeltaKb) end
+            if syncFloatingCardFn then syncFloatingCardFn(wantFloatingBinds) end
+            if syncOpenAfterFn then syncOpenAfterFn() end
+        end
+
+        local modeDefs = {
+            { id = "keyboard", key = isIdentifiedAsMobile() and "Keyboard" or "Keyboard (Recommended)" },
+            { id = "modules",  key = "Modules Only" },
+            { id = "both",     key = "Both" }
+        }
+        for _, md in ipairs(modeDefs) do
+            local mb = Instance.new("TextButton")
+            mb.Size = UDim2.new(0.333, -4, 1, 0); mb.BorderSizePixel = 0; mb.AutoButtonColor = false
+            mb.Font = Enum.Font.GothamBold; mb.TextSize = 9.5; mb.TextWrapped = true
+            bindTr(mb, "Text", md.key); mb.ZIndex = 74; mb.Parent = modeRow
+            Instance.new("UICorner", mb).CornerRadius = UDim.new(0, 6)
+            local ms = Instance.new("UIStroke", mb); ms.Thickness = 1.3
+            table.insert(modeBtns, { id = md.id, btn = mb, stroke = ms })
+            mb.MouseButton1Click:Connect(function()
+                UI.playSound("click")
+                applyPromptModeSelection(md.id)
+            end)
+        end
+
+        local function buildToggleOptionCard(titleKey, descKey, initState, onChanged)
+            local card = Instance.new("TextButton")
+            card.Size = UDim2.new(1, 0, 0, 56); card.BackgroundColor3 = Color3.fromRGB(16, 18, 28)
+            card.BackgroundTransparency = 0.14; card.BorderSizePixel = 0; card.AutoButtonColor = false; card.Text = ""
+            card.ZIndex = 73; card.Parent = bodyScroll
+            Instance.new("UICorner", card).CornerRadius = UDim.new(0, 7)
+            local st = Instance.new("UIStroke", card); st.Thickness = 1.2
+
+            local tLbl = Instance.new("TextLabel")
+            tLbl.Size = UDim2.new(1, -76, 0, 20); tLbl.Position = UDim2.new(0, 10, 0, 6)
+            tLbl.BackgroundTransparency = 1; tLbl.Font = Enum.Font.GothamBold; tLbl.TextSize = 11
+            tLbl.TextColor3 = Color3.fromRGB(246, 248, 255); tLbl.TextXAlignment = Enum.TextXAlignment.Left; tLbl.TextTruncate = Enum.TextTruncate.AtEnd
+            bindTr(tLbl, "Text", titleKey); tLbl.ZIndex = 74; tLbl.Parent = card
+
+            local dLbl = Instance.new("TextLabel")
+            dLbl.Size = UDim2.new(1, -76, 0, 24); dLbl.Position = UDim2.new(0, 10, 0, 26)
+            dLbl.BackgroundTransparency = 1; dLbl.Font = Enum.Font.Gotham; dLbl.TextSize = 9.5
+            dLbl.TextColor3 = PALETTE.TextMuted; dLbl.TextXAlignment = Enum.TextXAlignment.Left; dLbl.TextYAlignment = Enum.TextYAlignment.Top
+            dLbl.TextWrapped = true; bindTr(dLbl, "Text", descKey); dLbl.ZIndex = 74; dLbl.Parent = card
+
+            local pill = Instance.new("Frame")
+            pill.Size = UDim2.new(0, 52, 0, 24); pill.Position = UDim2.new(1, -62, 0.5, -12)
+            pill.BorderSizePixel = 0; pill.ZIndex = 74; pill.Parent = card
+            Instance.new("UICorner", pill).CornerRadius = UDim.new(1, 0)
+            local pillTxt = Instance.new("TextLabel")
+            pillTxt.Size = UDim2.fromScale(1, 1); pillTxt.BackgroundTransparency = 1; pillTxt.Font = Enum.Font.GothamBold; pillTxt.TextSize = 10
+            pillTxt.TextColor3 = Color3.fromRGB(255, 255, 255); pillTxt.ZIndex = 75; pillTxt.Parent = pill
+
+            local val = initState
+            local function syncCard(newVal)
+                if newVal ~= nil then val = (newVal == true) end
+                st.Color = val and Color3.fromRGB(46, 204, 113) or Color3.fromRGB(54, 58, 76)
+                card.BackgroundColor3 = val and Color3.fromRGB(20, 28, 36) or Color3.fromRGB(16, 18, 28)
+                pill.BackgroundColor3 = val and Color3.fromRGB(46, 204, 113) or Color3.fromRGB(46, 50, 66)
+                pillTxt.Text = val and "ON ✓" or "OFF"
+            end
+            syncCard()
+            card.MouseButton1Click:Connect(function()
+                UI.playSound("click")
+                val = not val
+                syncCard()
+                onChanged(val)
+            end)
+            return syncCard
+        end
+
+        local function syncModeFromToggles()
+            if wantDeltaKb and wantFloatingBinds then selectedInputMode = "both"
+            elseif wantFloatingBinds then selectedInputMode = "modules"
+            else selectedInputMode = "keyboard" end
+            for _, mb in ipairs(modeBtns) do
+                local active = (mb.id == selectedInputMode)
+                mb.btn.BackgroundColor3 = active and (mb.id == "keyboard" and Color3.fromRGB(34, 96, 60) or State.currentThemeColor:Lerp(Color3.fromRGB(16, 18, 28), 0.45)) or Color3.fromRGB(16, 18, 28)
+                mb.stroke.Color = active and (mb.id == "keyboard" and Color3.fromRGB(46, 204, 113) or State.currentThemeColor) or Color3.fromRGB(52, 56, 74)
+                mb.btn.TextColor3 = active and Color3.fromRGB(255, 255, 255) or PALETTE.TextMuted
+            end
+        end
+
+        syncDeltaCardFn = buildToggleOptionCard("Delta Keyboard (Virtual Touch Keyboard)", "External virtual keyboard helpful for games/modules requiring keyboard keys.", wantDeltaKb, function(v)
+            wantDeltaKb = v
+            syncModeFromToggles()
+        end)
+        syncFloatingCardFn = buildToggleOptionCard("Mobile Floating Binds (WASOR Touch Buttons)", "Native draggable touch shortcuts & bottom Galaxy dock for quick module toggles.", wantFloatingBinds, function(v)
+            wantFloatingBinds = v
+            syncModeFromToggles()
+        end)
+
+        -- Checkbox row: Open Mobile Menu after confirming
+        local openAfterRow = Instance.new("TextButton")
+        openAfterRow.Size = UDim2.new(1, 0, 0, 26); openAfterRow.BackgroundColor3 = Color3.fromRGB(16, 18, 28); openAfterRow.BackgroundTransparency = 0.2
+        openAfterRow.BorderSizePixel = 0; openAfterRow.AutoButtonColor = false; openAfterRow.Text = ""; openAfterRow.ZIndex = 73; openAfterRow.Parent = bodyScroll
+        Instance.new("UICorner", openAfterRow).CornerRadius = UDim.new(0, 6)
+        local oarBox = Instance.new("Frame"); oarBox.Size = UDim2.new(0, 15, 0, 15); oarBox.Position = UDim2.new(0, 8, 0.5, -7); oarBox.BorderSizePixel = 0; oarBox.ZIndex = 74; oarBox.Parent = openAfterRow
+        Instance.new("UICorner", oarBox).CornerRadius = UDim.new(0, 4)
+        local oarMark = Instance.new("TextLabel"); oarMark.Size = UDim2.fromScale(1, 1); oarMark.BackgroundTransparency = 1; oarMark.Font = Enum.Font.GothamBold; oarMark.TextSize = 11; oarMark.TextColor3 = Color3.fromRGB(255, 255, 255); oarMark.Text = "✓"; oarMark.ZIndex = 75; oarMark.Parent = oarBox
+        local oarTxt = Instance.new("TextLabel"); oarTxt.Size = UDim2.new(1, -34, 1, 0); oarTxt.Position = UDim2.new(0, 30, 0, 0); oarTxt.BackgroundTransparency = 1; oarTxt.Font = Enum.Font.GothamMedium; oarTxt.TextSize = 10; oarTxt.TextColor3 = Color3.fromRGB(220, 224, 240); oarTxt.TextXAlignment = Enum.TextXAlignment.Left
+        bindTr(oarTxt, "Text", "Open Mobile Menu after confirming"); oarTxt.ZIndex = 74; oarTxt.Parent = openAfterRow
+        local function syncOpenAfter()
+            oarBox.BackgroundColor3 = openMenuAfterConfirm and State.currentThemeColor or Color3.fromRGB(36, 40, 56)
+            oarMark.Visible = openMenuAfterConfirm
+        end
+        syncOpenAfterFn = syncOpenAfter
+        syncOpenAfter()
+        syncModeFromToggles()
+        openAfterRow.MouseButton1Click:Connect(function()
+            UI.playSound("click"); openMenuAfterConfirm = not openMenuAfterConfirm; syncOpenAfter()
+        end)
+
+        local editHintBox = Instance.new("Frame")
+        editHintBox.Size = UDim2.new(1, 0, 0, 0); editHintBox.AutomaticSize = Enum.AutomaticSize.Y
+        editHintBox.BackgroundColor3 = Color3.fromRGB(22, 26, 42); editHintBox.BackgroundTransparency = 0.2; editHintBox.BorderSizePixel = 0
+        editHintBox.ZIndex = 73; editHintBox.Parent = bodyScroll
+        Instance.new("UICorner", editHintBox).CornerRadius = UDim.new(0, 6)
+        local ehPad = Instance.new("UIPadding", editHintBox); ehPad.PaddingTop = UDim.new(0, 5); ehPad.PaddingBottom = UDim.new(0, 5); ehPad.PaddingLeft = UDim.new(0, 8); ehPad.PaddingRight = UDim.new(0, 8)
+        local editHintLbl = Instance.new("TextLabel")
+        editHintLbl.Size = UDim2.new(1, 0, 0, 0); editHintLbl.AutomaticSize = Enum.AutomaticSize.Y
+        editHintLbl.BackgroundTransparency = 1; editHintLbl.Font = Enum.Font.Gotham; editHintLbl.TextSize = 9.5
+        editHintLbl.TextColor3 = Color3.fromRGB(160, 210, 255); editHintLbl.TextWrapped = true; editHintLbl.TextXAlignment = Enum.TextXAlignment.Left
+        bindTr(editHintLbl, "Text", "Edit / Remember / Forget anytime later in Misc -> Mobile Floating Binds or Settings -> System & Config.")
+        editHintLbl.ZIndex = 74; editHintLbl.Parent = editHintBox
+
+        -- Step 1 Footer Buttons
+        local footerFrame = Instance.new("Frame")
+        footerFrame.Size = UDim2.new(1, -24, 0, 78); footerFrame.Position = UDim2.new(0, 12, 1, -86)
+        footerFrame.BackgroundTransparency = 1; footerFrame.ZIndex = 72; footerFrame.Parent = step1Frame
+
+        local function makeActionBtn(txtKey, pos, size, bgCol, onClick)
+            local b = Instance.new("TextButton")
+            b.Size = size; b.Position = pos; b.BackgroundColor3 = bgCol; b.BorderSizePixel = 0; b.AutoButtonColor = false
+            b.Font = Enum.Font.GothamBold; b.TextSize = 10; b.TextColor3 = Color3.fromRGB(255, 255, 255); b.TextWrapped = true
+            bindTr(b, "Text", txtKey); b.ZIndex = 73; b.Parent = footerFrame
+            Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+            b.MouseButton1Click:Connect(function() UI.playSound("click"); onClick() end)
+            return b
+        end
+
+        -- Screen 2 Container (Double-Check Confirmation)
+        local step2Frame = Instance.new("Frame")
+        step2Frame.Size = UDim2.new(1, -24, 1, -48); step2Frame.Position = UDim2.new(0, 12, 0, 42)
+        step2Frame.BackgroundTransparency = 1; step2Frame.Visible = false; step2Frame.ZIndex = 72; step2Frame.Parent = mobFrame
+
+        local dcTitle = Instance.new("TextLabel")
+        dcTitle.Size = UDim2.new(1, 0, 0, 22); dcTitle.BackgroundTransparency = 1; dcTitle.Font = Enum.Font.GothamBold; dcTitle.TextSize = 12.5
+        dcTitle.TextColor3 = Color3.fromRGB(255, 210, 95); dcTitle.TextXAlignment = Enum.TextXAlignment.Left
+        bindTr(dcTitle, "Text", "Double-Check Confirmation"); dcTitle.ZIndex = 73; dcTitle.Parent = step2Frame
+
+        local dcSub = Instance.new("TextLabel")
+        dcSub.Size = UDim2.new(1, 0, 0, 26); dcSub.Position = UDim2.new(0, 0, 0, 24)
+        dcSub.BackgroundTransparency = 1; dcSub.Font = Enum.Font.GothamMedium; dcSub.TextSize = 10
+        dcSub.TextColor3 = PALETTE.TextMuted; dcSub.TextXAlignment = Enum.TextXAlignment.Left; dcSub.TextWrapped = true
+        bindTr(dcSub, "Text", "Please review & confirm your choice so it is intentionally applied:"); dcSub.ZIndex = 73; dcSub.Parent = step2Frame
+
+        local dcSummaryCard = Instance.new("Frame")
+        dcSummaryCard.Size = UDim2.new(1, 0, 1, -104); dcSummaryCard.Position = UDim2.new(0, 0, 0, 54)
+        dcSummaryCard.BackgroundColor3 = Color3.fromRGB(16, 18, 28); dcSummaryCard.BackgroundTransparency = 0.12; dcSummaryCard.BorderSizePixel = 0
+        dcSummaryCard.ZIndex = 73; dcSummaryCard.Parent = step2Frame
+        Instance.new("UICorner", dcSummaryCard).CornerRadius = UDim.new(0, 8)
+        local dcStroke = Instance.new("UIStroke", dcSummaryCard); dcStroke.Color = Color3.fromRGB(72, 78, 108); dcStroke.Thickness = 1.2
+        local dcSummaryLbl = Instance.new("TextLabel")
+        dcSummaryLbl.Size = UDim2.new(1, -20, 1, -16); dcSummaryLbl.Position = UDim2.new(0, 10, 0, 8)
+        dcSummaryLbl.BackgroundTransparency = 1; dcSummaryLbl.Font = Enum.Font.GothamMedium; dcSummaryLbl.TextSize = 11
+        dcSummaryLbl.TextColor3 = Color3.fromRGB(240, 244, 255); dcSummaryLbl.TextXAlignment = Enum.TextXAlignment.Left; dcSummaryLbl.TextYAlignment = Enum.TextYAlignment.Top
+        dcSummaryLbl.TextWrapped = true; dcSummaryLbl.RichText = true; dcSummaryLbl.ZIndex = 74; dcSummaryLbl.Parent = dcSummaryCard
+
+        local dcBackBtn = Instance.new("TextButton")
+        dcBackBtn.Size = UDim2.new(0.48, 0, 0, 36); dcBackBtn.Position = UDim2.new(0, 0, 1, -38)
+        dcBackBtn.BackgroundColor3 = Color3.fromRGB(40, 44, 58); dcBackBtn.BorderSizePixel = 0; dcBackBtn.AutoButtonColor = false
+        dcBackBtn.Font = Enum.Font.GothamBold; dcBackBtn.TextSize = 11; dcBackBtn.TextColor3 = Color3.fromRGB(235, 238, 250)
+        bindTr(dcBackBtn, "Text", "Back & Edit"); dcBackBtn.ZIndex = 73; dcBackBtn.Parent = step2Frame
+        Instance.new("UICorner", dcBackBtn).CornerRadius = UDim.new(0, 7)
+
+        local dcConfirmBtn = Instance.new("TextButton")
+        dcConfirmBtn.Size = UDim2.new(0.49, 0, 0, 36); dcConfirmBtn.Position = UDim2.new(0.51, 0, 1, -38)
+        dcConfirmBtn.BackgroundColor3 = Color3.fromRGB(46, 204, 113); dcConfirmBtn.BorderSizePixel = 0; dcConfirmBtn.AutoButtonColor = false
+        dcConfirmBtn.Font = Enum.Font.GothamBold; dcConfirmBtn.TextSize = 11; dcConfirmBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        bindTr(dcConfirmBtn, "Text", "Confirm Choice  ✓"); dcConfirmBtn.ZIndex = 73; dcConfirmBtn.Parent = step2Frame
+        Instance.new("UICorner", dcConfirmBtn).CornerRadius = UDim.new(0, 7)
+
+        local pendingMode = "remember"
+        local function openDoubleCheck(mode)
+            pendingMode = mode
+            local modeTitle = (mode == "remember" and tr("Remember Choice"))
+                or (mode == "once" and tr("Use Once (Ask Next)"))
+                or (mode == "ignore" and tr("Ignore"))
+                or tr("Forget Saved Choice")
+            local dkStr = (mode == "forget" or mode == "ignore") and "<font color='#AAAAAA'>SKIP</font>"
+                or (wantDeltaKb and "<font color='#2ECC71'><b>ON ✓</b></font>" or "<font color='#E74C3C'><b>OFF</b></font>")
+            local fbStr = (mode == "forget") and "<font color='#F39C12'>RESET (Ask on Start)</font>"
+                or (mode == "ignore" and "<font color='#AAAAAA'>UNCHANGED</font>")
+                or (wantFloatingBinds and "<font color='#2ECC71'><b>ON ✓</b></font>" or "<font color='#E74C3C'><b>OFF</b></font>")
+            local menuStr = (openMenuAfterConfirm and mode ~= "forget" and mode ~= "ignore") and "<font color='#5DADE2'><b>YES</b></font>" or "NO"
+            local editStr = tr("Edit / Remember / Forget anytime later in Misc -> Mobile Floating Binds or Settings -> System & Config.")
+
+            local modeLabel = (selectedInputMode == "both" and tr("Both"))
+                or (selectedInputMode == "modules" and tr("Modules Only"))
+                or tr("Keyboard")
+            dcSummaryLbl.Text = string.format(
+                "• <b>Action:</b> <font color='#FFD25A'>%s</font>\n• <b>%s:</b> <font color='#C9A8FF'>%s</font>\n• <b>Delta Keyboard:</b> %s\n• <b>Mobile Floating Binds:</b> %s\n• <b>%s:</b> %s\n\n<font color='#9ECFFF'>%s</font>",
+                modeTitle, tr("Input Mode"), modeLabel, dkStr, fbStr, tr("Open Mobile Menu"), menuStr, editStr
+            )
+            step1Frame.Visible = false
+            step2Frame.Visible = true
+        end
+
+        dcBackBtn.MouseButton1Click:Connect(function()
+            UI.playSound("click")
+            step2Frame.Visible = false
+            step1Frame.Visible = true
+        end)
+
+        dcConfirmBtn.MouseButton1Click:Connect(function()
+            UI.playSound("toggle_on")
+            if pendingMode == "forget" then
+                if UI.forgetMobileSetupChoice then
+                    UI.forgetMobileSetupChoice(false)
+                else
+                    S.MobilePromptRememberMode = "ask"
+                    S.DeltaKeyboardRemembered = false
+                    S.MobileFloatingRemembered = nil
+                    VH.Config.saveConfig()
+                end
+                closeMobileModal(true)
+                return
+            elseif pendingMode == "ignore" then
+                S.MobilePromptRememberMode = "ask"
+                VH.Config.saveConfig()
+                if UI._syncMobilePromptStatus then pcall(UI._syncMobilePromptStatus) end
+                if VH.Utils and VH.Utils.notify then
+                    VH.Utils.notify(tr("Ignore") .. " — " .. tr("Edit / Remember / Forget anytime later in Misc -> Mobile Floating Binds or Settings -> System & Config."), Color3.fromRGB(218, 170, 42))
+                end
+                closeMobileModal(true)
+                return
+            end
+
+            if pendingMode == "remember" then
+                S.MobilePromptRememberMode = "remember"
+                S.DeltaKeyboardRemembered = (wantDeltaKb == true)
+                S.MobileFloatingRemembered = (wantFloatingBinds == true)
+                pcall(function()
+                    if makefolder and isfolder and not isfolder("WASOR_Cache") then makefolder("WASOR_Cache") end
+                    if writefile then writefile("WASOR_Cache/delta_kb_prompt.txt", wantDeltaKb and "yes" or "no") end
+                end)
+            else
+                S.MobilePromptRememberMode = "ask"
+                S.DeltaKeyboardRemembered = false
+                S.MobileFloatingRemembered = nil
+                pcall(function()
+                    if delfile and isfile and isfile("WASOR_Cache/delta_kb_prompt.txt") then delfile("WASOR_Cache/delta_kb_prompt.txt") end
+                end)
+            end
+
+            S.MobileInputMode = selectedInputMode
+            if UI.setMobileFloatingBindsEnabled then
+                UI.setMobileFloatingBindsEnabled(wantFloatingBinds == true, true)
+            else
+                S.MobileFloatingBindsEnabled = (wantFloatingBinds == true)
+                S.MobileBindsUserOverride = S.MobileFloatingBindsEnabled
+            end
+            VH.Config.saveConfig()
+            if UI._syncMobileAllControls then pcall(UI._syncMobileAllControls) end
+            if UI._syncMobilePromptStatus then pcall(UI._syncMobilePromptStatus) end
+
+            if wantDeltaKb and (isIdentifiedAsMobile() or selectedInputMode == "both") and VH.Utils and VH.Utils.loadDeltaKeyboard then
+                task.spawn(VH.Utils.loadDeltaKeyboard)
+            end
+
+            local shouldOpenMenu = (openMenuAfterConfirm == true)
+            closeMobileModal(true)
+            if shouldOpenMenu and wantFloatingBinds and UI.openMobileFloatingBindsManager then
+                task.delay(0.15, function()
+                    if State.uiRunning and UI.isMobileMenuSheetOpen and not UI.isMobileMenuSheetOpen() then
+                        pcall(UI.openMobileFloatingBindsManager)
+                    end
+                end)
+            end
+        end)
+
+        makeActionBtn("Remember Choice", UDim2.new(0, 0, 0, 0), UDim2.new(0.49, 0, 0, 36), Color3.fromRGB(46, 204, 113), function()
+            openDoubleCheck("remember")
+        end)
+        makeActionBtn("Use Once (Ask Next)", UDim2.new(0.51, 0, 0, 0), UDim2.new(0.49, 0, 0, 36), State.currentThemeColor, function()
+            openDoubleCheck("once")
+        end)
+        makeActionBtn("Ignore", UDim2.new(0, 0, 0, 42), UDim2.new(0.32, 0, 0, 34), Color3.fromRGB(44, 48, 66), function()
+            openDoubleCheck("ignore")
+        end)
+        makeActionBtn("Forget Saved Choice", UDim2.new(0.335, 0, 0, 42), UDim2.new(0.34, 0, 0, 34), Color3.fromRGB(130, 52, 42), function()
+            openDoubleCheck("forget")
+        end)
+        makeActionBtn("Open Mobile Menu", UDim2.new(0.69, 0, 0, 42), UDim2.new(0.31, 0, 0, 34), Color3.fromRGB(30, 82, 112), function()
+            if not S.MobileFloatingBindsEnabled and UI.setMobileFloatingBindsEnabled then
+                UI.setMobileFloatingBindsEnabled(true, true)
+            end
+            closeMobileModal(forceOpen == false)
+            if UI.openMobileFloatingBindsManager then
+                task.delay(0.12, function()
+                    if State.uiRunning then pcall(UI.openMobileFloatingBindsManager) end
+                end)
+            end
+        end)
+
+        makeDraggable(mobFrame, mHeader)
+    end
+
+    UI.openMobileSetupPrompt = function()
+        showMobileSetupPrompt({ forceOpen = true })
+    end
+
+    UI.applyMobileInputMode = function(modeId, interactive)
+        local mode = (modeId == "modules" or modeId == "both" or modeId == "keyboard") and modeId or "keyboard"
+        S.MobileInputMode = mode
+        if mode == "keyboard" then
+            S.DeltaKeyboardRemembered = true
+            S.MobileFloatingRemembered = false
+            if UI.setMobileFloatingBindsEnabled then
+                UI.setMobileFloatingBindsEnabled(false, interactive ~= false)
+            else
+                S.MobileFloatingBindsEnabled = false
+            end
+            if interactive ~= false and isIdentifiedAsMobile() and VH.Utils and VH.Utils.loadDeltaKeyboard then
+                task.spawn(VH.Utils.loadDeltaKeyboard)
+            end
+            if interactive ~= false and UI.showToast then
+                UI.showToast(tr("Input Mode") .. ": " .. tr("Keyboard"), Color3.fromRGB(46, 204, 113))
+            end
+        elseif mode == "modules" then
+            S.DeltaKeyboardRemembered = false
+            S.MobileFloatingRemembered = true
+            if UI.isModuleDisabled and UI.isModuleDisabled("Mobile Floating Binds") then UI.setModuleDisabled("Mobile Floating Binds", false) end
+            if UI.setMobileFloatingBindsEnabled then
+                UI.setMobileFloatingBindsEnabled(true, interactive ~= false)
+            else
+                S.MobileFloatingBindsEnabled = true
+            end
+            if interactive ~= false and UI.showToast then
+                UI.showToast(tr("Input Mode") .. ": " .. tr("Modules Only"), State.currentThemeColor)
+            end
+        else
+            S.DeltaKeyboardRemembered = true
+            S.MobileFloatingRemembered = true
+            if UI.isModuleDisabled and UI.isModuleDisabled("Mobile Floating Binds") then UI.setModuleDisabled("Mobile Floating Binds", false) end
+            if UI.setMobileFloatingBindsEnabled then
+                UI.setMobileFloatingBindsEnabled(true, interactive ~= false)
+            else
+                S.MobileFloatingBindsEnabled = true
+            end
+            if interactive ~= false and VH.Utils and VH.Utils.loadDeltaKeyboard then
+                task.spawn(VH.Utils.loadDeltaKeyboard)
+            end
+            if interactive ~= false and UI.showToast then
+                UI.showToast(tr("Input Mode") .. ": " .. tr("Both"), Color3.fromRGB(52, 152, 219))
+            end
+        end
+        VH.Config.saveConfig()
+        if UI._syncMobileAllControls then pcall(UI._syncMobileAllControls) end
+        if UI._syncMobilePromptStatus then pcall(UI._syncMobilePromptStatus) end
+        if UI.refreshMobileSheetPage then pcall(UI.refreshMobileSheetPage) end
+    end
+
+    local activePCWarningModal = nil
+    UI.openPCMobileEasterEggPrompt = function(fromDiscovery)
+        if not screenGui or not screenGui.Parent then return end
+        if activePCWarningModal and activePCWarningModal.Parent then return end
+        S.PCMobileEggWarned = true
+        VH.Config.saveConfig()
+
+        local vp = getViewportSize()
+        local sc = getUIScale()
+        local virtW, virtH = vp.X / sc, vp.Y / sc
+        local mw = math.min(500, math.max(310, math.floor(virtW - 24)))
+        local mh = math.min(264, math.max(230, math.floor(virtH - 32)))
+
+        modalBlurCount = modalBlurCount + 1
+        UI.updateMenuBlur()
+
+        local shield = Instance.new("TextButton")
+        shield.Size = UDim2.fromScale(1, 1); shield.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+        shield.BackgroundTransparency = 0.50; shield.BorderSizePixel = 0; shield.AutoButtonColor = false
+        shield.Text = ""; shield.Modal = true; shield.ZIndex = 72; shield.Parent = screenGui
+
+        local frame = Instance.new("Frame")
+        frame.Name = "PCMobileWarningModal"; frame.Size = UDim2.new(0, mw, 0, mh)
+        frame.Position = UDim2.new(0, math.max(12, math.floor(virtW / 2 - mw / 2)), 0, math.max(14, math.floor(virtH / 2 - mh / 2)))
+        frame.BackgroundColor3 = PALETTE.BgPanel; frame.BackgroundTransparency = 0.04
+        frame.BorderSizePixel = 0; frame.ClipsDescendants = true; frame.ZIndex = 73; frame.Parent = screenGui
+        activePCWarningModal = frame
+        Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 9)
+        local fst = Instance.new("UIStroke", frame); fst.Color = Color3.fromRGB(235, 160, 50); fst.Thickness = 1.4
+        attachCarbonBackground(frame, 74, 0.14, 0.28, 36)
+
+        local hdr = Instance.new("Frame")
+        hdr.Size = UDim2.new(1, 0, 0, 36); hdr.BackgroundColor3 = Color3.fromRGB(36, 24, 14)
+        hdr.BorderSizePixel = 0; hdr.ZIndex = 75; hdr.Parent = frame
+        Instance.new("UICorner", hdr).CornerRadius = UDim.new(0, 9)
+
+        local hLbl = Instance.new("TextLabel")
+        hLbl.Size = UDim2.new(1, -46, 1, 0); hLbl.Position = UDim2.new(0, 12, 0, 0)
+        hLbl.BackgroundTransparency = 1; hLbl.Font = Enum.Font.GothamBold; hLbl.TextSize = 11.5
+        hLbl.TextColor3 = Color3.fromRGB(255, 205, 95); hLbl.TextXAlignment = Enum.TextXAlignment.Left; hLbl.TextTruncate = Enum.TextTruncate.AtEnd
+        bindTr(hLbl, "Text", "WASOR v5.2  •  Mobile Mode (PC Warning)"); hLbl.ZIndex = 76; hLbl.Parent = hdr
+
+        local function closeWarn()
+            activePCWarningModal = nil
+            modalBlurCount = math.max(0, modalBlurCount - 1)
+            if shield and shield.Parent then shield:Destroy() end
+            if frame and frame.Parent then frame:Destroy() end
+            UI.updateMenuBlur()
+        end
+
+        local cls = Instance.new("TextButton")
+        cls.Size = UDim2.fromOffset(26, 26); cls.Position = UDim2.new(1, -30, 0.5, -13)
+        cls.BackgroundTransparency = 1; cls.Font = Enum.Font.GothamBold; cls.TextSize = 12
+        cls.TextColor3 = Color3.fromRGB(235, 238, 250); cls.Text = "X"; cls.ZIndex = 76; cls.Parent = hdr
+        cls.MouseButton1Click:Connect(function() UI.playSound("click"); closeWarn() end)
+
+        local warnCard = Instance.new("Frame")
+        warnCard.Size = UDim2.new(1, -24, 0, 114); warnCard.Position = UDim2.new(0, 12, 0, 44)
+        warnCard.BackgroundColor3 = Color3.fromRGB(48, 28, 14); warnCard.BackgroundTransparency = 0.18
+        warnCard.BorderSizePixel = 0; warnCard.ZIndex = 75; warnCard.Parent = frame
+        Instance.new("UICorner", warnCard).CornerRadius = UDim.new(0, 7)
+        Instance.new("UIStroke", warnCard).Color = Color3.fromRGB(220, 140, 45)
+        local wp = Instance.new("UIPadding", warnCard); wp.PaddingTop = UDim.new(0, 8); wp.PaddingBottom = UDim.new(0, 8); wp.PaddingLeft = UDim.new(0, 10); wp.PaddingRight = UDim.new(0, 10)
+
+        local wTxt = Instance.new("TextLabel")
+        wTxt.Size = UDim2.fromScale(1, 1); wTxt.BackgroundTransparency = 1
+        wTxt.Font = Enum.Font.GothamMedium; wTxt.TextSize = 10.2; wTxt.TextColor3 = Color3.fromRGB(255, 224, 150)
+        wTxt.TextWrapped = true; wTxt.TextXAlignment = Enum.TextXAlignment.Left; wTxt.TextYAlignment = Enum.TextYAlignment.Top
+        bindTr(wTxt, "Text", "You uncovered Mobile Floating Binds on PC! Remember:\n• Built specifically for Mobile touchscreens (EXPERIMENTAL).\n• Layouts or inputs CAN BREAK on PC — Keyboard mode is strongly recommended.\n\nChoose whether you prefer Keyboard, Modules Only, or Both:")
+        wTxt.ZIndex = 76; wTxt.Parent = warnCard
+
+        local selTitle = Instance.new("TextLabel")
+        selTitle.Size = UDim2.new(1, -24, 0, 18); selTitle.Position = UDim2.new(0, 12, 0, 166)
+        selTitle.BackgroundTransparency = 1; selTitle.Font = Enum.Font.GothamBold; selTitle.TextSize = 10.5
+        selTitle.TextColor3 = PALETTE.TextMuted; selTitle.TextXAlignment = Enum.TextXAlignment.Left
+        bindTr(selTitle, "Text", "Input Mode"); selTitle.ZIndex = 75; selTitle.Parent = frame
+
+        local btnRow = Instance.new("Frame")
+        btnRow.Size = UDim2.new(1, -24, 0, 44); btnRow.Position = UDim2.new(0, 12, 1, -56)
+        btnRow.BackgroundTransparency = 1; btnRow.ZIndex = 75; btnRow.Parent = frame
+        local brl = Instance.new("UIListLayout", btnRow); brl.FillDirection = Enum.FillDirection.Horizontal; brl.Padding = UDim.new(0, 6)
+
+        local function makeChoiceRow(keyTitle, accentCol, modeId)
+            local b = Instance.new("TextButton")
+            b.Size = UDim2.new(0.333, -4, 1, 0); b.BackgroundColor3 = Color3.fromRGB(16, 18, 28)
+            b.BorderSizePixel = 0; b.AutoButtonColor = false; b.Font = Enum.Font.GothamBold; b.TextSize = 9.8; b.TextWrapped = true
+            b.TextColor3 = Color3.fromRGB(246, 248, 255); bindTr(b, "Text", keyTitle); b.ZIndex = 76; b.Parent = btnRow
+            Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+            local bs = Instance.new("UIStroke", b); bs.Color = accentCol; bs.Thickness = 1.4
+            b.MouseButton1Click:Connect(function()
+                UI.playSound("toggle_on")
+                closeWarn()
+                if UI.applyMobileInputMode then UI.applyMobileInputMode(modeId, true) end
+            end)
+        end
+        makeChoiceRow("Keyboard (Recommended)", Color3.fromRGB(46, 204, 113), "keyboard")
+        makeChoiceRow("Modules Only", State.currentThemeColor, "modules")
+        makeChoiceRow("Both", Color3.fromRGB(52, 152, 219), "both")
+        makeDraggable(frame, hdr)
+    end
+
+    local activeChangelogModal = nil
+    UI.openChangelogV52 = function()
+        if not screenGui or not screenGui.Parent then return end
+        if activeChangelogModal and activeChangelogModal.Parent then
+            activeChangelogModal:Destroy(); activeChangelogModal = nil; return
+        end
+        local vp = getViewportSize()
+        local sc = getUIScale()
+        local virtW, virtH = vp.X / sc, vp.Y / sc
+        local cw = math.min(470, math.max(300, math.floor(virtW - 28)))
+        local ch = math.min(285, math.max(210, math.floor(virtH - 44)))
+
+        local win = Instance.new("Frame")
+        win.Name = "WASOR_Changelog_v52"; win.Size = UDim2.new(0, cw, 0, ch)
+        win.Position = UDim2.new(0, math.max(12, math.floor(virtW / 2 - cw / 2)), 0, math.max(14, math.floor(virtH / 2 - ch / 2)))
+        win.BackgroundColor3 = PALETTE.BgPanel; win.BackgroundTransparency = 0.04
+        win.BorderSizePixel = 0; win.ClipsDescendants = true; win.ZIndex = 65; win.Parent = screenGui
+        activeChangelogModal = win
+        Instance.new("UICorner", win).CornerRadius = UDim.new(0, 8)
+        local wst = Instance.new("UIStroke", win); wst.Color = State.currentThemeColor; wst.Thickness = 1.3
+        attachCarbonBackground(win, 66, 0.14, 0.28, 32)
+
+        local hdr = Instance.new("Frame"); hdr.Size = UDim2.new(1, 0, 0, 32)
+        hdr.BackgroundColor3 = (S.ThemeColor == "Galaxy") and getGalaxyBgColor() or State.currentThemeColor
+        hdr.BorderSizePixel = 0; hdr.ZIndex = 67; hdr.Parent = win
+        Instance.new("UICorner", hdr).CornerRadius = UDim.new(0, 8)
+        addHeaderGradient(hdr)
+
+        local ttl = Instance.new("TextLabel"); ttl.Size = UDim2.new(1, -40, 1, 0); ttl.Position = UDim2.new(0, 12, 0, 0)
+        ttl.BackgroundTransparency = 1; ttl.Font = Enum.Font.GothamBold; ttl.TextSize = 11.5; ttl.TextColor3 = Color3.fromRGB(255, 255, 255)
+        ttl.TextXAlignment = Enum.TextXAlignment.Left; bindTr(ttl, "Text", "WASOR v5.2 Changelog"); ttl.ZIndex = 68; ttl.Parent = hdr
+
+        local cls = Instance.new("TextButton"); cls.Size = UDim2.fromOffset(26, 26); cls.Position = UDim2.new(1, -29, 0.5, -13)
+        cls.BackgroundTransparency = 1; cls.Font = Enum.Font.GothamBold; cls.TextSize = 12; cls.TextColor3 = Color3.fromRGB(235, 238, 250)
+        cls.Text = "X"; cls.ZIndex = 68; cls.Parent = hdr
+        cls.MouseButton1Click:Connect(function() UI.playSound("click"); win:Destroy(); activeChangelogModal = nil end)
+
+        local scroller = Instance.new("ScrollingFrame"); scroller.Size = UDim2.new(1, -20, 1, -44); scroller.Position = UDim2.new(0, 10, 0, 38)
+        scroller.BackgroundTransparency = 1; scroller.BorderSizePixel = 0; scroller.AutomaticCanvasSize = Enum.AutomaticSize.Y; scroller.CanvasSize = UDim2.new(0, 0, 0, 0)
+        scroller.ZIndex = 67; scroller.Parent = win; styleScrollBar(scroller, 3)
+
+        local body = Instance.new("TextLabel"); body.Size = UDim2.new(1, -6, 0, 0); body.AutomaticSize = Enum.AutomaticSize.Y
+        body.BackgroundTransparency = 1; body.Font = Enum.Font.Gotham; body.TextSize = 10.5; body.TextColor3 = Color3.fromRGB(228, 232, 246)
+        body.TextXAlignment = Enum.TextXAlignment.Left; body.TextYAlignment = Enum.TextYAlignment.Top; body.TextWrapped = true
+        bindTr(body, "Text", function()
+            return (VH.I18n and VH.I18n.getChangelogV52 and VH.I18n.getChangelogV52()) or "WASOR v5.2"
+        end)
+        body.ZIndex = 68; body.Parent = scroller
+        makeDraggable(win, hdr)
+    end
+
+    runMobileSetupStep = function(onDone)
+        if S.MobilePromptRememberMode == "remember" then
+            if S.DeltaKeyboardRemembered == true and VH.Utils and VH.Utils.loadDeltaKeyboard then
+                task.spawn(VH.Utils.loadDeltaKeyboard)
+            end
+            if S.MobileFloatingRemembered ~= nil and UI.setMobileFloatingBindsEnabled then
+                UI.setMobileFloatingBindsEnabled(S.MobileFloatingRemembered == true, false)
+            end
+            if onDone then onDone() end
+            return
+        end
+        if isIdentifiedAsMobile() then
+            showMobileSetupPrompt({ onDone = onDone, forceOpen = false })
+        else
+            if onDone then onDone() end
+        end
+    end
+
     local function runTransparencyStep()
         if S.UIStyleChosen ~= true then
-            showThemedTransparencySelector(finishStartup)
+            showThemedTransparencySelector(function() runMobileSetupStep(finishStartup) end)
         else
-            finishStartup()
+            runMobileSetupStep(finishStartup)
         end
     end
 
@@ -6054,7 +7559,7 @@ UI.InitializeUI = function()
         local titleLbl = Instance.new("TextLabel"); titleLbl.Size = UDim2.new(1, -24, 1, 0); titleLbl.Position = UDim2.new(0, 14, 0, 0)
         titleLbl.BackgroundTransparency = 1; titleLbl.Font = Enum.Font.GothamBold; titleLbl.TextSize = 12
         titleLbl.TextColor3 = Color3.fromRGB(255, 255, 255); titleLbl.TextXAlignment = Enum.TextXAlignment.Left
-        titleLbl.Text = "WASOR v5.0  •  Terms & Setup"
+        bindTr(titleLbl, "Text", "WASOR v5.0  •  Terms & Setup")
         titleLbl.ZIndex = 73; titleLbl.Parent = header
 
         local textBoxBg = Instance.new("Frame")
@@ -6069,7 +7574,7 @@ UI.InitializeUI = function()
         textLbl.BackgroundTransparency = 1; textLbl.Font = Enum.Font.GothamMedium; textLbl.TextSize = 11.5
         textLbl.TextColor3 = Color3.fromRGB(238, 241, 250); textLbl.TextXAlignment = Enum.TextXAlignment.Left; textLbl.TextYAlignment = Enum.TextYAlignment.Top
         textLbl.TextWrapped = true; textLbl.RichText = true; textLbl.ZIndex = 73
-        textLbl.Text = "This script may trigger anti-cheat bans in strict games due to client modifications. Use at your own discretion — your decision is saved after continuing.\n\nBy clicking Agree, you connect to WASOR's Supabase network service for client detection, synced chat, and live remote features. If you prefer an offline build, you can fork this open-source, unobfuscated repository and remove those services."
+        bindTr(textLbl, "Text", "This script may trigger anti-cheat bans in strict games due to client modifications. Use at your own discretion — your decision is saved after continuing.\n\nBy clicking Agree, you connect to WASOR's Supabase network service for client detection, synced chat, and live remote features. If you prefer an offline build, you can fork this open-source, unobfuscated repository and remove those services.")
         textLbl.Parent = textBoxBg
 
         local buttonsFrame = Instance.new("Frame"); buttonsFrame.Size = UDim2.new(1, -28, 0, 36); buttonsFrame.Position = UDim2.new(0, 14, 1, -48); buttonsFrame.BackgroundTransparency = 1; buttonsFrame.ZIndex = 72; buttonsFrame.Parent = eulaFrame
@@ -6081,7 +7586,7 @@ UI.InitializeUI = function()
         local function createButton(name, xPos, bgColor, cb)
             local btn = Instance.new("TextButton"); btn.Size = UDim2.new(0.48, 0, 1, 0); btn.Position = xPos
             btn.BackgroundColor3 = bgColor; btn.BorderSizePixel = 0; btn.Font = Enum.Font.GothamBold; btn.TextSize = 11.5
-            btn.TextColor3 = Color3.fromRGB(255, 255, 255); btn.Text = name; btn.ZIndex = 73; btn.Parent = buttonsFrame
+            btn.TextColor3 = Color3.fromRGB(255, 255, 255); bindTr(btn, "Text", name); btn.ZIndex = 73; btn.Parent = buttonsFrame
             local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 6); c.Parent = btn
             btn.MouseButton1Click:Connect(function() UI.playSound("click"); cb() end)
             return btn
@@ -6104,6 +7609,147 @@ UI.InitializeUI = function()
         makeDraggable(eulaFrame, header)
     end
 
+    local function showStartupLanguageSelector(onDone)
+        if S.LanguageChosen == true then
+            if onDone then onDone() end
+            return
+        end
+
+        modalBlurCount = modalBlurCount + 1
+        UI.updateMenuBlur()
+
+        local vp = getViewportSize()
+        local sc = math.max(0.5, getUIScale())
+        local virtW, virtH = vp.X / sc, vp.Y / sc
+        local mw, mh = math.min(504, math.max(300, math.floor(virtW - 24))), math.min(416, math.max(296, math.floor(virtH - 24)))
+
+        local langShield = Instance.new("TextButton")
+        langShield.Name = "LanguageChooserShield"
+        langShield.Size = UDim2.new(1, 0, 1, 0)
+        langShield.BackgroundColor3 = Color3.fromRGB(4, 5, 10)
+        langShield.BackgroundTransparency = 0.52
+        langShield.BorderSizePixel = 0; langShield.AutoButtonColor = false; langShield.Text = ""; langShield.Modal = true
+        langShield.ZIndex = 69; langShield.Parent = screenGui
+
+        local langModal = Instance.new("Frame")
+        langModal.Name = "LanguageStartupChooser"
+        langModal.Size = UDim2.new(0, mw, 0, mh)
+        langModal.Position = UDim2.new(0, math.max(12, math.floor(virtW / 2 - mw / 2)), 0, math.max(16, math.floor(virtH / 2 - mh / 2)))
+        langModal.BackgroundColor3 = PALETTE.BgPanel; langModal.BackgroundTransparency = 0.02
+        langModal.BorderSizePixel = 0; langModal.ClipsDescendants = true; langModal.ZIndex = 70; langModal.Parent = screenGui
+        Instance.new("UICorner", langModal).CornerRadius = UDim.new(0, 10)
+        local lmStroke = Instance.new("UIStroke", langModal); lmStroke.Color = Color3.fromRGB(46, 50, 64); lmStroke.Thickness = 1
+        attachCarbonBackground(langModal, 71, 0.14, 0.28, 36)
+
+        local lHeader = Instance.new("Frame")
+        lHeader.Size = UDim2.new(1, 0, 0, 36); lHeader.BackgroundColor3 = (State.S.ThemeColor == "Galaxy") and getGalaxyBgColor() or State.currentThemeColor
+        lHeader.BorderSizePixel = 0; lHeader.ZIndex = 72; lHeader.Parent = langModal
+        Instance.new("UICorner", lHeader).CornerRadius = UDim.new(0, 10)
+        addHeaderGradient(lHeader)
+
+        local lTitle = Instance.new("TextLabel")
+        lTitle.Size = UDim2.new(1, -24, 1, 0); lTitle.Position = UDim2.new(0, 14, 0, 0)
+        lTitle.BackgroundTransparency = 1; lTitle.Font = Enum.Font.GothamBold; lTitle.TextSize = 12
+        lTitle.TextColor3 = Color3.fromRGB(255, 255, 255); lTitle.TextXAlignment = Enum.TextXAlignment.Left
+        bindTr(lTitle, "Text", "WASOR v5.0  •  Select Language"); lTitle.ZIndex = 73; lTitle.Parent = lHeader
+
+        local lSub = Instance.new("TextLabel")
+        lSub.Size = UDim2.new(1, -28, 0, 24); lSub.Position = UDim2.new(0, 14, 0, 42)
+        lSub.BackgroundTransparency = 1; lSub.Font = Enum.Font.GothamMedium; lSub.TextSize = 10
+        lSub.TextColor3 = PALETTE.TextMuted; lSub.TextXAlignment = Enum.TextXAlignment.Left; lSub.TextWrapped = true
+        bindTr(lSub, "Text", "Choose your interface language (changeable anytime in Quick Guide or Settings):"); lSub.ZIndex = 72; lSub.Parent = langModal
+
+        local lExpBadge = Instance.new("Frame")
+        lExpBadge.Size = UDim2.new(1, -28, 0, 22); lExpBadge.Position = UDim2.new(0, 14, 0, 68)
+        lExpBadge.BackgroundColor3 = Color3.fromRGB(58, 38, 12); lExpBadge.BackgroundTransparency = 0.22; lExpBadge.BorderSizePixel = 0
+        lExpBadge.ZIndex = 72; lExpBadge.Parent = langModal
+        Instance.new("UICorner", lExpBadge).CornerRadius = UDim.new(0, 5)
+        local lExpTxt = Instance.new("TextLabel")
+        lExpTxt.Size = UDim2.new(1, -12, 1, 0); lExpTxt.Position = UDim2.new(0, 6, 0, 0)
+        lExpTxt.BackgroundTransparency = 1; lExpTxt.Font = Enum.Font.GothamBold; lExpTxt.TextSize = 9.2
+        lExpTxt.TextColor3 = Color3.fromRGB(255, 200, 95); lExpTxt.TextXAlignment = Enum.TextXAlignment.Left; lExpTxt.TextTruncate = Enum.TextTruncate.AtEnd
+        bindTr(lExpTxt, "Text", "⚠ Translations are EXPERIMENTAL — some labels may stay in English or sound imprecise.")
+        lExpTxt.ZIndex = 73; lExpTxt.Parent = lExpBadge
+
+        local gridHost = Instance.new("Frame")
+        gridHost.Size = UDim2.new(1, -28, 1, -152); gridHost.Position = UDim2.new(0, 14, 0, 96)
+        gridHost.BackgroundTransparency = 1; gridHost.ZIndex = 72; gridHost.Parent = langModal
+        local grid = Instance.new("UIGridLayout", gridHost)
+        grid.CellSize = UDim2.new(0.5, -5, 0, 42)
+        grid.CellPadding = UDim2.new(0, 8, 0, 6)
+
+        local selectedCode = (VH.I18n and VH.I18n.getLanguage and VH.I18n.getLanguage()) or S.UILanguage or "EN"
+        local cardMap = {}
+        local function syncLangCards()
+            for code, item in pairs(cardMap) do
+                local active = (code == selectedCode)
+                item.stroke.Color = active and Color3.fromRGB(46, 204, 113) or Color3.fromRGB(52, 56, 74)
+                item.stroke.Thickness = active and 1.8 or 1
+                item.btn.BackgroundColor3 = active and Color3.fromRGB(24, 34, 42) or Color3.fromRGB(16, 17, 25)
+            end
+        end
+
+        local langs = (VH.I18n and VH.I18n.Languages) or {
+            { code = "EN", english = "English", native = "English" }, { code = "PT", english = "Portuguese", native = "Português" },
+            { code = "ES", english = "Spanish", native = "Español" }, { code = "RU", english = "Russian", native = "Русский" },
+            { code = "IT", english = "Italian", native = "Italiano" }, { code = "JA", english = "Japanese", native = "日本語" },
+            { code = "KO", english = "Korean", native = "한국어" }, { code = "ZH", english = "Chinese", native = "中文" },
+            { code = "FR", english = "French", native = "Français" }, { code = "DE", english = "German", native = "Deutsch" }
+        }
+        for _, info in ipairs(langs) do
+            local card = Instance.new("TextButton")
+            card.BackgroundColor3 = Color3.fromRGB(16, 17, 25); card.BorderSizePixel = 0; card.AutoButtonColor = false
+            card.Text = ""; card.ZIndex = 73; card.Parent = gridHost
+            Instance.new("UICorner", card).CornerRadius = UDim.new(0, 7)
+            local cs = Instance.new("UIStroke", card); cs.Color = Color3.fromRGB(52, 56, 74); cs.Thickness = 1
+
+            local nLbl = Instance.new("TextLabel")
+            nLbl.Size = UDim2.new(1, -12, 0, 20); nLbl.Position = UDim2.new(0, 8, 0, 6)
+            nLbl.BackgroundTransparency = 1; nLbl.Font = Enum.Font.GothamBold; nLbl.TextSize = 11.5
+            nLbl.TextColor3 = Color3.fromRGB(246, 248, 255); nLbl.TextXAlignment = Enum.TextXAlignment.Left
+            nLbl.Text = info.native; nLbl.ZIndex = 74; nLbl.Parent = card
+
+            local eLbl = Instance.new("TextLabel")
+            eLbl.Size = UDim2.new(1, -12, 0, 14); eLbl.Position = UDim2.new(0, 8, 0, 27)
+            eLbl.BackgroundTransparency = 1; eLbl.Font = Enum.Font.Gotham; eLbl.TextSize = 9.5
+            eLbl.TextColor3 = PALETTE.TextMuted; eLbl.TextXAlignment = Enum.TextXAlignment.Left
+            eLbl.Text = string.format("[%s] %s", info.code, info.english); eLbl.ZIndex = 74; eLbl.Parent = card
+
+            cardMap[info.code] = { btn = card, stroke = cs }
+            card.MouseButton1Click:Connect(function()
+                UI.playSound("click")
+                selectedCode = info.code
+                if VH.I18n and VH.I18n.setLanguage then
+                    VH.I18n.setLanguage(info.code, false)
+                end
+                syncLangCards()
+            end)
+        end
+        syncLangCards()
+
+        local contBtn = Instance.new("TextButton")
+        contBtn.Size = UDim2.new(1, -28, 0, 36); contBtn.Position = UDim2.new(0, 14, 1, -48)
+        contBtn.BackgroundColor3 = Color3.fromRGB(46, 204, 113); contBtn.BorderSizePixel = 0; contBtn.AutoButtonColor = false
+        contBtn.Font = Enum.Font.GothamBold; contBtn.TextSize = 12; contBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        bindTr(contBtn, "Text", "Continue  >"); contBtn.ZIndex = 73; contBtn.Parent = langModal
+        Instance.new("UICorner", contBtn).CornerRadius = UDim.new(0, 6)
+        contBtn.MouseButton1Click:Connect(function()
+            UI.playSound("click")
+            S.LanguageChosen = true
+            if VH.I18n and VH.I18n.setLanguage then
+                VH.I18n.setLanguage(selectedCode, true)
+            else
+                S.UILanguage = selectedCode; S.TutorialLanguage = selectedCode; VH.Config.saveConfig()
+            end
+            modalBlurCount = math.max(0, modalBlurCount - 1)
+            if langShield and langShield.Parent then langShield:Destroy() end
+            langModal:Destroy()
+            UI.updateMenuBlur()
+            if onDone then onDone() end
+        end)
+        makeDraggable(langModal, lHeader)
+    end
+
     mainUIContainer.Visible = false
     hudWatermark.Visible = false
     hudCoords.Visible = false
@@ -6115,7 +7761,7 @@ UI.InitializeUI = function()
     UI.startPostLoadSequence = function()
         if UI._startupSequenceStarted then return end
         UI._startupSequenceStarted = true
-        runEulaStep()
+        showStartupLanguageSelector(runEulaStep)
     end
 
     UI._isInitializing = false
@@ -6170,8 +7816,11 @@ UI.animateToggleUI = function(targetVisible, onComplete)
     UI.playSound(targetVisible and "open" or "close")
 
     if mobileToggleBtn then
-        local showMobilePill = (not targetVisible) and (State.S.ShowMobileToggle ~= false) and (isMobileDevice() or State.S.ForceMobileToggle)
+        local showMobilePill = (not targetVisible) and (State.S.ShowMobileToggle ~= false) and (isIdentifiedAsMobile() or State.S.MobileFloatingBindsEnabled == true or State.S.ForceMobileToggle)
         mobileToggleBtn.Visible = showMobilePill
+        if showMobilePill and UI.clampFrameToViewport then
+            UI.clampFrameToViewport(mobileToggleBtn, false)
+        end
     end
 
     if not targetVisible then
@@ -6296,8 +7945,10 @@ UI.animateToggleUI = function(targetVisible, onComplete)
             if toggleAnimToken == currentToken and State.uiVisible and mainUIContainer and mainUIContainer.Parent then
                 mainUIContainer:SetAttribute("SuppressScrollBar", false)
                 UI.refreshAllScrollBars()
+                if UI.clampAllWindowsToViewport then UI.clampAllWindowsToViewport(false) end
             end
         end)
+        if UI.clampAllWindowsToViewport then UI.clampAllWindowsToViewport(false) end
         if onComplete then onComplete() end
     end
 end
@@ -6316,8 +7967,11 @@ UI.restoreAfterTeleportFailure = function()
     end
 
     if mobileToggleBtn and mobileToggleBtn.Parent then
-        local showMobilePill = (not showMain) and (State.S.ShowMobileToggle ~= false) and (isMobileDevice() or State.S.ForceMobileToggle)
+        local showMobilePill = (not showMain) and (State.S.ShowMobileToggle ~= false) and (isIdentifiedAsMobile() or State.S.MobileFloatingBindsEnabled == true or State.S.ForceMobileToggle)
         mobileToggleBtn.Visible = showMobilePill
+        if showMobilePill and UI.clampFrameToViewport then
+            UI.clampFrameToViewport(mobileToggleBtn, false)
+        end
     end
 
     if showMain and activeTab then

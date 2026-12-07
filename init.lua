@@ -128,7 +128,7 @@ pcall(function()
     for _, parent in ipairs(containers) do
         pcall(function()
             for _, child in ipairs(parent:GetChildren()) do
-                if child.Name == "MeteorRobloxGUI" or child.Name == "WallWalkToggleUI" or child.Name == "DiscordNetworkHub" or child.Name == "MinimapGui" or child.Name == "VoidCustomNametag" or child.Name == "EulaFrame" or child.Name == "WASOR_PaperDollHUD" or child.Name == "WASOR_ESPPreviewGui" or child.Name == "MinimalVisualizerGui" or child.Name == "VoidNo3DCoverGui" or child.Name == "TranscendingViewportGui" or child.Name == "xzypMusicPlayer" or child:FindFirstChild("MainUIContainer") or child:FindFirstChild("StudioTopRibbon") then
+                if child.Name == "MeteorRobloxGUI" or child.Name == "WallWalkToggleUI" or child.Name == "DiscordNetworkHub" or child.Name == "MinimapGui" or child.Name == "VoidCustomNametag" or child.Name == "EulaFrame" or child.Name == "WASOR_PaperDollHUD" or child.Name == "WASOR_ESPPreviewGui" or child.Name == "MinimalVisualizerGui" or child.Name == "VoidNo3DCoverGui" or child.Name == "TranscendingViewportGui" or child.Name == "xzypMusicPlayer" or child.Name == "WASOR_MobileFloatingBinds" or child.Name == "WASOR_PlaceCheckpointsGui" or child.Name == "WASOR_PlayerLogsGui" or child:FindFirstChild("MainUIContainer") or child:FindFirstChild("StudioTopRibbon") then
                     pcall(function() child:Destroy() end)
                 end
             end
@@ -145,6 +145,7 @@ local CoreModules = {
     "Core/State",
     "Core/Utils",
     "Core/Config",
+    "Core/Localization",
     "Core/Logger",
     "Core/Cleanup",
     "Core/UI"
@@ -237,6 +238,7 @@ local Modules = {
     "Modules/Player/AntiTrip",
     "Modules/Player/Fakeout",
     "Modules/Player/NilCharacter",
+    "Modules/Player/PlayerLogs",
 
     "Modules/Movement/SpeedModification",
     "Modules/Movement/SprintSpeedBoost",
@@ -291,6 +293,7 @@ local Modules = {
     "Modules/Render/FullBrightMode",
     "Modules/Render/TimeofDayCycle",
     "Modules/Render/FieldofView",
+    "Modules/Render/OptifineZoom",
     "Modules/Render/OutOfViewIndicators",
     "Modules/Render/Minimap",
     "Modules/Render/SkyboxChanger",
@@ -309,6 +312,7 @@ local Modules = {
     "Modules/World/AntiFlingSystem",
     "Modules/World/SaveCurrentLocation",
     "Modules/World/WarptoSavedLocation",
+    "Modules/World/PlaceCheckpoints",
     "Modules/World/DestroyKillbricks",
     "Modules/World/DestroySeats",
     "Modules/World/AntiVoidNet",
@@ -331,7 +335,8 @@ local Modules = {
     "Modules/Misc/RobloxVersion",
     "Modules/Misc/AdonisBypass",
     "Modules/Misc/ChatEdit",
-    "Modules/Misc/VCBooster"
+    "Modules/Misc/VCBooster",
+    "Modules/Misc/MobileFloatingBinds"
 }
 
 local success, err = pcall(function()

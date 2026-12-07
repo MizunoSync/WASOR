@@ -46,261 +46,6 @@ task.spawn(function()
 end)
 
 if not _G.WASOR_ActiveDrawings then _G.WASOR_ActiveDrawings = {} end
-local function checkDeltaCompatibility()
-    local function isDeltaExecutor()
-        local getExec = identifyexecutor or getexecutorname
-        if type(getExec) == "function" then
-            local success, execName = pcall(getExec)
-            if success and type(execName) == "string" then
-                if string.find(string.lower(execName), "delta", 1, true) then
-                    return true
-                end
-            end
-        end
-        return false
-    end
-
-    local function loadDeltaKeyboard()
-        local ok, err = pcall(function()
-            loadstring(game:HttpGet(('https://raw.githubusercontent.com/VenezzaX/MobileKeyboard/refs/heads/main/Keyboard.lua'), true))()
-        end)
-        if not ok then
-            warn("[Delta Loader] Failed to load MobileKeyboard: " .. tostring(err))
-        end
-    end
-
-    if not isDeltaExecutor() then
-        return
-    end
-
-    task.spawn(function()
-        local promptFile = "WASOR_Cache/delta_kb_prompt.txt"
-        local savedChoice = nil
-
-        pcall(function()
-            if isfile and readfile and isfile(promptFile) then
-                local content = readfile(promptFile)
-                if content == "yes" or content == "no" then
-                    savedChoice = content
-                end
-            end
-        end)
-
-        if savedChoice == "yes" then
-            loadDeltaKeyboard()
-            return
-        elseif savedChoice == "no" then
-            return
-        end
-
-        local parentGui = nil
-        if gethui then
-            pcall(function() parentGui = gethui() end)
-        end
-        if not parentGui and get_hidden_gui then
-            pcall(function() parentGui = get_hidden_gui() end)
-        end
-        if not parentGui then
-            pcall(function() parentGui = game:GetService("CoreGui") end)
-        end
-        if not parentGui then
-            local lp = game:GetService("Players").LocalPlayer or game:GetService("Players").PlayerAdded:Wait()
-            parentGui = lp:WaitForChild("PlayerGui")
-        end
-
-        local oldPrompt = parentGui:FindFirstChild("WASOR_DeltaKeyboardPrompt")
-        if oldPrompt then
-            pcall(function() oldPrompt:Destroy() end)
-        end
-
-        local PromptGui = Instance.new("ScreenGui")
-        PromptGui.Name = "WASOR_DeltaKeyboardPrompt"
-        PromptGui.ResetOnSpawn = false
-        PromptGui.IgnoreGuiInset = true
-        PromptGui.DisplayOrder = 2147483647
-        PromptGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-
-        local Card = Instance.new("Frame")
-        Card.Name = "PromptCard"
-        Card.AnchorPoint = Vector2.new(0.5, 0.5)
-        Card.Position = UDim2.new(0.5, 0, 0.5, 0)
-        Card.Size = UDim2.new(0, 360, 0, 205)
-        Card.BackgroundColor3 = Color3.fromRGB(16, 16, 22)
-        Card.BackgroundTransparency = 0.05
-        Card.BorderSizePixel = 0
-        Card.Parent = PromptGui
-
-        local CardCorner = Instance.new("UICorner")
-        CardCorner.CornerRadius = UDim.new(0, 10)
-        CardCorner.Parent = Card
-
-        local CardStroke = Instance.new("UIStroke")
-        CardStroke.Color = Color3.fromRGB(130, 95, 255)
-        CardStroke.Thickness = 1.4
-        CardStroke.Transparency = 0.2
-        CardStroke.Parent = Card
-
-        local Header = Instance.new("TextLabel")
-        Header.Name = "Header"
-        Header.Size = UDim2.new(1, -32, 0, 24)
-        Header.Position = UDim2.new(0, 16, 0, 14)
-        Header.BackgroundTransparency = 1
-        Header.Font = Enum.Font.GothamBold
-        Header.Text = "WASOR  •  Delta Compatibility"
-        Header.TextColor3 = Color3.fromRGB(240, 240, 250)
-        Header.TextSize = 14
-        Header.TextXAlignment = Enum.TextXAlignment.Left
-        Header.Parent = Card
-
-        local Message = Instance.new("TextLabel")
-        Message.Name = "Message"
-        Message.Size = UDim2.new(1, -32, 0, 42)
-        Message.Position = UDim2.new(0, 16, 0, 42)
-        Message.BackgroundTransparency = 1
-        Message.Font = Enum.Font.GothamMedium
-        Message.Text = "This code hasn't been made for delta but you can try using the Delta keyboard"
-        Message.TextColor3 = Color3.fromRGB(215, 215, 230)
-        Message.TextSize = 13
-        Message.TextWrapped = true
-        Message.TextXAlignment = Enum.TextXAlignment.Left
-        Message.TextYAlignment = Enum.TextYAlignment.Top
-        Message.Parent = Card
-
-        local WarningLabel = Instance.new("TextLabel")
-        WarningLabel.Name = "WarningLabel"
-        WarningLabel.Size = UDim2.new(1, -32, 0, 30)
-        WarningLabel.Position = UDim2.new(0, 16, 0, 86)
-        WarningLabel.BackgroundTransparency = 1
-        WarningLabel.Font = Enum.Font.Gotham
-        WarningLabel.Text = "Experimental feature — hiding this prompt forever is not recommended."
-        WarningLabel.TextColor3 = Color3.fromRGB(255, 185, 95)
-        WarningLabel.TextSize = 11
-        WarningLabel.TextWrapped = true
-        WarningLabel.TextXAlignment = Enum.TextXAlignment.Left
-        WarningLabel.TextYAlignment = Enum.TextYAlignment.Top
-        WarningLabel.Parent = Card
-
-        local hideForever = false
-
-        local CheckRow = Instance.new("TextButton")
-        CheckRow.Name = "HideForeverToggle"
-        CheckRow.Size = UDim2.new(1, -32, 0, 22)
-        CheckRow.Position = UDim2.new(0, 16, 0, 122)
-        CheckRow.BackgroundTransparency = 1
-        CheckRow.Text = ""
-        CheckRow.AutoButtonColor = false
-        CheckRow.Parent = Card
-
-        local CheckBox = Instance.new("Frame")
-        CheckBox.Name = "CheckBox"
-        CheckBox.Size = UDim2.new(0, 16, 0, 16)
-        CheckBox.Position = UDim2.new(0, 0, 0.5, -8)
-        CheckBox.BackgroundColor3 = Color3.fromRGB(28, 28, 38)
-        CheckBox.BorderSizePixel = 0
-        CheckBox.Parent = CheckRow
-
-        local BoxCorner = Instance.new("UICorner")
-        BoxCorner.CornerRadius = UDim.new(0, 4)
-        BoxCorner.Parent = CheckBox
-
-        local BoxStroke = Instance.new("UIStroke")
-        BoxStroke.Color = Color3.fromRGB(130, 95, 255)
-        BoxStroke.Thickness = 1.2
-        BoxStroke.Parent = CheckBox
-
-        local CheckMark = Instance.new("TextLabel")
-        CheckMark.Name = "CheckMark"
-        CheckMark.Size = UDim2.new(1, 0, 1, 0)
-        CheckMark.BackgroundTransparency = 1
-        CheckMark.Font = Enum.Font.GothamBold
-        CheckMark.Text = "✓"
-        CheckMark.TextColor3 = Color3.fromRGB(255, 255, 255)
-        CheckMark.TextSize = 12
-        CheckMark.Visible = false
-        CheckMark.Parent = CheckBox
-
-        local CheckText = Instance.new("TextLabel")
-        CheckText.Name = "CheckText"
-        CheckText.Size = UDim2.new(1, -24, 1, 0)
-        CheckText.Position = UDim2.new(0, 24, 0, 0)
-        CheckText.BackgroundTransparency = 1
-        CheckText.Font = Enum.Font.Gotham
-        CheckText.Text = "Hide forever (Not recommended)"
-        CheckText.TextColor3 = Color3.fromRGB(185, 185, 205)
-        CheckText.TextSize = 12
-        CheckText.TextXAlignment = Enum.TextXAlignment.Left
-        CheckText.Parent = CheckRow
-
-        CheckRow.MouseButton1Click:Connect(function()
-            hideForever = not hideForever
-            CheckMark.Visible = hideForever
-            CheckBox.BackgroundColor3 = hideForever and Color3.fromRGB(130, 95, 255) or Color3.fromRGB(28, 28, 38)
-        end)
-
-        local YesBtn = Instance.new("TextButton")
-        YesBtn.Name = "YesButton"
-        YesBtn.Size = UDim2.new(0.5, -20, 0, 34)
-        YesBtn.Position = UDim2.new(0, 16, 1, -46)
-        YesBtn.BackgroundColor3 = Color3.fromRGB(130, 95, 255)
-        YesBtn.BorderSizePixel = 0
-        YesBtn.Font = Enum.Font.GothamBold
-        YesBtn.Text = "Yes"
-        YesBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-        YesBtn.TextSize = 13
-        YesBtn.Parent = Card
-
-        local YesCorner = Instance.new("UICorner")
-        YesCorner.CornerRadius = UDim.new(0, 7)
-        YesCorner.Parent = YesBtn
-
-        local NoBtn = Instance.new("TextButton")
-        NoBtn.Name = "NoButton"
-        NoBtn.Size = UDim2.new(0.5, -20, 0, 34)
-        NoBtn.Position = UDim2.new(0.5, 4, 1, -46)
-        NoBtn.BackgroundColor3 = Color3.fromRGB(32, 32, 44)
-        NoBtn.BorderSizePixel = 0
-        NoBtn.Font = Enum.Font.GothamBold
-        NoBtn.Text = "No"
-        NoBtn.TextColor3 = Color3.fromRGB(220, 220, 235)
-        NoBtn.TextSize = 13
-        NoBtn.Parent = Card
-
-        local NoCorner = Instance.new("UICorner")
-        NoCorner.CornerRadius = UDim.new(0, 7)
-        NoCorner.Parent = NoBtn
-
-        local function finishPrompt(accepted)
-            if hideForever then
-                pcall(function()
-                    if makefolder and isfolder and not isfolder("WASOR_Cache") then
-                        makefolder("WASOR_Cache")
-                    end
-                    if writefile then
-                        writefile(promptFile, accepted and "yes" or "no")
-                    end
-                end)
-            end
-            pcall(function()
-                PromptGui:Destroy()
-            end)
-            if accepted then
-                loadDeltaKeyboard()
-            end
-        end
-
-        YesBtn.MouseButton1Click:Connect(function()
-            finishPrompt(true)
-        end)
-
-        NoBtn.MouseButton1Click:Connect(function()
-            finishPrompt(false)
-        end)
-
-        PromptGui.Parent = parentGui
-    end)
-end
-
-checkDeltaCompatibility()
 
 local isReloadingSession = (_G.WASOR_IsReloading == true)
 if isReloadingSession then
@@ -402,7 +147,7 @@ pcall(function()
     for _, parent in ipairs(containers) do
         pcall(function()
             for _, child in ipairs(parent:GetChildren()) do
-                if child.Name == "MeteorRobloxGUI" or child.Name == "WallWalkToggleUI" or child.Name == "DiscordNetworkHub" or child.Name == "MinimapGui" or child.Name == "VoidCustomNametag" or child.Name == "EulaFrame" or child.Name == "WASOR_PaperDollHUD" or child.Name == "WASOR_ESPPreviewGui" or child.Name == "MinimalVisualizerGui" or child.Name == "VoidNo3DCoverGui" or child.Name == "TranscendingViewportGui" or child.Name == "xzypMusicPlayer" or child:FindFirstChild("MainUIContainer") or child:FindFirstChild("StudioTopRibbon") then
+                if child.Name == "MeteorRobloxGUI" or child.Name == "WallWalkToggleUI" or child.Name == "DiscordNetworkHub" or child.Name == "MinimapGui" or child.Name == "VoidCustomNametag" or child.Name == "EulaFrame" or child.Name == "WASOR_PaperDollHUD" or child.Name == "WASOR_ESPPreviewGui" or child.Name == "MinimalVisualizerGui" or child.Name == "VoidNo3DCoverGui" or child.Name == "TranscendingViewportGui" or child.Name == "xzypMusicPlayer" or child.Name == "WASOR_MobileFloatingBinds" or child.Name == "WASOR_PlaceCheckpointsGui" or child.Name == "WASOR_PlayerLogsGui" or child.Name == "WASOR_DeltaKeyboardPrompt" or child:FindFirstChild("MainUIContainer") or child:FindFirstChild("StudioTopRibbon") then
                     pcall(function() child:Destroy() end)
                 end
             end
@@ -427,6 +172,7 @@ local Wallpapers = {
 }
 
 local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
 local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
 
@@ -537,20 +283,35 @@ local MainFrame = nil
 local BgImage = nil
 local RightContainer = nil
 local BarFill = nil
+local BarTip = nil
 local StatusText = nil
 local PercentText = nil
 local UpdateLabel = nil
+local loadingClosed = false
+local targetProgressAlpha = 0
+local displayedProgressAlpha = 0
+local loadingRenderConn = nil
+
+local function setLoaderTargetAlpha(alpha, statusMsg)
+    targetProgressAlpha = math.clamp(alpha or targetProgressAlpha, 0, 1)
+    if StatusText and statusMsg then
+        StatusText.Text = statusMsg
+    end
+end
+
+local function stopLoadingRenderLoop()
+    if loadingRenderConn then
+        pcall(function() loadingRenderConn:Disconnect() end)
+        loadingRenderConn = nil
+    end
+end
 
 if loadingScreenMode ~= "Fully Hidden" then
-    local wallpaperAsset = nil
-    if loadingScreenMode == "Normal" then
+    local chosenUrl = nil
+    if loadingScreenMode == "Normal" and #Wallpapers > 0 then
         local entropy = os.time() + math.floor(os.clock() * 1000000) + math.floor(tick() * 1000)
-        math.randomseed(entropy)
         local rng = Random.new(entropy)
-        for _ = 1, math.random(3, 7) do rng:NextNumber() end
-        local chosenIndex = rng:NextInteger(1, #Wallpapers)
-        local chosenUrl = Wallpapers[chosenIndex]
-        wallpaperAsset = loadWallpaper(chosenUrl)
+        chosenUrl = Wallpapers[rng:NextInteger(1, #Wallpapers)]
     end
 
     LoadingScreenGui = Instance.new("ScreenGui")
@@ -575,11 +336,11 @@ if loadingScreenMode ~= "Fully Hidden" then
         MainFrame.Active = false
     elseif loadingScreenMode == "No Image" then
         MainFrame.BackgroundColor3 = Color3.fromRGB(12, 10, 16)
-        MainFrame.BackgroundTransparency = 0
+        MainFrame.BackgroundTransparency = 1
         MainFrame.Active = true
     else
-        MainFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-        MainFrame.BackgroundTransparency = 0
+        MainFrame.BackgroundColor3 = Color3.fromRGB(8, 8, 12)
+        MainFrame.BackgroundTransparency = 1
         MainFrame.Active = true
     end
     MainFrame.Parent = LoadingScreenGui
@@ -593,24 +354,38 @@ if loadingScreenMode ~= "Fully Hidden" then
         BgImage.ScaleType = Enum.ScaleType.Crop
         BgImage.ImageTransparency = 1
         BgImage.ZIndex = 2147483641
-
-        if wallpaperAsset then
-            BgImage.Image = wallpaperAsset
-        else
-            BgImage.BackgroundColor3 = Color3.fromRGB(10, 8, 14)
-            BgImage.BackgroundTransparency = 0
-        end
         BgImage.Parent = MainFrame
+
+        local Vignette = Instance.new("Frame")
+        Vignette.Name = "Vignette"
+        Vignette.Size = UDim2.new(1, 0, 1, 0)
+        Vignette.BackgroundColor3 = Color3.fromRGB(6, 7, 12)
+        Vignette.BackgroundTransparency = 0.55
+        Vignette.BorderSizePixel = 0
+        Vignette.ZIndex = 2147483642
+        Vignette.Parent = MainFrame
+        local VigGrad = Instance.new("UIGradient")
+        VigGrad.Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0.72),
+            NumberSequenceKeypoint.new(0.65, 0.45),
+            NumberSequenceKeypoint.new(1, 0.12)
+        })
+        VigGrad.Rotation = 135
+        VigGrad.Parent = Vignette
     end
 
     RightContainer = Instance.new("Frame")
     RightContainer.Name = "RightContainer"
     RightContainer.AnchorPoint = Vector2.new(1, 1)
-    RightContainer.Position = UDim2.new(1, -44, 1, -40)
+    RightContainer.Position = UDim2.new(1, -30, 1, -28)
     RightContainer.Size = UDim2.new(0, 360, 0, 122)
     RightContainer.BackgroundTransparency = 1
     RightContainer.ZIndex = 2147483644
     RightContainer.Parent = MainFrame
+
+    local ContainerScale = Instance.new("UIScale")
+    ContainerScale.Scale = 0.94
+    ContainerScale.Parent = RightContainer
 
     local SizeConstraint = Instance.new("UISizeConstraint")
     SizeConstraint.MaxSize = Vector2.new(420, 135)
@@ -625,6 +400,7 @@ if loadingScreenMode ~= "Fully Hidden" then
     TitleLabel.Font = Enum.Font.GothamBold
     TitleLabel.Text = "W - A - S - O - R"
     TitleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    TitleLabel.TextTransparency = 1
     TitleLabel.TextSize = 24
     TitleLabel.TextXAlignment = Enum.TextXAlignment.Right
     TitleLabel.ZIndex = 2147483645
@@ -633,7 +409,7 @@ if loadingScreenMode ~= "Fully Hidden" then
     local TitleStroke = Instance.new("UIStroke")
     TitleStroke.Color = Color3.fromRGB(0, 0, 0)
     TitleStroke.Thickness = 1.8
-    TitleStroke.Transparency = 0.3
+    TitleStroke.Transparency = 1
     TitleStroke.Parent = TitleLabel
 
     local SubtitleLabel = Instance.new("TextLabel")
@@ -644,6 +420,7 @@ if loadingScreenMode ~= "Fully Hidden" then
     SubtitleLabel.Font = Enum.Font.GothamMedium
     SubtitleLabel.Text = "We Are Skidding On Roblox"
     SubtitleLabel.TextColor3 = Color3.fromRGB(235, 235, 245)
+    SubtitleLabel.TextTransparency = 1
     SubtitleLabel.TextSize = 13
     SubtitleLabel.TextXAlignment = Enum.TextXAlignment.Right
     SubtitleLabel.ZIndex = 2147483645
@@ -652,7 +429,7 @@ if loadingScreenMode ~= "Fully Hidden" then
     local SubtitleStroke = Instance.new("UIStroke")
     SubtitleStroke.Color = Color3.fromRGB(0, 0, 0)
     SubtitleStroke.Thickness = 1.4
-    SubtitleStroke.Transparency = 0.4
+    SubtitleStroke.Transparency = 1
     SubtitleStroke.Parent = SubtitleLabel
 
     local StatusRow = Instance.new("Frame")
@@ -670,7 +447,9 @@ if loadingScreenMode ~= "Fully Hidden" then
     StatusText.Font = Enum.Font.Gotham
     StatusText.Text = "Initializing WASOR..."
     StatusText.TextColor3 = Color3.fromRGB(210, 210, 225)
+    StatusText.TextTransparency = 1
     StatusText.TextSize = 11
+    StatusText.TextTruncate = Enum.TextTruncate.AtEnd
     StatusText.TextXAlignment = Enum.TextXAlignment.Left
     StatusText.ZIndex = 2147483646
     StatusText.Parent = StatusRow
@@ -678,7 +457,7 @@ if loadingScreenMode ~= "Fully Hidden" then
     local StatusStroke = Instance.new("UIStroke")
     StatusStroke.Color = Color3.fromRGB(0, 0, 0)
     StatusStroke.Thickness = 1.2
-    StatusStroke.Transparency = 0.5
+    StatusStroke.Transparency = 1
     StatusStroke.Parent = StatusText
 
     PercentText = Instance.new("TextLabel")
@@ -689,6 +468,7 @@ if loadingScreenMode ~= "Fully Hidden" then
     PercentText.Font = Enum.Font.GothamBold
     PercentText.Text = "0%"
     PercentText.TextColor3 = Color3.fromRGB(255, 255, 255)
+    PercentText.TextTransparency = 1
     PercentText.TextSize = 12
     PercentText.TextXAlignment = Enum.TextXAlignment.Right
     PercentText.ZIndex = 2147483646
@@ -697,15 +477,15 @@ if loadingScreenMode ~= "Fully Hidden" then
     local PercentStroke = Instance.new("UIStroke")
     PercentStroke.Color = Color3.fromRGB(0, 0, 0)
     PercentStroke.Thickness = 1.2
-    PercentStroke.Transparency = 0.5
+    PercentStroke.Transparency = 1
     PercentStroke.Parent = PercentText
 
     local BarTrack = Instance.new("Frame")
     BarTrack.Name = "BarTrack"
-    BarTrack.Size = UDim2.new(1, 0, 0, 3)
+    BarTrack.Size = UDim2.new(1, 0, 0, 4)
     BarTrack.Position = UDim2.new(0, 0, 0, 84)
     BarTrack.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    BarTrack.BackgroundTransparency = 0.8
+    BarTrack.BackgroundTransparency = 1
     BarTrack.BorderSizePixel = 0
     BarTrack.ZIndex = 2147483645
     BarTrack.Parent = RightContainer
@@ -717,23 +497,30 @@ if loadingScreenMode ~= "Fully Hidden" then
     BarFill = Instance.new("Frame")
     BarFill.Name = "BarFill"
     BarFill.Size = UDim2.new(0, 0, 1, 0)
-    BarFill.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    BarFill.BackgroundColor3 = Color3.fromRGB(165, 115, 255)
     BarFill.BackgroundTransparency = 0
     BarFill.BorderSizePixel = 0
     BarFill.ZIndex = 2147483646
     BarFill.Parent = BarTrack
 
+    local FillGrad = Instance.new("UIGradient")
+    FillGrad.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(141, 47, 196)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(70, 210, 255))
+    })
+    FillGrad.Parent = BarFill
+
     local FillCorner = Instance.new("UICorner")
     FillCorner.CornerRadius = UDim.new(1, 0)
     FillCorner.Parent = BarFill
 
-    local BarTip = Instance.new("Frame")
+    BarTip = Instance.new("Frame")
     BarTip.Name = "BarTip"
     BarTip.AnchorPoint = Vector2.new(1, 0.5)
-    BarTip.Size = UDim2.new(0, 8, 2.5, 0)
+    BarTip.Size = UDim2.new(0, 10, 2.4, 0)
     BarTip.Position = UDim2.new(1, 0, 0.5, 0)
     BarTip.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    BarTip.BackgroundTransparency = 0.25
+    BarTip.BackgroundTransparency = 0.2
     BarTip.BorderSizePixel = 0
     BarTip.ZIndex = 2147483647
     BarTip.Parent = BarFill
@@ -745,11 +532,12 @@ if loadingScreenMode ~= "Fully Hidden" then
     UpdateLabel = Instance.new("TextLabel")
     UpdateLabel.Name = "UpdateLabel"
     UpdateLabel.Size = UDim2.new(1, 0, 0, 16)
-    UpdateLabel.Position = UDim2.new(0, 0, 0, 92)
+    UpdateLabel.Position = UDim2.new(0, 0, 0, 94)
     UpdateLabel.BackgroundTransparency = 1
     UpdateLabel.Font = Enum.Font.GothamMedium
     UpdateLabel.Text = ""
     UpdateLabel.TextColor3 = Color3.fromRGB(140, 205, 255)
+    UpdateLabel.TextTransparency = 1
     UpdateLabel.TextSize = 11
     UpdateLabel.TextXAlignment = Enum.TextXAlignment.Right
     UpdateLabel.ZIndex = 2147483646
@@ -758,16 +546,70 @@ if loadingScreenMode ~= "Fully Hidden" then
     local UpdateStroke = Instance.new("UIStroke")
     UpdateStroke.Color = Color3.fromRGB(0, 0, 0)
     UpdateStroke.Thickness = 1.2
-    UpdateStroke.Transparency = 0.5
+    UpdateStroke.Transparency = 1
     UpdateStroke.Parent = UpdateLabel
 
     LoadingScreenGui.Parent = ScreenContainer
 
-    if BgImage then
-        TweenService:Create(BgImage, TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-            ImageTransparency = 0
+    -- Non-blocking smooth entrance tweens
+    if loadingScreenMode ~= "Transparent" then
+        TweenService:Create(MainFrame, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            BackgroundTransparency = 0
         }):Play()
     end
+    TweenService:Create(RightContainer, TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+        Position = UDim2.new(1, -44, 1, -40)
+    }):Play()
+    TweenService:Create(ContainerScale, TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+        Scale = 1.0
+    }):Play()
+    TweenService:Create(BarTrack, TweenInfo.new(0.25, Enum.EasingStyle.Quad), { BackgroundTransparency = 0.78 }):Play()
+    for _, lbl in ipairs({TitleLabel, SubtitleLabel, StatusText, PercentText, UpdateLabel}) do
+        TweenService:Create(lbl, TweenInfo.new(0.24, Enum.EasingStyle.Quad), { TextTransparency = 0 }):Play()
+    end
+    TweenService:Create(TitleStroke, TweenInfo.new(0.24, Enum.EasingStyle.Quad), { Transparency = 0.3 }):Play()
+    TweenService:Create(SubtitleStroke, TweenInfo.new(0.24, Enum.EasingStyle.Quad), { Transparency = 0.4 }):Play()
+    for _, st in ipairs({StatusStroke, PercentStroke, UpdateStroke}) do
+        TweenService:Create(st, TweenInfo.new(0.24, Enum.EasingStyle.Quad), { Transparency = 0.5 }):Play()
+    end
+
+    -- Non-blocking asynchronous wallpaper hydration & fade-in
+    if BgImage and chosenUrl then
+        task.spawn(function()
+            local wpAsset = loadWallpaper(chosenUrl)
+            if wpAsset and not loadingClosed and BgImage and BgImage.Parent then
+                BgImage.Image = wpAsset
+                TweenService:Create(BgImage, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                    ImageTransparency = 0
+                }):Play()
+            end
+        end)
+    end
+
+    -- Frame-smooth progress & pulse loop (prevents blocking visual freezes)
+    loadingRenderConn = RunService.RenderStepped:Connect(function(dt)
+        if loadingClosed or not LoadingScreenGui or not LoadingScreenGui.Parent then
+            stopLoadingRenderLoop()
+            return
+        end
+        local step = math.min(1, math.max(dt or 0.016, 0.008) * 14)
+        displayedProgressAlpha = displayedProgressAlpha + (targetProgressAlpha - displayedProgressAlpha) * step
+        if targetProgressAlpha >= 0.999 and displayedProgressAlpha > 0.992 then
+            displayedProgressAlpha = 1
+        end
+        if BarFill and BarFill.Parent then
+            BarFill.Size = UDim2.new(math.clamp(displayedProgressAlpha, 0, 1), 0, 1, 0)
+        end
+        if BarTip and BarTip.Parent then
+            BarTip.BackgroundTransparency = 0.15 + 0.25 * math.abs(math.sin(os.clock() * 5))
+        end
+        if PercentText and PercentText.Parent then
+            PercentText.Text = string.format("%d%%", math.floor(displayedProgressAlpha * 100 + 0.5))
+        end
+    end)
+
+    -- Allow first frame of loading screen to paint immediately before blocking HTTP/cache work
+    task.wait()
 end
 
 local GITHUB_USERNAME = "MizunoSync"
@@ -781,6 +623,7 @@ local CoreModules = {
     "Core/State",
     "Core/Utils",
     "Core/Config",
+    "Core/Localization",
     "Core/Logger",
     "Core/Cleanup",
     "Core/UI"
@@ -821,6 +664,7 @@ local Modules = {
     "Modules/Player/AntiTrip",
     "Modules/Player/Fakeout",
     "Modules/Player/NilCharacter",
+    "Modules/Player/PlayerLogs",
 
     "Modules/Movement/SpeedModification",
     "Modules/Movement/SprintSpeedBoost",
@@ -875,6 +719,7 @@ local Modules = {
     "Modules/Render/FullBrightMode",
     "Modules/Render/TimeofDayCycle",
     "Modules/Render/FieldofView",
+    "Modules/Render/OptifineZoom",
     "Modules/Render/OutOfViewIndicators",
     "Modules/Render/Minimap",
     "Modules/Render/SkyboxChanger",
@@ -893,6 +738,7 @@ local Modules = {
     "Modules/World/AntiFlingSystem",
     "Modules/World/SaveCurrentLocation",
     "Modules/World/WarptoSavedLocation",
+    "Modules/World/PlaceCheckpoints",
     "Modules/World/DestroyKillbricks",
     "Modules/World/DestroySeats",
     "Modules/World/AntiVoidNet",
@@ -915,7 +761,8 @@ local Modules = {
     "Modules/Misc/RobloxVersion",
     "Modules/Misc/AdonisBypass",
     "Modules/Misc/ChatEdit",
-    "Modules/Misc/VCBooster"
+    "Modules/Misc/VCBooster",
+    "Modules/Misc/MobileFloatingBinds"
 }
 
 local hasFileSystem = (writefile and readfile and isfile and makefolder and isfolder)
@@ -1019,9 +866,8 @@ if hasFileSystem then
         end
     end
     if not forceUpdate then
-        if StatusText then
-            StatusText.Text = "Checking repository..."
-        end
+        setLoaderTargetAlpha(0.05, "Checking repository...")
+        task.wait()
         latestSHA = getLatestCommitSHA()
         if latestSHA and type(latestSHA) == "string" then
             latestSHA = latestSHA:gsub("%s+", "")
@@ -1031,6 +877,9 @@ if hasFileSystem then
         elseif not latestSHA and cachedSHA then
             useCache = true
         end
+        setLoaderTargetAlpha(0.08, useCache and "Using cached build..." or "Preparing update...")
+    else
+        setLoaderTargetAlpha(0.06, "Refreshing files...")
     end
 end
 
@@ -1176,29 +1025,18 @@ local currentLoaded = 0
 
 local function updateLoaderProgress(name)
     currentLoaded = currentLoaded + 1
-    local alpha = math.clamp(currentLoaded / totalModules, 0, 1)
-    if BarFill then
-        if useCache then
-            BarFill.Size = UDim2.new(alpha, 0, 1, 0)
-        else
-            TweenService:Create(BarFill, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-                Size = UDim2.new(alpha, 0, 1, 0)
-            }):Play()
-        end
+    local rawRatio = math.clamp(currentLoaded / totalModules, 0, 1)
+    local alpha = 0.08 + rawRatio * 0.90
+    local statusMsg
+    if isReloadingSession then
+        statusMsg = name or "Reloading..."
+    elseif isUpdatingRepo then
+        statusMsg = name or ("Updating " .. commitDisplay .. "...")
+    else
+        statusMsg = name or "Loading..."
     end
-    if StatusText then
-        if isReloadingSession then
-            StatusText.Text = name or "Reloading..."
-        elseif isUpdatingRepo then
-            StatusText.Text = name or ("Updating " .. commitDisplay .. "...")
-        else
-            StatusText.Text = name or "Loading..."
-        end
-    end
+    setLoaderTargetAlpha(alpha, statusMsg)
     local pct = math.floor(alpha * 100)
-    if PercentText then
-        PercentText.Text = pct .. "%"
-    end
     if UpdateWarningGui and UpdateWarningGui.Parent then
         local wl = UpdateWarningGui:FindFirstChild("UpdateWarningText") or UpdateWarningGui:FindFirstChild("ReloadWarningText")
         if wl then
@@ -1213,6 +1051,10 @@ local function updateLoaderProgress(name)
             end
         end
     end
+    -- Yield briefly on cached batches so Roblox renders smooth progress without freezing frames
+    if useCache and (currentLoaded % 8 == 0) then
+        task.wait()
+    end
 end
 
 local initSuccess, initErr = pcall(function()
@@ -1226,6 +1068,7 @@ local initSuccess, initErr = pcall(function()
         _G.VoidHub.UI.InitializeUI()
         local c = _G.VoidHub.UI.GetMainContainer and _G.VoidHub.UI.GetMainContainer()
         if c then c.Visible = false end
+        task.wait()
     end
 
     for _, modulePath in ipairs(Modules) do
@@ -1244,9 +1087,7 @@ local initSuccess, initErr = pcall(function()
     end
 end)
 
-if BarFill then BarFill.Size = UDim2.new(1, 0, 1, 0) end
-if PercentText then PercentText.Text = "100%" end
-if StatusText then StatusText.Text = "Ready!" end
+setLoaderTargetAlpha(1, "Ready!")
 if UpdateLabel then
     if isReloadingSession then
         if isUpdatingRepo then
@@ -1275,12 +1116,15 @@ if UpdateWarningGui and UpdateWarningGui.Parent then
                     finMsg = "W-A-S-O-R Update finished to commit : " .. commitDisplay .. " (100%)"
                 end
                 wl.Text = finMsg
-                task.wait(1.0)
-                local tw = TweenService:Create(wl, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { TextTransparency = 1, TextStrokeTransparency = 1 })
+                task.wait(0.65)
+                local tw = TweenService:Create(wl, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { TextTransparency = 1, TextStrokeTransparency = 1 })
                 tw:Play()
                 tw.Completed:Wait()
             end
-            UpdateWarningGui:Destroy()
+            if UpdateWarningGui and UpdateWarningGui.Parent then
+                UpdateWarningGui:Destroy()
+            end
+            UpdateWarningGui = nil
         end)
     end)
 end
@@ -1299,54 +1143,61 @@ pcall(function()
     end
 end)
 
-if LoadingScreenGui and LoadingScreenGui.Parent then
-    if useCache then
-        pcall(function() LoadingScreenGui:Destroy() end)
-        LoadingScreenGui = nil
-        _G.WASOR_Loading = false
-        if _G.VoidHub and _G.VoidHub.UI and _G.VoidHub.UI.startPostLoadSequence then
-            pcall(_G.VoidHub.UI.startPostLoadSequence)
-        end
-    else
-        task.spawn(function()
-            pcall(function()
-                if BgImage and BgImage.Parent then
-                    TweenService:Create(BgImage, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { ImageTransparency = 1 }):Play()
-                end
-                if RightContainer and RightContainer.Parent then
-                    for _, desc in ipairs(RightContainer:GetDescendants()) do
-                        if desc:IsA("TextLabel") then
-                            TweenService:Create(desc, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { TextTransparency = 1 }):Play()
-                        elseif desc:IsA("UIStroke") then
-                            TweenService:Create(desc, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Transparency = 1 }):Play()
-                        elseif desc:IsA("Frame") then
-                            TweenService:Create(desc, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
-                        end
-                    end
-                end
-                if MainFrame and MainFrame.BackgroundTransparency < 1 then
-                    TweenService:Create(MainFrame, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
-                end
-                task.wait(0.25)
-                LoadingScreenGui:Destroy()
-                LoadingScreenGui = nil
-            end)
-            _G.WASOR_Loading = false
-            if _G.VoidHub and _G.VoidHub.UI and _G.VoidHub.UI.startPostLoadSequence then
-                pcall(_G.VoidHub.UI.startPostLoadSequence)
-            end
-        end)
-    end
-else
+local function finishLoadingAndStartUI()
+    loadingClosed = true
+    stopLoadingRenderLoop()
     _G.WASOR_Loading = false
     if _G.VoidHub and _G.VoidHub.UI and _G.VoidHub.UI.startPostLoadSequence then
         pcall(_G.VoidHub.UI.startPostLoadSequence)
     end
 end
 
-if UpdateWarningGui and UpdateWarningGui.Parent then
-    pcall(function() UpdateWarningGui:Destroy() end)
-    UpdateWarningGui = nil
+if LoadingScreenGui and LoadingScreenGui.Parent then
+    task.spawn(function()
+        pcall(function()
+            local waitStart = os.clock()
+            while displayedProgressAlpha < 0.99 and (os.clock() - waitStart) < 0.28 do
+                task.wait()
+            end
+            displayedProgressAlpha = 1
+            if BarFill and BarFill.Parent then BarFill.Size = UDim2.new(1, 0, 1, 0) end
+            if PercentText and PercentText.Parent then PercentText.Text = "100%" end
+
+            local fadeDur = useCache and 0.16 or 0.24
+            if BgImage and BgImage.Parent then
+                TweenService:Create(BgImage, TweenInfo.new(fadeDur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { ImageTransparency = 1 }):Play()
+            end
+            if RightContainer and RightContainer.Parent then
+                for _, desc in ipairs(RightContainer:GetDescendants()) do
+                    if desc:IsA("TextLabel") then
+                        TweenService:Create(desc, TweenInfo.new(fadeDur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { TextTransparency = 1 }):Play()
+                    elseif desc:IsA("UIStroke") then
+                        TweenService:Create(desc, TweenInfo.new(fadeDur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Transparency = 1 }):Play()
+                    elseif desc:IsA("Frame") then
+                        TweenService:Create(desc, TweenInfo.new(fadeDur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
+                    end
+                end
+            end
+            if MainFrame and MainFrame.Parent then
+                for _, desc in ipairs(MainFrame:GetChildren()) do
+                    if desc.Name == "Vignette" then
+                        TweenService:Create(desc, TweenInfo.new(fadeDur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
+                    end
+                end
+                if MainFrame.BackgroundTransparency < 1 then
+                    TweenService:Create(MainFrame, TweenInfo.new(fadeDur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
+                end
+            end
+            task.wait(fadeDur + 0.03)
+            if LoadingScreenGui and LoadingScreenGui.Parent then
+                LoadingScreenGui:Destroy()
+            end
+            LoadingScreenGui = nil
+        end)
+        finishLoadingAndStartUI()
+    end)
+else
+    finishLoadingAndStartUI()
 end
 
 _G.WASOR_Loading = false

@@ -543,6 +543,27 @@ end
 
 Utils.registerCleanup("SkyPush", stopSkyPush)
 
+State.triggerSkyPushLiftHold = function(down)
+    if down then
+        if not S.SkyPushActive then
+            local mod = UI.moduleButtons and UI.moduleButtons["Sky Push"]
+            if mod and mod.SetActive then mod.SetActive(true) end
+        end
+        isHoldingLift = true
+        runFlyLift()
+    else
+        isHoldingLift = false
+    end
+end
+
+State.triggerSkyPushProneToggle = function()
+    if not S.SkyPushActive then
+        local mod = UI.moduleButtons and UI.moduleButtons["Sky Push"]
+        if mod and mod.SetActive then mod.SetActive(true) end
+    end
+    setLayProne(not isLaidDown)
+end
+
 registerModule("Movement", "Sky Push", 300, 50, true, S.SkyPushActive, function(v)
     S.SkyPushActive = v
     if v then

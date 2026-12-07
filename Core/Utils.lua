@@ -1127,7 +1127,92 @@ Utils.registerCleanup("LagReducer", function()
     end
 end)
 
-local queue_on_teleport = queue_on_teleport or queueteleport or (syn and syn.queue_on_teleport) or queue_to_teleport or (fluxus and fluxus.queue_on_teleport)
+local function resolveExecutorFunc(...)
+    local genv = (type(getgenv) == "function") and getgenv() or nil
+    local candidates = { ... }
+    for _, path in ipairs(candidates) do
+        if type(path) == "string" then
+            local val = _G[path]
+            if type(val) ~= "function" and genv then
+                val = genv[path]
+            end
+            if type(val) ~= "function" then
+                local env = getfenv and getfenv(0) or nil
+                if env and type(env[path]) == "function" then
+                    val = env[path]
+                end
+            end
+            if type(val) == "function" then
+                return val
+            end
+        elseif type(path) == "function" then
+            return path
+        end
+    end
+    return nil
+end
+
+local function resolveQueueOnTeleport()
+    local direct = resolveExecutorFunc(
+        queue_on_teleport, queueteleport, queueonteleport, queue_to_teleport, queue_for_teleport,
+        "queue_on_teleport", "queueteleport", "queueonteleport", "queue_to_teleport", "queue_for_teleport",
+        syn and syn.queue_on_teleport,
+        fluxus and fluxus.queue_on_teleport,
+        KRNL and KRNL.queue_on_teleport
+    )
+    if direct then return direct end
+    local genv = (type(getgenv) == "function") and getgenv() or nil
+    if genv then
+        return (genv.syn and genv.syn.queue_on_teleport)
+            or (genv.fluxus and genv.fluxus.queue_on_teleport)
+            or (genv.KRNL and genv.KRNL.queue_on_teleport)
+    end
+    return nil
+end
+
+local function resolveClearTeleportQueue()
+    local direct = resolveExecutorFunc(
+        clear_teleport_queue, clearteleportqueue, clear_teleport_queues,
+        "clear_teleport_queue", "clearteleportqueue", "clear_teleport_queues",
+        syn and syn.clear_teleport_queue,
+        fluxus and fluxus.clear_teleport_queue
+    )
+    if direct then return direct end
+    local genv = (type(getgenv) == "function") and getgenv() or nil
+    if genv then
+        return (genv.syn and genv.syn.clear_teleport_queue)
+            or (genv.fluxus and genv.fluxus.clear_teleport_queue)
+    end
+    return nil
+end
+
+Utils.clearTeleportQueue = function()
+    pcall(function()
+        if delfile and isfile and isfile("autoexec/WASOR.lua") then
+            delfile("autoexec/WASOR.lua")
+        end
+    end)
+    local clearFn = resolveClearTeleportQueue()
+    if clearFn then
+        pcall(clearFn)
+    end
+end
+
+Utils.loadDeltaKeyboard = function()
+    if _G.WASOR_DeltaKeyboardLoaded then
+        return true
+    end
+    local ok, err = pcall(function()
+        loadstring(game:HttpGet(("https://raw.githubusercontent.com/VenezzaX/MobileKeyboard/refs/heads/main/Keyboard.lua"), true))()
+    end)
+    if ok then
+        _G.WASOR_DeltaKeyboardLoaded = true
+        return true
+    else
+        warn("[WASOR Mobile] Failed to load Delta Keyboard: " .. tostring(err))
+        return false
+    end
+end
 
 Utils.registerTeleportRestore = function(key, fn)
     State.teleportRestoreCallbacks = State.teleportRestoreCallbacks or {}
@@ -1162,6 +1247,15 @@ Utils.restoreTeleportControls = function(reason)
 
     if VH.UI and VH.UI.restoreAfterTeleportFailure then
         pcall(VH.UI.restoreAfterTeleportFailure)
+    end
+
+    local S = State.S
+    if S and S.AutoReinject and State.uiRunning ~= false then
+        task.delay(0.25, function()
+            if State.S and State.S.AutoReinject and State.uiRunning ~= false and not State.isTeleporting then
+                Utils.setupAutoReinject(true)
+            end
+        end)
     end
 end
 
@@ -1269,6 +1363,9 @@ Utils.setupAutoRejoin = function()
                 if tpState == Enum.TeleportState.Started or tpState == Enum.TeleportState.InProgress or tpState == Enum.TeleportState.WaitingForServer then
                     State.isTeleporting = true
                     State.lastTeleportAttemptTime = os.clock()
+                    if S.AutoReinject and not State.teleportQueued then
+                        Utils.setupAutoReinject(true)
+                    end
                 elseif tpState == Enum.TeleportState.Failed then
                     Utils.restoreTeleportControls("Teleport failed")
                     Utils.notify("[WASOR 5.0] Teleport Failed (UI preserved)", Color3.fromRGB(218, 38, 38))
@@ -1279,8 +1376,72 @@ Utils.setupAutoRejoin = function()
     end)
 end
 
-Utils.setupAutoReinject = function()
+local function buildAutoReinjectPayload(loaderUrl)
+    local urlStr = tostring(loaderUrl or "https://raw.githubusercontent.com/MizunoSync/WASOR/main/github_loader.lua")
+    return string.format([[
+        local startClock = os.clock()
+        while not game:IsLoaded() and (os.clock() - startClock) < 30 do
+            task.wait(0.05)
+        end
+        local plrs = game:GetService("Players")
+        if not plrs.LocalPlayer then
+            pcall(function() plrs.PlayerAdded:Wait() end)
+        end
+        local shouldAbort = false
+        pcall(function()
+            if readfile and isfile and isfile("utility_hub_config.json") then
+                local cfg = game:GetService("HttpService"):JSONDecode(readfile("utility_hub_config.json"))
+                if type(cfg) == "table" and cfg.AutoReinject == false then
+                    shouldAbort = true
+                end
+            end
+        end)
+        if shouldAbort then return end
+        if _G.WASOR_Loaded or _G.WASOR_Loading or _G.WASOR_QueueRunning then return end
+        _G.WASOR_QueueRunning = true
+        local loaderUrl = %q
+        local body = nil
+        for attempt = 1, 3 do
+            local okGet, res = pcall(function()
+                return game:HttpGet(loaderUrl)
+            end)
+            if okGet and type(res) == "string" and #res > 50 then
+                body = res
+                break
+            end
+            local reqFn = (syn and syn.request) or (http and http.request) or http_request or request
+            if reqFn then
+                local okReq, reqRes = pcall(reqFn, { Url = loaderUrl, Method = "GET" })
+                if okReq and type(reqRes) == "table" and type(reqRes.Body) == "string" and #reqRes.Body > 50 then
+                    body = reqRes.Body
+                    break
+                end
+            end
+            task.wait(1.0)
+        end
+        if not body then
+            _G.WASOR_QueueRunning = nil
+            warn("[WASOR Auto-Reinject] Failed to download loader after teleport.")
+            return
+        end
+        local fn, parseErr = loadstring(body, "WASOR_AutoReinject")
+        if not fn then
+            _G.WASOR_QueueRunning = nil
+            warn("[WASOR Auto-Reinject] Parse error: " .. tostring(parseErr))
+            return
+        end
+        local runOk, runErr = pcall(fn)
+        _G.WASOR_QueueRunning = nil
+        if not runOk then
+            warn("[WASOR Auto-Reinject] Runtime error: " .. tostring(runErr))
+        end
+    ]], urlStr)
+end
+
+Utils.setupAutoReinject = function(force)
     local S = State.S
+    if not S then return end
+
     pcall(function()
         if delfile and isfile and isfile("autoexec/WASOR.lua") then
             delfile("autoexec/WASOR.lua")
@@ -1289,25 +1450,41 @@ Utils.setupAutoReinject = function()
 
     if not S.AutoReinject then
         State.teleportQueued = false
+        Utils.clearTeleportQueue()
         return
     end
 
-    if State.teleportQueued then return end
+    if State.teleportQueued and not force then
+        return
+    end
 
-    local qot = queue_on_teleport or queueteleport or (syn and syn.queue_on_teleport) or queue_to_teleport or (fluxus and fluxus.queue_on_teleport)
-    local code = [[
-        repeat task.wait() until game:IsLoaded()
-        if _G.WASOR_Loaded or _G.WASOR_Loading then return end
-        pcall(function()
-            loadstring(game:HttpGet("https://raw.githubusercontent.com/MizunoSync/WASOR/main/github_loader.lua"))()
-        end)
-    ]]
+    local clearFn = resolveClearTeleportQueue()
+    if clearFn then
+        pcall(clearFn)
+    end
+
+    local qot = resolveQueueOnTeleport()
+    local loaderUrl = _G.WASOR_QueueLoaderUrl or "https://raw.githubusercontent.com/MizunoSync/WASOR/main/github_loader.lua"
+    local code = buildAutoReinjectPayload(loaderUrl)
 
     if qot then
-        State.teleportQueued = true
-        pcall(qot, code)
-    elseif writefile then
-        pcall(writefile, "autoexec/WASOR.lua", code)
+        local okQueue = pcall(qot, code)
+        if okQueue then
+            State.teleportQueued = true
+            return
+        end
+    end
+
+    if writefile then
+        pcall(function()
+            if makefolder and isfolder and not isfolder("autoexec") then
+                makefolder("autoexec")
+            end
+            writefile("autoexec/WASOR.lua", code)
+            State.teleportQueued = true
+        end)
+    else
+        State.teleportQueued = false
     end
 end
 
@@ -1857,6 +2034,17 @@ Utils.enableFreecam = function()
         end
     end)
 
+    State.freecamTouchConn = UIS.TouchMoved:Connect(function(touch, gpe)
+        if gpe or not State.isFreecam then return end
+        local curCam = Services.Camera or (Services.Workspace and Services.Workspace.CurrentCamera)
+        local vpX = curCam and curCam.ViewportSize.X or 1000
+        if touch.Position.X > (vpX * 0.35) then
+            local sens = 0.0045
+            yaw = yaw - touch.Delta.X * sens
+            pitch = math.clamp(pitch - touch.Delta.Y * sens, -math.rad(88), math.rad(88))
+        end
+    end)
+
     local lastTick = os.clock()
     pcall(function() Services.RunService:UnbindFromRenderStep("VoidFreecamUpdate") end)
     Services.RunService:BindToRenderStep("VoidFreecamUpdate", Enum.RenderPriority.Camera.Value + 1, function()
@@ -1883,13 +2071,28 @@ Utils.enableFreecam = function()
         end
 
         local rotCFrame = CFrame.fromOrientation(pitch, yaw, 0)
-        local rawMove = Vector3.new(moveInputs.D - moveInputs.A, moveInputs.Space - moveInputs.Ctrl, moveInputs.S - moveInputs.W)
+        local upIn = (moveInputs.Space == 1 or State.mobileFlyUp) and 1 or 0
+        local dnIn = (moveInputs.Ctrl == 1 or State.mobileFlyDown) and 1 or 0
+        local rawX = moveInputs.D - moveInputs.A
+        local rawZ = moveInputs.S - moveInputs.W
+        if rawX == 0 and rawZ == 0 then
+            local myHum = Utils.getHum()
+            if myHum and myHum.MoveDirection.Magnitude > 0.05 then
+                local flatLook = Vector3.new(curCam.CFrame.LookVector.X, 0, curCam.CFrame.LookVector.Z)
+                local flatRight = Vector3.new(curCam.CFrame.RightVector.X, 0, curCam.CFrame.RightVector.Z)
+                if flatLook.Magnitude > 0.01 and flatRight.Magnitude > 0.01 then
+                    rawX = myHum.MoveDirection:Dot(flatRight.Unit)
+                    rawZ = -myHum.MoveDirection:Dot(flatLook.Unit)
+                end
+            end
+        end
+        local rawMove = Vector3.new(rawX, upIn - dnIn, rawZ)
         if rawMove.Magnitude > 0 then
             rawMove = rawMove.Unit
         end
 
         local baseSpeed = S.FreecamSpeed or 60
-        if moveInputs.Shift == 1 then
+        if moveInputs.Shift == 1 or State.mobileSprintHold then
             baseSpeed = baseSpeed * 2.2
         end
 
@@ -1909,6 +2112,7 @@ Utils.disableFreecam = function()
     if State.freecamConnection then State.freecamConnection:Disconnect(); State.freecamConnection = nil end
     if State.freecamInputBeganConn then State.freecamInputBeganConn:Disconnect(); State.freecamInputBeganConn = nil end
     if State.freecamInputEndedConn then State.freecamInputEndedConn:Disconnect(); State.freecamInputEndedConn = nil end
+    if State.freecamTouchConn then State.freecamTouchConn:Disconnect(); State.freecamTouchConn = nil end
 
     Services.UserInputService.MouseBehavior = Enum.MouseBehavior.Default
     local cam = Services.Camera or (Services.Workspace and Services.Workspace.CurrentCamera)
@@ -2183,16 +2387,24 @@ end
 Utils.updateFlyVelocity = function()
     local S = State.S
     local hrp = Utils.getHRP(); if not hrp then return end
+    local hum = Utils.getHum()
     local bv = hrp:FindFirstChild("VoidFlyBV"); local bg = hrp:FindFirstChild("VoidFlyBG")
     if not bv or not bg then return end
     pcall(function() hrp.AssemblyAngularVelocity = Vector3.zero end)
-    local dir = Vector3.zero; local cf = Services.Camera.CFrame; local fwd = cf.LookVector
+    local dir = Vector3.zero; local cf = Services.Camera.CFrame; local fwd = cf.LookVector; local right = cf.RightVector
     if Services.UserInputService:IsKeyDown(Enum.KeyCode.W) then dir = dir + fwd end
     if Services.UserInputService:IsKeyDown(Enum.KeyCode.S) then dir = dir - fwd end
-    if Services.UserInputService:IsKeyDown(Enum.KeyCode.A) then dir = dir - cf.RightVector end
-    if Services.UserInputService:IsKeyDown(Enum.KeyCode.D) then dir = dir + cf.RightVector end
-    if Services.UserInputService:IsKeyDown(Enum.KeyCode.Space) then dir = dir + Vector3.new(0, 1, 0) end
-    if Services.UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then dir = dir - Vector3.new(0, 1, 0) end
+    if Services.UserInputService:IsKeyDown(Enum.KeyCode.A) then dir = dir - right end
+    if Services.UserInputService:IsKeyDown(Enum.KeyCode.D) then dir = dir + right end
+    if dir.Magnitude == 0 and hum and hum.MoveDirection.Magnitude > 0.05 then
+        local flatLook = Vector3.new(fwd.X, 0, fwd.Z)
+        local flatRight = Vector3.new(right.X, 0, right.Z)
+        if flatLook.Magnitude > 0.01 and flatRight.Magnitude > 0.01 then
+            dir = (fwd * hum.MoveDirection:Dot(flatLook.Unit)) + (right * hum.MoveDirection:Dot(flatRight.Unit))
+        end
+    end
+    if Services.UserInputService:IsKeyDown(Enum.KeyCode.Space) or State.mobileFlyUp then dir = dir + Vector3.new(0, 1, 0) end
+    if Services.UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or State.mobileFlyDown then dir = dir - Vector3.new(0, 1, 0) end
     bv.Velocity = (dir.Magnitude > 0) and (dir.Unit * S.FlySpeed) or Vector3.zero; bg.CFrame = cf
 end
 
@@ -2280,11 +2492,18 @@ Utils.enableGhostMode = function()
             if UIS:IsKeyDown(Enum.KeyCode.S) then moveDir = moveDir - camCF.LookVector end
             if UIS:IsKeyDown(Enum.KeyCode.A) then moveDir = moveDir - camCF.RightVector end
             if UIS:IsKeyDown(Enum.KeyCode.D) then moveDir = moveDir + camCF.RightVector end
-            if UIS:IsKeyDown(Enum.KeyCode.Space) then moveDir = moveDir + Vector3.new(0, 1, 0) end
-            if UIS:IsKeyDown(Enum.KeyCode.LeftShift) or UIS:IsKeyDown(Enum.KeyCode.LeftControl) then moveDir = moveDir - Vector3.new(0, 1, 0) end
+            if moveDir.Magnitude == 0 and myHum and myHum.MoveDirection.Magnitude > 0.05 then
+                local flatLook = Vector3.new(camCF.LookVector.X, 0, camCF.LookVector.Z)
+                local flatRight = Vector3.new(camCF.RightVector.X, 0, camCF.RightVector.Z)
+                if flatLook.Magnitude > 0.01 and flatRight.Magnitude > 0.01 then
+                    moveDir = (camCF.LookVector * myHum.MoveDirection:Dot(flatLook.Unit)) + (camCF.RightVector * myHum.MoveDirection:Dot(flatRight.Unit))
+                end
+            end
+            if UIS:IsKeyDown(Enum.KeyCode.Space) or State.mobileFlyUp then moveDir = moveDir + Vector3.new(0, 1, 0) end
+            if UIS:IsKeyDown(Enum.KeyCode.LeftShift) or UIS:IsKeyDown(Enum.KeyCode.LeftControl) or State.mobileFlyDown then moveDir = moveDir - Vector3.new(0, 1, 0) end
 
             if moveDir.Magnitude > 0.01 then
-                local speed = S.GhostSpeed or 60
+                local speed = (S.GhostSpeed or 60) * (State.mobileSprintHold and 1.8 or 1)
                 gHRP.CFrame = gHRP.CFrame + (moveDir.Unit * (speed * dt))
             end
         end)

@@ -9,6 +9,7 @@ local saveConfig = VH.Config.saveConfig
 
 registerModule("Player", "Click-Delete", 160, 50, true, S.ClickDelete, function(v)
     S.ClickDelete = v
+    if not v then State.mobileClickDelMode = false end
     saveConfig()
 end, function(drawer)
     local comboLabel = Instance.new("TextLabel")

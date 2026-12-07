@@ -37,6 +37,8 @@ local function triggerDash()
     end
 end
 
+State.triggerDashNow = triggerDash
+
 local function stopDash()
     if dashConn then
         pcall(function() dashConn:Disconnect() end)

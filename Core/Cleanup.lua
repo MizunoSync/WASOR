@@ -251,7 +251,9 @@ Cleanup.cleanupAll = function()
     end
 
     pcall(function()
-        if delfile and isfile and isfile("autoexec/WASOR.lua") then
+        if VH.Utils and VH.Utils.clearTeleportQueue then
+            VH.Utils.clearTeleportQueue()
+        elseif delfile and isfile and isfile("autoexec/WASOR.lua") then
             delfile("autoexec/WASOR.lua")
         end
     end)
@@ -265,7 +267,7 @@ Cleanup.cleanupAll = function()
         for _, parent in ipairs(containers) do
             pcall(function()
                 for _, child in ipairs(parent:GetChildren()) do
-                    if child.Name == "MeteorRobloxGUI" or child.Name == "DiscordNetworkHub" or child.Name == "MinimapGui" or child.Name == "VoidCustomNametag" or child.Name == "EulaFrame" or child.Name == "NetworkUserTag" or child.Name == "WASOR_PaperDollHUD" or child.Name == "WASOR_ESPPreviewGui" or child.Name == "WASOR_ModelViewerGui" or child.Name == "TranscendingViewportGui" or child.Name == "MinimalVisualizerGui" or child.Name == "VoidNo3DCoverGui" or child.Name == "WallWalkToggleUI" or child.Name == "xzypMusicPlayer" or child.Name == "WASOR_RobloxVersionOverlay" or child.Name == "WasorAccountInspector" or child.Name == "WASOR_RewindGui" or child.Name == "WasorSpectateHud" or child.Name == "WasorFreecamHud" or child:FindFirstChild("MainUIContainer") or child:FindFirstChild("StudioTopRibbon") then
+                    if child.Name == "MeteorRobloxGUI" or child.Name == "DiscordNetworkHub" or child.Name == "MinimapGui" or child.Name == "VoidCustomNametag" or child.Name == "EulaFrame" or child.Name == "NetworkUserTag" or child.Name == "WASOR_PaperDollHUD" or child.Name == "WASOR_ESPPreviewGui" or child.Name == "WASOR_ModelViewerGui" or child.Name == "TranscendingViewportGui" or child.Name == "MinimalVisualizerGui" or child.Name == "VoidNo3DCoverGui" or child.Name == "WallWalkToggleUI" or child.Name == "xzypMusicPlayer" or child.Name == "WASOR_RobloxVersionOverlay" or child.Name == "WasorAccountInspector" or child.Name == "WASOR_RewindGui" or child.Name == "WasorSpectateHud" or child.Name == "WasorFreecamHud" or child.Name == "WASOR_MobileFloatingBinds" or child.Name == "WASOR_PlaceCheckpointsGui" or child.Name == "WASOR_PlayerLogsGui" or child:FindFirstChild("MainUIContainer") or child:FindFirstChild("StudioTopRibbon") then
                         pcall(function() child:Destroy() end)
                     end
                 end
@@ -291,6 +293,7 @@ Cleanup.cleanupAll = function()
     pcall(function() Services.RunService:UnbindFromRenderStep("WallWalkCameraRenderUpdate") end)
     pcall(function() Services.RunService:UnbindFromRenderStep("WallWalkControlStep") end)
     pcall(function() Services.RunService:UnbindFromRenderStep("WallWalkGravityStep") end)
+    pcall(function() Services.RunService:UnbindFromRenderStep("WASOR_OptifineZoom") end)
     if State.stopViewportESP then pcall(State.stopViewportESP) end
     if VH.FlyBypassCleanup then pcall(VH.FlyBypassCleanup) end
 
@@ -380,6 +383,10 @@ Cleanup.cleanupAll = function()
             if State.freecamInputConn then State.freecamInputConn:Disconnect() State.freecamInputConn = nil end
             if State.freecamInputBeganConn then State.freecamInputBeganConn:Disconnect() State.freecamInputBeganConn = nil end
             if State.freecamInputEndedConn then State.freecamInputEndedConn:Disconnect() State.freecamInputEndedConn = nil end
+            if State.freecamTouchConn then State.freecamTouchConn:Disconnect() State.freecamTouchConn = nil end
+            State.mobileFlyUp = false; State.mobileFlyDown = false
+            State.mobileSprintHold = false; State.mobileAimbotHold = false
+            State.mobileClickTpMode = false; State.mobileClickDelMode = false
             Services.UserInputService.MouseBehavior = Enum.MouseBehavior.Default
             Services.Camera.CameraType = Enum.CameraType.Custom
             local hum = char and char:FindFirstChildOfClass("Humanoid")

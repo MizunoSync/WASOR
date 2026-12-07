@@ -84,6 +84,26 @@ UI.syncFunBindButtons = function()
     end
 end
 
+local function simulateVirtualKey(keyEnum)
+    if not keyEnum or keyEnum == Enum.KeyCode.Unknown then return end
+    local okVim, vim = pcall(function() return game:GetService("VirtualInputManager") end)
+    if okVim and vim then
+        pcall(function()
+            vim:SendKeyEvent(true, keyEnum, false, game)
+            task.delay(0.05, function()
+                pcall(function() vim:SendKeyEvent(false, keyEnum, false, game) end)
+            end)
+        end)
+    end
+end
+
+VH.State.triggerEmoteHubKey = function()
+    simulateVirtualKey(S.EmoteHubKey or Enum.KeyCode.Comma)
+end
+VH.State.triggerAnimPickerKey = function()
+    simulateVirtualKey(S.AnimPickerKey or Enum.KeyCode.Comma)
+end
+
 local function addInlineKeybindBadge(btnObj, bindLabel, getKeyFn, setKeyFn)
     if not btnObj or not btnObj.Button then return end
     local btn = btnObj.Button

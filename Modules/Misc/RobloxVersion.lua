@@ -210,6 +210,8 @@ local function createOverlay()
     textLabel.Active = true
     textLabel.Text = generateDisplayText()
     textLabel.Parent = overlayGui
+    if UI and UI.registerClampTarget then UI.registerClampTarget(textLabel) end
+    if UI and UI.clampFrameToViewport then UI.clampFrameToViewport(textLabel, false, 1, 0) end
 
     local isDragging = false
     local dragStartMouse = Vector2.zero
@@ -232,6 +234,7 @@ local function createOverlay()
                 dragStartPos.Y.Scale,
                 dragStartPos.Y.Offset + delta.Y
             )
+            if UI and UI.clampFrameToViewport then UI.clampFrameToViewport(textLabel, false, 1, 12) end
         end
     end)
 
@@ -239,6 +242,7 @@ local function createOverlay()
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             if isDragging then
                 isDragging = false
+                if UI and UI.clampFrameToViewport then UI.clampFrameToViewport(textLabel, false, 1, 0) end
                 if S then
                     S.RobloxVersionScaleX = textLabel.Position.X.Scale
                     S.RobloxVersionOffsetX = textLabel.Position.X.Offset
@@ -254,6 +258,9 @@ local function createOverlay()
         if not gameProcessed and input.KeyCode == Enum.KeyCode.RightShift then
             if overlayGui then
                 overlayGui.Enabled = not overlayGui.Enabled
+                if overlayGui.Enabled and textLabel and UI and UI.clampFrameToViewport then
+                    UI.clampFrameToViewport(textLabel, false, 1, 0)
+                end
                 S.RobloxVersion = overlayGui.Enabled
                 if saveConfig then pcall(saveConfig) end
                 if UI.updateAllModuleVisuals then pcall(UI.updateAllModuleVisuals) end
@@ -270,6 +277,7 @@ registerModule("Misc", "Roblox Version", 720, 50, true, S.RobloxVersion or false
     if enabled then
         local gui = createOverlay()
         if gui then gui.Enabled = true end
+        if textLabel and UI and UI.clampFrameToViewport then UI.clampFrameToViewport(textLabel, false, 1, 0) end
         refreshVersions(false)
         notify("Roblox Version Monitor displayed", Color3.fromRGB(50, 195, 75))
     else
@@ -290,6 +298,7 @@ end, function(drawer)
         if saveConfig then pcall(saveConfig) end
         if UI.updateAllModuleVisuals then pcall(UI.updateAllModuleVisuals) end
         if gui.Enabled then
+            if textLabel and UI and UI.clampFrameToViewport then UI.clampFrameToViewport(textLabel, false, 1, 0) end
             refreshVersions(false)
             notify("Roblox Version Monitor displayed", Color3.fromRGB(50, 195, 75))
         else

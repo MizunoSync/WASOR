@@ -220,10 +220,10 @@ local function getMoveDirection(hum)
         end
     end
 
-    if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+    if UserInputService:IsKeyDown(Enum.KeyCode.Space) or State.mobileFlyUp then
         moveDir = moveDir + Vector3.new(0, 1, 0)
     end
-    if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.C) then
+    if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.C) or State.mobileFlyDown then
         moveDir = moveDir - Vector3.new(0, 1, 0)
     end
 

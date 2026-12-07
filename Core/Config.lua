@@ -23,6 +23,51 @@ Config.loadFavorites = function()
     end)
 end
 
+Config.saveMobileBinds = function()
+    pcall(function()
+        if writefile and State.S then
+            writefile("utility_hub_mobile_binds.json", Services.HttpService:JSONEncode(State.S.MobileBinds or {}))
+        end
+    end)
+end
+
+Config.loadMobileBinds = function()
+    pcall(function()
+        if readfile and isfile and isfile("utility_hub_mobile_binds.json") and State.S then
+            local data = readfile("utility_hub_mobile_binds.json")
+            local decoded = Services.HttpService:JSONDecode(data)
+            if type(decoded) == "table" then
+                State.S.MobileBinds = decoded
+            end
+        end
+    end)
+end
+
+Config.saveCheckpoints = function()
+    pcall(function()
+        if writefile and State.S and State.S.CheckpointsData then
+            writefile("wasor_checkpoints.json", Services.HttpService:JSONEncode(State.S.CheckpointsData))
+        end
+    end)
+end
+
+Config.loadCheckpoints = function()
+    local loaded = nil
+    pcall(function()
+        if readfile and isfile and isfile("wasor_checkpoints.json") then
+            local data = readfile("wasor_checkpoints.json")
+            local decoded = Services.HttpService:JSONDecode(data)
+            if type(decoded) == "table" then
+                loaded = decoded
+            end
+        end
+    end)
+    if State.S then
+        State.S.CheckpointsData = loaded or State.S.CheckpointsData or { places = {}, spawnPlaces = {} }
+    end
+    return State.S and State.S.CheckpointsData
+end
+
 Config.saveConfig = function()
     pcall(function()
         if writefile and State.S then
@@ -151,7 +196,7 @@ local function migrateLegacyConfig(rawConfig)
     end
 end
 
-Config.loadConfig = function()
+Config.loadConfig = function(isStartupLoad)
     pcall(function()
         if readfile and isfile and isfile("utility_hub_config.json") then
             local data = readfile("utility_hub_config.json")
@@ -168,6 +213,9 @@ Config.loadConfig = function()
                     end
                 end
                 migrateLegacyConfig(configData)
+                if isStartupLoad == true then
+                    Config.resetTogglesForTeleport()
+                end
                 if VH.UI and VH.UI.updateAllModuleVisuals then
                     pcall(VH.UI.updateAllModuleVisuals)
                 end
@@ -183,8 +231,10 @@ Config.loadConfig = function()
     end)
 end
 
-Config.loadConfig()
+Config.loadConfig(true)
 Config.loadFavorites()
+Config.loadMobileBinds()
+Config.loadCheckpoints()
 
 VH.Config = Config
 return Config

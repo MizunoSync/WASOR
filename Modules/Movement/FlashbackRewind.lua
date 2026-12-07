@@ -156,6 +156,23 @@ local function setRewinding(on)
     updateButtonVisual()
 end
 
+State.triggerRewindHold = function(on)
+    if not S.RewindActive and on then
+        local mod = UI.moduleButtons and UI.moduleButtons["Rewind (Flashback)"]
+        if mod and mod.SetActive then mod.SetActive(true) end
+    end
+    if S.RewindActive then setRewinding(on == true) end
+end
+
+State.triggerRewindReset = function()
+    table.clear(frames)
+    flashback.rewinding = false
+    flashback.lastInput = false
+    flashback.canRevert = true
+    if rewindStateToggle then rewindStateToggle.Set(false) end
+    updateButtonVisual()
+end
+
 local function destroyFloatingGui()
     if rewindGui and rewindGui.Parent then
         pcall(function() rewindGui:Destroy() end)

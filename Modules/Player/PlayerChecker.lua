@@ -1068,11 +1068,49 @@ bind(CopyDumpBtn.MouseButton1Click, function()
 	end
 end)
 
+local function clampMainFrameToViewport(animate, slackPx)
+	local uiMod = _G and _G.VoidHub and _G.VoidHub.UI
+	if uiMod and uiMod.clampFrameToViewport then
+		uiMod.clampFrameToViewport(MainFrame, animate, 1, slackPx or 0)
+		return
+	end
+	if not MainFrame or not MainFrame.Parent then return end
+	local cam = workspace.CurrentCamera
+	local vp = (cam and cam.ViewportSize) or Vector2.new(1280, 720)
+	local fw = math.max(40, (MainFrame.AbsoluteSize.X > 4 and MainFrame.AbsoluteSize.X) or MainFrame.Size.X.Offset)
+	local fh = math.max(24, (MainFrame.AbsoluteSize.Y > 4 and MainFrame.AbsoluteSize.Y) or MainFrame.Size.Y.Offset)
+	local ap = MainFrame.AnchorPoint
+	local pos = MainFrame.Position
+	local curLeft = pos.X.Scale * vp.X + pos.X.Offset - ap.X * fw
+	local curTop = pos.Y.Scale * vp.Y + pos.Y.Offset - ap.Y * fh
+	local slack = slackPx or 0
+	local minL = 6 - slack
+	local maxL = math.max(6, vp.X - math.min(fw, math.max(60, vp.X - 12)) - 6) + slack
+	local minT = 6 - slack
+	local visH = math.min(fh, math.max(36, vp.Y - 12))
+	local maxT = math.max(6, vp.Y - visH - 6) + slack
+	local cl = math.clamp(curLeft, minL, math.max(minL, maxL))
+	local ct = math.clamp(curTop, minT, math.max(minT, maxT))
+	local ox = math.round(cl + ap.X * fw - pos.X.Scale * vp.X)
+	local oy = math.round(ct + ap.Y * fh - pos.Y.Scale * vp.Y)
+	local target = UDim2.new(pos.X.Scale, ox, pos.Y.Scale, oy)
+	if animate then
+		TweenService:Create(MainFrame, TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Position = target }):Play()
+	else
+		MainFrame.Position = target
+	end
+end
+
+do
+	local uiMod = _G and _G.VoidHub and _G.VoidHub.UI
+	if uiMod and uiMod.registerClampTarget then uiMod.registerClampTarget(MainFrame) end
+end
+
 local dragging = false
 local dragStart, startPos
 
 bind(TopBar.InputBegan, function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 		dragging = true
 		dragStart = input.Position
 		startPos = MainFrame.Position
@@ -1080,7 +1118,7 @@ bind(TopBar.InputBegan, function(input)
 end)
 
 bind(UserInputService.InputChanged, function(input)
-	if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
 		local delta = input.Position - dragStart
 		MainFrame.Position = UDim2.new(
 			startPos.X.Scale,
@@ -1088,14 +1126,23 @@ bind(UserInputService.InputChanged, function(input)
 			startPos.Y.Scale,
 			startPos.Y.Offset + delta.Y
 		)
+		clampMainFrameToViewport(false, 12)
 	end
 end)
 
 bind(UserInputService.InputEnded, function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
 		dragging = false
+		clampMainFrameToViewport(true, 0)
 	end
 end)
+
+local checkerCam = workspace.CurrentCamera
+if checkerCam then
+	bind(checkerCam:GetPropertyChangedSignal("ViewportSize"), function()
+		clampMainFrameToViewport(false, 0)
+	end)
+end
 
 local function toggleWindow(visible)
 	if visible == nil then
@@ -1103,6 +1150,7 @@ local function toggleWindow(visible)
 	end
 	if visible then
 		MainFrame.Visible = true
+		clampMainFrameToViewport(false, 0)
 		AnimScale.Scale = 0.92
 		TweenService:Create(AnimScale, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 1 }):Play()
 	else
@@ -1131,6 +1179,9 @@ bind(MinBtn.MouseButton1Click, function()
 			Size = UDim2.new(0, 660, 0, 440),
 		})
 		tw:Play()
+		tw.Completed:Connect(function()
+			if not Minimized and MainFrame then clampMainFrameToViewport(true, 0) end
+		end)
 		task.delay(0.05, function()
 			if not Minimized and Content then Content.Visible = true end
 		end)

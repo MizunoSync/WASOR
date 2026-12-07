@@ -1024,6 +1024,18 @@ local function initPaperDollHUD()
         saveConfig()
     end)
 
+    if UI and UI.registerClampTarget then UI.registerClampTarget(hudFrame) end
+    if UI and UI.clampFrameToViewport then UI.clampFrameToViewport(hudFrame, false, 1, 0) end
+
+    local function finishPaperDollDrag()
+        if not isDraggingHUD then return end
+        isDraggingHUD = false
+        if UI and UI.clampFrameToViewport then UI.clampFrameToViewport(hudFrame, false, 1, 0) end
+        S.PaperDollX = hudFrame.Position.X.Offset
+        S.PaperDollY = hudFrame.Position.Y.Offset
+        saveConfig()
+    end
+
     viewport.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             isDraggingHUD = true
@@ -1031,18 +1043,21 @@ local function initPaperDollHUD()
             frameStartPos = hudFrame.Position
             input.Changed:Connect(function()
                 if input.UserInputState == Enum.UserInputState.End then
-                    isDraggingHUD = false
-                    S.PaperDollX = hudFrame.Position.X.Offset
-                    S.PaperDollY = hudFrame.Position.Y.Offset
-                    saveConfig()
+                    finishPaperDollDrag()
                 end
             end)
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input)
+        if isDraggingHUD and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+            finishPaperDollDrag()
         end
     end)
     UserInputService.InputChanged:Connect(function(input)
         if isDraggingHUD and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
             local delta = input.Position - dragStartPos
             hudFrame.Position = UDim2.new(frameStartPos.X.Scale, frameStartPos.X.Offset + delta.X, frameStartPos.Y.Scale, frameStartPos.Y.Offset + delta.Y)
+            if UI and UI.clampFrameToViewport then UI.clampFrameToViewport(hudFrame, false, 1, 12) end
         end
     end)
 
@@ -1166,7 +1181,10 @@ local function togglePaperDollHUD(v)
     if v then
         initPaperDollHUD()
         setupDollModel()
-        if hudFrame then hudFrame.Visible = true end
+        if hudFrame then
+            hudFrame.Visible = true
+            if UI and UI.clampFrameToViewport then UI.clampFrameToViewport(hudFrame, false, 1, 0) end
+        end
         pcall(function()
             RunService:BindToRenderStep("VoidPaperDollUpdate", Enum.RenderPriority.Camera.Value + 1, updateDollStep)
         end)

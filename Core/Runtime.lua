@@ -319,9 +319,17 @@ local function updateESPAndAimbot()
         if fovCircle.Visible and Camera then local vp = Camera.ViewportSize; fovCircle.Position = Vector2.new(vp.X / 2, vp.Y / 2); fovCircle.Radius = S.AimbotFOV end
     end
 
-    local aimbotPressed = false
-    if S.AimbotHoldMode == "Keyboard" then if S.AimbotHoldKey and S.AimbotHoldKey ~= Enum.KeyCode.Unknown then aimbotPressed = UserInputService:IsKeyDown(S.AimbotHoldKey) end
-    else aimbotPressed = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) end
+    local isMobileTouchOnly = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+    local aimbotPressed = State.mobileAimbotHold == true
+    if not aimbotPressed then
+        if isMobileTouchOnly and S.AimbotActive and S.AimbotHoldMode ~= "Keyboard" and S.AimbotMobileAutoLock ~= false then
+            aimbotPressed = true
+        elseif S.AimbotHoldMode == "Keyboard" then
+            if S.AimbotHoldKey and S.AimbotHoldKey ~= Enum.KeyCode.Unknown then aimbotPressed = UserInputService:IsKeyDown(S.AimbotHoldKey) end
+        else
+            aimbotPressed = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+        end
+    end
 
     if S.AimbotActive and aimbotPressed then
         local targetPart = getAimbotTarget()
@@ -334,7 +342,15 @@ local function updateESPAndAimbot()
 
     pcall(function()
         if S.TriggerbotActive and not UserInputService:GetFocusedTextBox() and not Utils.isMouseOverHubUI() then
-            local target = Mouse.Target
+            local target = Mouse and Mouse.Target or nil
+            if isMobileTouchOnly and Camera then
+                local vp = Camera.ViewportSize
+                local ray = Camera:ViewportPointToRay(vp.X * 0.5, vp.Y * 0.5)
+                local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Exclude
+                if LP and LP.Character then rp.FilterDescendantsInstances = {LP.Character} end
+                local hit = Workspace:Raycast(ray.Origin, ray.Direction * 1200, rp)
+                target = hit and hit.Instance or nil
+            end
             if target then
                 local current = target; local char, hum = nil, nil
                 while current and current ~= game do if current:IsA("Model") then local h = current:FindFirstChildOfClass("Humanoid"); if h then char = current; hum = h; break end end; current = current.Parent end
@@ -434,7 +450,7 @@ local function updateESPAndAimbot()
         end
     end
 
-    if S.CameraFOV ~= 70 or S.ViewModelFOV ~= 70 then
+    if (not State.optifineZoomActive) and (S.CameraFOV ~= 70 or S.ViewModelFOV ~= 70) then
         local hum = getHum()
         if hum and hum.Health > 0 then
             local hrp = getHRP()
@@ -992,8 +1008,15 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
         if UserInputService:IsKeyDown(Enum.KeyCode.S) then moveDir = moveDir - lookVec end
         if UserInputService:IsKeyDown(Enum.KeyCode.A) then moveDir = moveDir - rightVec end
         if UserInputService:IsKeyDown(Enum.KeyCode.D) then moveDir = moveDir + rightVec end
-        if UserInputService:IsKeyDown(Enum.KeyCode.Space) then moveDir = moveDir + Vector3.new(0, 1, 0) end
-        if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then moveDir = moveDir - Vector3.new(0, 1, 0) end
+        if moveDir.Magnitude == 0 and myHum and myHum.MoveDirection.Magnitude > 0.05 then
+            local flatLook = Vector3.new(lookVec.X, 0, lookVec.Z)
+            local flatRight = Vector3.new(rightVec.X, 0, rightVec.Z)
+            if flatLook.Magnitude > 0.01 and flatRight.Magnitude > 0.01 then
+                moveDir = (lookVec * myHum.MoveDirection:Dot(flatLook.Unit)) + (rightVec * myHum.MoveDirection:Dot(flatRight.Unit))
+            end
+        end
+        if UserInputService:IsKeyDown(Enum.KeyCode.Space) or State.mobileFlyUp then moveDir = moveDir + Vector3.new(0, 1, 0) end
+        if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or State.mobileFlyDown then moveDir = moveDir - Vector3.new(0, 1, 0) end
 
         local frameDelta = dt or 0.016
         if moveDir.Magnitude > 0 then
@@ -1015,7 +1038,9 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
 
     pcall(function()
         if S.Climb and myChar and myHRP and myHum then
-            if UserInputService:IsKeyDown(Enum.KeyCode.W) then
+            local flatMove = Vector3.new(myHum.MoveDirection.X, 0, myHum.MoveDirection.Z)
+            local stickForward = (flatMove.Magnitude > 0.15) and (myHRP.CFrame.LookVector:Dot(flatMove.Unit) > 0.25)
+            if UserInputService:IsKeyDown(Enum.KeyCode.W) or stickForward then
                 local rayParams = RaycastParams.new(); rayParams.FilterType = Enum.RaycastFilterType.Exclude; rayParams.FilterDescendantsInstances = {myChar}
                 local result = Workspace:Raycast(myHRP.Position, myHRP.CFrame.LookVector * 3, rayParams)
                 if result and result.Instance then
@@ -1041,7 +1066,9 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
 
     pcall(function()
         if S.WallRun and myChar and myHRP and myHum then
-            if UserInputService:IsKeyDown(Enum.KeyCode.W) and myHum.FloorMaterial == Enum.Material.Air then
+            local flatMove = Vector3.new(myHum.MoveDirection.X, 0, myHum.MoveDirection.Z)
+            local stickForward = (flatMove.Magnitude > 0.15) and (myHRP.CFrame.LookVector:Dot(flatMove.Unit) > 0.20)
+            if (UserInputService:IsKeyDown(Enum.KeyCode.W) or stickForward) and myHum.FloorMaterial == Enum.Material.Air then
                 local rayParams = RaycastParams.new(); rayParams.FilterType = Enum.RaycastFilterType.Exclude; rayParams.FilterDescendantsInstances = {myChar}
                 local rightRay = Workspace:Raycast(myHRP.Position, myHRP.CFrame.RightVector * 3, rayParams)
                 local leftRay = Workspace:Raycast(myHRP.Position, -myHRP.CFrame.RightVector * 3, rayParams)
@@ -1071,7 +1098,7 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
     pcall(function()
         if myHum then
             if not S.DriftActive then
-                local isSprinting = S.SprintEnabled and UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)
+                local isSprinting = (S.SprintEnabled and UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)) or State.mobileSprintHold
                 if isSprinting then myHum.WalkSpeed = S.SprintSpeed elseif S.ForceWalkSpeed then myHum.WalkSpeed = S.WalkSpeed end
             end
             if S.ForceJumpPower then myHum.UseJumpPower = true; myHum.JumpPower = S.JumpPower end
@@ -1156,12 +1183,14 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
                     S.AirWalkPlat = plat
                 else
                     local targetY = S.AirWalkPlat.Position.Y
-                    if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+                    local airUp = UserInputService:IsKeyDown(Enum.KeyCode.Space) or State.mobileFlyUp
+                    local airDn = UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.C) or State.mobileFlyDown
+                    if airUp then
                         targetY = targetY + deltaY
-                    elseif UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.C) then
+                    elseif airDn then
                         targetY = targetY - deltaY
                     end
-                    if math.abs(myHRP.Position.Y - targetY) > 50 and not UserInputService:IsKeyDown(Enum.KeyCode.Space) and not UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) and not UserInputService:IsKeyDown(Enum.KeyCode.C) then
+                    if math.abs(myHRP.Position.Y - targetY) > 50 and not airUp and not airDn then
                         targetY = myHRP.Position.Y - 3.5
                     end
                     S.AirWalkPlat.CFrame = CFrame.new(myHRP.Position.X, targetY, myHRP.Position.Z)
@@ -1583,6 +1612,150 @@ local function isModDisabled(...)
     return false
 end
 
+local function performClickDeletePart(target)
+    if not target or isModDisabled("Click-Delete", "Click Delete") then return end
+    if target.Parent and not target.Parent:FindFirstChildOfClass("Humanoid") and (not LP.Character or not target:IsDescendantOf(LP.Character)) then
+        local delName = target.Name
+        local s = pcall(function() target:Destroy() end)
+        if not s or (target and target.Parent) then
+            pcall(function() target.Parent = nil end)
+        end
+        notify("Deleted: " .. delName, Color3.fromRGB(50, 195, 75))
+    end
+end
+
+local function performClickTeleportPos(pos)
+    if not pos or isModDisabled("Click-Teleport", "Click Teleport") then return end
+    local hrp = getHRP(); local hum = getHum()
+    if hrp then
+        if hum then hum.Sit = false end
+        hrp.CFrame = CFrame.new(pos + Vector3.new(0, 3, 0)) * hrp.CFrame.Rotation
+        hrp.AssemblyLinearVelocity = Vector3.zero
+        notify("Teleported!", Color3.fromRGB(50, 195, 75))
+    end
+end
+
+State.triggerToggleMenu = toggleUIVisibility
+
+State.triggerBlinkNow = function()
+    if isModDisabled("Blink Teleport", "Blink") then return end
+    local hrp = getHRP(); local hum = getHum()
+    if hrp and hum and Camera then
+        local dir
+        if S.BlinkDirection == "Camera Look" then dir = Camera.CFrame.LookVector else dir = hum.MoveDirection.Magnitude > 0 and hum.MoveDirection or hrp.CFrame.LookVector end
+        local targetPos = hrp.Position + dir.Unit * (S.BlinkDistance or 25)
+        if not S.Fly then
+            local raycastParams = RaycastParams.new(); raycastParams.FilterType = Enum.RaycastFilterType.Exclude; raycastParams.FilterDescendantsInstances = {LP.Character}
+            local rayResult = Workspace:Raycast(targetPos + Vector3.new(0, 2, 0), Vector3.new(0, -15, 0), raycastParams)
+            if rayResult then targetPos = Vector3.new(targetPos.X, rayResult.Position.Y + 3.0, targetPos.Z) end
+        end
+        hrp.CFrame = CFrame.new(targetPos) * hrp.CFrame.Rotation
+        notify("Blinked forward safely!", Color3.fromRGB(50, 195, 75))
+    end
+end
+
+State.triggerToggleFreecam = function()
+    if State.isFreecam then
+        if Utils.disableFreecam then Utils.disableFreecam() end
+    elseif Utils.enableFreecam then
+        Utils.enableFreecam()
+    end
+    notify("Freecam " .. (State.isFreecam and "ON" or "OFF"), Color3.fromRGB(218, 170, 42))
+end
+
+State.triggerToggleGhost = function()
+    if isModDisabled("Ghost Mode") then return end
+    local mod = moduleButtons["Ghost Mode"]
+    if mod and mod.SetActive then
+        mod.SetActive(not S.GhostMode)
+    else
+        S.GhostMode = not S.GhostMode
+        if S.GhostMode then enableGhostMode() else disableGhostMode() end
+    end
+end
+
+State.triggerChatMacro = function()
+    if S.MacroText and S.MacroText ~= "" then
+        pcall(function()
+            local chatService = game:GetService("TextChatService")
+            if chatService and chatService.ChatVersion == Enum.ChatVersion.TextChatService then
+                local textChannel = chatService.TextChannels:FindFirstChild("RBXGeneral")
+                if textChannel then textChannel:SendAsync(S.MacroText) end
+            else
+                local sayMsg = game:GetService("ReplicatedStorage"):FindFirstChild("DefaultChatSystemChatEvents")
+                sayMsg = sayMsg and sayMsg:FindFirstChild("SayMessageRequest")
+                if sayMsg then sayMsg:FireServer(S.MacroText, "All") end
+            end
+        end)
+        notify("Chat macro sent!", Color3.fromRGB(50, 195, 75))
+    else
+        notify("Set Macro Text in Settings first!", Color3.fromRGB(241, 196, 15))
+    end
+end
+
+State.triggerPanicDisableAll = function()
+    if UI and UI.ResetAllToggles then UI:ResetAllToggles() end
+    State.mobileFlyUp = false; State.mobileFlyDown = false
+    State.mobileSprintHold = false; State.mobileAimbotHold = false
+    State.mobileClickTpMode = false; State.mobileClickDelMode = false
+    updateHUDArrayList()
+    notify("PANIC! All modules disabled.", Color3.fromRGB(218, 38, 38))
+end
+
+State.triggerGrabUserIdCrosshair = function()
+    local targetPart = Mouse and Mouse.Target
+    if not targetPart and Camera then
+        local vp = Camera.ViewportSize
+        local ray = Camera:ViewportPointToRay(vp.X * 0.5, vp.Y * 0.5)
+        local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Exclude; rp.FilterDescendantsInstances = {LP.Character}
+        local res = Workspace:Raycast(ray.Origin, ray.Direction * 500, rp)
+        if res then targetPart = res.Instance end
+    end
+    local model = targetPart and targetPart:FindFirstAncestorOfClass("Model")
+    local p = model and Players:GetPlayerFromCharacter(model)
+    if p then
+        if setclipboard then pcall(setclipboard, tostring(p.UserId)) end
+        notify("Copied UserID: " .. p.UserId .. " (" .. p.DisplayName .. ")", Color3.fromRGB(50, 195, 75))
+    else
+        notify("Look/hover at a player first.", Color3.fromRGB(218, 38, 38))
+    end
+end
+
+if UserInputService.TouchTapInWorld then
+    table.insert(S.Connections, UserInputService.TouchTapInWorld:Connect(function(touchPosList, processedByUI)
+        if not State.uiRunning or processedByUI or not Camera then return end
+        if S.SilentAim and not isModDisabled("Silent Aim") then
+            local target = getAimbotTarget()
+            if target then
+                task.spawn(function()
+                    local oldCF = Camera.CFrame
+                    Camera.CFrame = CFrame.new(oldCF.Position, target.Position)
+                    RunService.RenderStepped:Wait()
+                    Camera.CFrame = oldCF
+                end)
+            end
+        end
+        local isTouchMobile = UserInputService.TouchEnabled and (not UserInputService.KeyboardEnabled or State.S.MobileFloatingBindsEnabled)
+        local delActive = State.mobileClickDelMode or (S.ClickDelete and (S.ClickDeleteModifier == "None" or isTouchMobile))
+        local tpActive = State.mobileClickTpMode or (S.ClickTeleport and isTouchMobile)
+        if not (delActive or tpActive) then return end
+        local tapPos = touchPosList and touchPosList[1]
+        if not tapPos then return end
+        local unitRay = Camera:ViewportPointToRay(tapPos.X, tapPos.Y)
+        local rp = RaycastParams.new()
+        rp.FilterType = Enum.RaycastFilterType.Exclude
+        if LP and LP.Character then rp.FilterDescendantsInstances = {LP.Character} end
+        local hit = Workspace:Raycast(unitRay.Origin, unitRay.Direction * 1200, rp)
+        if hit then
+            if delActive then
+                performClickDeletePart(hit.Instance)
+            elseif tpActive then
+                performClickTeleportPos(hit.Position)
+            end
+        end
+    end))
+end
+
 table.insert(S.Connections, UserInputService.InputBegan:Connect(function(inp, gpe)
     if not State.uiRunning then return end
     if S.SilentAim and inp.UserInputType == Enum.UserInputType.MouseButton1 and not UserInputService:GetFocusedTextBox() then
@@ -1634,23 +1807,10 @@ table.insert(S.Connections, UserInputService.InputBegan:Connect(function(inp, gp
         elseif modKey == "None" then
             altDown = true
         end
-        if S.ClickDelete and altDown then
-            if not isModDisabled("Click-Delete", "Click Delete") then
-                local target = Mouse.Target
-                if target and not target.Parent:FindFirstChildOfClass("Humanoid") and not target:IsDescendantOf(LP.Character) then
-                    local delName = target.Name
-                    local s = pcall(function() target:Destroy() end)
-                    if not s or (target and target.Parent) then
-                        pcall(function() target.Parent = nil end)
-                    end
-                    notify("Deleted: " .. delName, Color3.fromRGB(50, 195, 75))
-                end
-            end
-        elseif S.ClickTeleport and UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
-            if not isModDisabled("Click-Teleport", "Click Teleport") then
-                local hit = Mouse.Hit; local hrp = getHRP(); local hum = getHum()
-                if hit and hrp then if hum then hum.Sit = false end; hrp.CFrame = CFrame.new(hit.Position + Vector3.new(0, 3, 0)) * hrp.CFrame.Rotation; hrp.AssemblyLinearVelocity = Vector3.zero; notify("Teleported to cursor!", Color3.fromRGB(50, 195, 75)) end
-            end
+        if (S.ClickDelete and altDown) or State.mobileClickDelMode then
+            performClickDeletePart(Mouse.Target)
+        elseif (S.ClickTeleport and UserInputService:IsKeyDown(Enum.KeyCode.LeftControl)) or State.mobileClickTpMode then
+            if Mouse.Hit then performClickTeleportPos(Mouse.Hit.Position) end
         end
     end
     if UserInputService:GetFocusedTextBox() then return end

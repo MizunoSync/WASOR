@@ -113,8 +113,8 @@ local function startAirSwim()
             local speed = S.AirSwimSpeed or 35
             local moveDir = curHum.MoveDirection
             local isMoving = moveDir.Magnitude > 0.05
-            local spacePressed = UserInputService:IsKeyDown(Enum.KeyCode.Space)
-            local shiftPressed = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.LeftControl)
+            local spacePressed = UserInputService:IsKeyDown(Enum.KeyCode.Space) or State.mobileFlyUp
+            local shiftPressed = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or State.mobileFlyDown
 
             local targetVelocity = Vector3.zero
 

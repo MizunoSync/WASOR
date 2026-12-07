@@ -1090,6 +1090,8 @@ local function initESPPreviewUI()
         saveConfig()
     end)
 
+    if UI and UI.registerClampTarget then UI.registerClampTarget(previewFrame) end
+
     local dragging, dragStart, startPos = false, Vector3.zero, UDim2.new()
     header.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -1097,7 +1099,10 @@ local function initESPPreviewUI()
             dragStart = input.Position
             startPos = previewFrame.Position
             input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End then dragging = false end
+                if input.UserInputState == Enum.UserInputState.End and dragging then
+                    dragging = false
+                    if UI and UI.clampFrameToViewport then UI.clampFrameToViewport(previewFrame, true, 1, 0) end
+                end
             end)
         end
     end)
@@ -1105,6 +1110,13 @@ local function initESPPreviewUI()
         if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
             local delta = input.Position - dragStart
             previewFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+            if UI and UI.clampFrameToViewport then UI.clampFrameToViewport(previewFrame, false, 1, 12) end
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+            dragging = false
+            if UI and UI.clampFrameToViewport then UI.clampFrameToViewport(previewFrame, true, 1, 0) end
         end
     end)
 
@@ -1760,7 +1772,10 @@ local function toggleESPPreview(v)
     if v then
         initESPPreviewUI()
         setupPreviewModel()
-        if previewFrame then previewFrame.Visible = true end
+        if previewFrame then
+            previewFrame.Visible = true
+            if UI and UI.clampFrameToViewport then UI.clampFrameToViewport(previewFrame, false, 1, 0) end
+        end
         pcall(function()
             RunService:UnbindFromRenderStep("VoidESPPreviewUpdate")
         end)

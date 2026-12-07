@@ -556,6 +556,9 @@ local function startVisualizer()
     dragHandle.ZIndex = 25
     dragHandle.Parent = rootFrame
 
+    if UI and UI.registerClampTarget then UI.registerClampTarget(rootFrame) end
+    if UI and UI.clampFrameToViewport then UI.clampFrameToViewport(rootFrame, false, 1, 0) end
+
     local dragConn = dragHandle.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             isDragging = true
@@ -565,13 +568,24 @@ local function startVisualizer()
             local conn
             conn = input.Changed:Connect(function()
                 if input.UserInputState == Enum.UserInputState.End then
-                    isDragging = false
+                    if isDragging then
+                        isDragging = false
+                        if UI and UI.clampFrameToViewport then UI.clampFrameToViewport(rootFrame, true, 1, 0) end
+                    end
                     conn:Disconnect()
                 end
             end)
         end
     end)
     table.insert(inputConns, dragConn)
+
+    local endDragConn = UserInputService.InputEnded:Connect(function(input)
+        if isDragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+            isDragging = false
+            if UI and UI.clampFrameToViewport then UI.clampFrameToViewport(rootFrame, true, 1, 0) end
+        end
+    end)
+    table.insert(inputConns, endDragConn)
 
     local moveConn = UserInputService.InputChanged:Connect(function(input)
         if isDragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
@@ -582,6 +596,7 @@ local function startVisualizer()
                 dragStartPos.Y.Scale,
                 dragStartPos.Y.Offset + delta.Y
             )
+            if UI and UI.clampFrameToViewport then UI.clampFrameToViewport(rootFrame, false, 1, 12) end
         end
     end)
     table.insert(inputConns, moveConn)

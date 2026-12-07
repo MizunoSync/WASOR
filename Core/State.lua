@@ -13,7 +13,15 @@ State.freecamConnection = nil
 State.freecamInputConn = nil
 State.freecamInputBeganConn = nil
 State.freecamInputEndedConn = nil
+State.freecamTouchConn = nil
 State.freecamBasePos = nil
+
+State.mobileFlyUp = false
+State.mobileFlyDown = false
+State.mobileSprintHold = false
+State.mobileAimbotHold = false
+State.mobileClickTpMode = false
+State.mobileClickDelMode = false
 
 local Lighting = (VH and VH.Services and VH.Services.Lighting) or game:GetService("Lighting")
 State.originalAmbient = Lighting and Lighting.Ambient or Color3.fromRGB(128, 128, 128)
@@ -106,7 +114,11 @@ State.S = {
     ViewportESP = false, ViewportESPKey = Enum.KeyCode.P, ViewportESPSkipTeam = false, ViewportESPAmbient = "Natural", ViewportESPLightColor = "White", ViewportESPOpacity = 100,
     UIFont = "Gotham", UIScale = 1.0, UIAutoScale = true,
     UISoundEnabled = true, UISoundVolume = 0.45, UITransparencyMode = "Classic", UIStyleChosen = false, PanelCarbonBg = true, CarbonTintEnabled = false, CarbonTintHex = "#FFFFFF", UITextOutlineMode = "Black Outline", ShowMobileToggle = true, ForceMobileToggle = false,
-    TutorialCompleted = false, TutorialLanguage = "EN", ShowTutorialOnStart = false,
+    TutorialCompleted = false, TutorialLanguage = "EN", UILanguage = "EN", LanguageChosen = false, ShowTutorialOnStart = false,
+    OptifineZoomEnabled = false, OptifineZoomMode = "Hold Key", OptifineZoomKey = Enum.KeyCode.C, OptifineZoomFOV = 18, OptifineZoomSmoothness = 14, OptifineZoomSmoothCam = true, OptifineZoomScroll = true, OptifineZoomReach = 0,
+    MobileFloatingBindsEnabled = false, MobileBindsAutoShow = false, MobileBindsUserOverride = nil, MobileAutoOpenFieldUI = true, MobilePromptRememberMode = "ask", DeltaKeyboardRemembered = false, MobileFloatingRemembered = nil, MobileBindScale = 1.0, MobileBindOpacity = 0.88, MobileOptionOpacity = 0.48, MobileBindLock = false, MobileBindShape = "Pill", MobileBinds = {},
+    CheckpointAutoSpawn = false, CheckpointShowMarkers = true, CheckpointsData = nil,
+    PlayerLogsEnabled = false,
     MusicNovolineLyrics = true,
     RewindActive = false, RewindLength = 60, RewindSpeed = 1, RewindKey = Enum.KeyCode.Unknown, RewindShowButtons = true,
     UltraShadersActive = false, ShaderFollowMapTime = true, ShaderOverrideSky = true, ShaderDynamicExposure = true,
