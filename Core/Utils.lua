@@ -1162,7 +1162,12 @@ local function resolveExecutorFunc(...)
     return nil
 end
 
+local directQueueOnTeleport = queue_on_teleport or queueteleport or queueonteleport or (syn and syn.queue_on_teleport) or queue_to_teleport or (fluxus and fluxus.queue_on_teleport)
+
 local function resolveQueueOnTeleport()
+    if type(directQueueOnTeleport) == "function" then
+        return directQueueOnTeleport
+    end
     return resolveExecutorFunc(
         queue_on_teleport, queueteleport, queueonteleport, queue_to_teleport, queue_for_teleport, syn_queue_on_teleport,
         "queue_on_teleport", "queueteleport", "queueonteleport", "queue_to_teleport", "queue_for_teleport", "syn_queue_on_teleport",
@@ -1363,7 +1368,8 @@ Utils.setupAutoRejoin = function()
                 pcall(cfg.saveTeleportSession, "auto_rejoin", S.AutoRejoin == true)
             end
             if S.AutoRejoin and S.AutoReinject then
-                pcall(Utils.setupAutoReinject, true)
+                State.teleportQueued = false
+                pcall(Utils.setupAutoReinject)
             end
             pcall(function()
                 if VH.Cleanup and VH.Cleanup.cleanupAll then
@@ -1373,8 +1379,8 @@ Utils.setupAutoRejoin = function()
             if S.AutoRejoin then
                 task.spawn(function()
                     task.wait(5)
-                    if S.AutoReinject then
-                        pcall(Utils.setupAutoReinject, true)
+                    if S.AutoReinject and not State.teleportQueued then
+                        pcall(Utils.setupAutoReinject)
                     end
                     pcall(function() Services.TeleportService:Teleport(game.PlaceId, Services.LP) end)
                 end)
@@ -1401,8 +1407,8 @@ Utils.setupAutoRejoin = function()
                     if cfg and cfg.saveTeleportSession then
                         pcall(cfg.saveTeleportSession, "teleport_event", true)
                     end
-                    if S.AutoReinject and (not State.teleportQueued or (os.clock() - (State.lastAutoReinjectTime or 0)) > 0.75) then
-                        Utils.setupAutoReinject(true)
+                    if S.AutoReinject and not State.teleportQueued then
+                        Utils.setupAutoReinject()
                     end
                 elseif tpState == Enum.TeleportState.Failed then
                     Utils.restoreTeleportControls("Teleport failed")
@@ -1416,133 +1422,42 @@ end
 
 local function buildAutoReinjectPayload(loaderUrl, preferLocalDev)
     local urlStr = tostring(loaderUrl or "https://raw.githubusercontent.com/MizunoSync/WASOR/main/github_loader.lua")
-    local altUrlStr = urlStr:gsub("/main/github_loader%.lua", "/refs/heads/main/github_loader.lua")
-    if altUrlStr == urlStr then
-        altUrlStr = "https://raw.githubusercontent.com/MizunoSync/WASOR/refs/heads/main/github_loader.lua"
+    if preferLocalDev == true then
+        return string.format([[
+            repeat task.wait() until game:IsLoaded()
+            local _g = _G.WASOR_ScreenGui and _G.WASOR_ScreenGui.Parent
+            if (_G.WASOR_Loaded and _g) or _G.WASOR_Loading then return end
+            _G.WASOR_FromAutoReinject = true
+            pcall(function()
+                if isfile and readfile and isfile("WASOR/init.lua") then
+                    loadstring(readfile("WASOR/init.lua"), "WASOR/init.lua")()
+                else
+                    loadstring(game:HttpGet(%q))()
+                end
+            end)
+        ]], urlStr)
     end
-    local localFlag = (preferLocalDev == true) and "true" or "false"
     return string.format([[
-        local waitFn = (task and task.wait) or wait
-        local startClock = os.clock()
-        while not game:IsLoaded() and (os.clock() - startClock) < 30 do
-            waitFn(0.05)
-        end
-        local plrs = game:GetService("Players")
-        local pClock = os.clock()
-        while not plrs.LocalPlayer and (os.clock() - pClock) < 15 do
-            waitFn(0.05)
-        end
-        waitFn(0.35)
-        local shouldAbort = false
-        pcall(function()
-            if readfile and isfile and isfile("utility_hub_config.json") then
-                local cfg = game:GetService("HttpService"):JSONDecode(readfile("utility_hub_config.json"))
-                if type(cfg) == "table" and cfg.AutoReinject == false then
-                    shouldAbort = true
-                end
-            end
-        end)
-        if shouldAbort then
-            _G.WASOR_QRun = nil
-            _G.WASOR_QRunAt = nil
-            return
-        end
-        local hasLiveGui = (_G.WASOR_ScreenGui and _G.WASOR_ScreenGui.Parent ~= nil)
-            and (_G.VoidHub and _G.VoidHub.UI and _G.VoidHub.UI.GetMainContainer and _G.VoidHub.UI.GetMainContainer() and _G.VoidHub.UI.GetMainContainer().Parent ~= nil)
-        if (_G.WASOR_Loaded and hasLiveGui) or _G.WASOR_Loading or _G.WASOR_QueueRunning then
-            _G.WASOR_QRun = nil
-            _G.WASOR_QRunAt = nil
-            return
-        end
-        _G.WASOR_QueueRunning = true
+        repeat task.wait() until game:IsLoaded()
+        local _g = _G.WASOR_ScreenGui and _G.WASOR_ScreenGui.Parent
+        if (_G.WASOR_Loaded and _g) or _G.WASOR_Loading then return end
         _G.WASOR_FromAutoReinject = true
-        local preferLocal = %s
-        local body = nil
-        local chunkName = "WASOR_AutoReinject"
-        if preferLocal and isfile and readfile and isfile("WASOR/init.lua") then
-            local okRead, localCode = pcall(readfile, "WASOR/init.lua")
-            if okRead and type(localCode) == "string" and #localCode > 50 then
-                body = localCode
-                chunkName = "WASOR/init.lua"
-            end
-        end
-        if not body then
-            local genv = (type(getgenv) == "function") and getgenv() or nil
-            local reqFn = (type(syn) == "table" and syn.request) or (type(http) == "table" and http.request) or http_request or request or (genv and (genv.request or genv.http_request or (type(genv.syn) == "table" and genv.syn.request) or (type(genv.http) == "table" and genv.http.request)))
-            local urls = { %q, %q }
-            for attempt = 1, 4 do
-                for _, u in ipairs(urls) do
-                    local okGet, res = pcall(function() return game:HttpGet(u, true) end)
-                    if not (okGet and type(res) == "string" and #res > 50) then
-                        okGet, res = pcall(function() return game:HttpGet(u) end)
-                    end
-                    if okGet and type(res) == "string" and #res > 50 then
-                        body = res
-                        break
-                    end
-                    if reqFn then
-                        local okReq, reqRes = pcall(reqFn, { Url = u, Method = "GET" })
-                        if okReq and type(reqRes) == "table" and type(reqRes.Body) == "string" and #reqRes.Body > 50 then
-                            body = reqRes.Body
-                            break
-                        end
-                    end
-                end
-                if body then break end
-                waitFn(0.75)
-            end
-        end
-        if not body and isfile and readfile then
-            for _, fallbackPath in ipairs({ "WASOR/init.lua", "WASOR_Cache/github_loader.lua" }) do
-                if isfile(fallbackPath) then
-                    local okFb, fbCode = pcall(readfile, fallbackPath)
-                    if okFb and type(fbCode) == "string" and #fbCode > 50 then
-                        body = fbCode
-                        chunkName = fallbackPath
-                        break
-                    end
-                end
-            end
-        end
-        if not body then
-            _G.WASOR_QueueRunning = nil
-            _G.WASOR_QRun = nil
-            _G.WASOR_QRunAt = nil
-            _G.WASOR_FromAutoReinject = nil
-            warn("[WASOR Auto-Reinject] Failed to retrieve loader after teleport.")
-            return
-        end
-        local fn, parseErr = loadstring(body, chunkName)
-        if not fn then
-            _G.WASOR_QueueRunning = nil
-            _G.WASOR_QRun = nil
-            _G.WASOR_QRunAt = nil
-            _G.WASOR_FromAutoReinject = nil
-            warn("[WASOR Auto-Reinject] Parse error: " .. tostring(parseErr))
-            return
-        end
-        local runOk, runErr = pcall(fn)
-        _G.WASOR_QueueRunning = nil
-        _G.WASOR_QRun = nil
-        _G.WASOR_QRunAt = nil
-        if not runOk then
-            _G.WASOR_FromAutoReinject = nil
-            warn("[WASOR Auto-Reinject] Runtime error: " .. tostring(runErr))
-        end
-    ]], localFlag, urlStr, altUrlStr)
-end
-
-local function buildCompactAutoReinjectPayload(loaderUrl, preferLocalDev)
-    local urlStr = tostring(loaderUrl or "https://raw.githubusercontent.com/MizunoSync/WASOR/main/github_loader.lua")
-    local fbExpr = (preferLocalDev == true)
-        and string.format("(isfile and readfile and isfile('WASOR/init.lua') and readfile('WASOR/init.lua')) or game:HttpGet(%q,true)", urlStr)
-        or string.format("game:HttpGet(%q,true)", urlStr)
-    return "if _G.WASOR_QRun and _G.WASOR_QRunAt and (os.clock()-_G.WASOR_QRunAt)<15 then return end;local g=_G.WASOR_ScreenGui and _G.WASOR_ScreenGui.Parent;if (_G.WASOR_Loaded and g) or _G.WASOR_Loading then return end;_G.WASOR_QRun=true;_G.WASOR_QRunAt=os.clock();task.spawn(function() local w=(task and task.wait) or wait;local t=os.clock();while not game:IsLoaded() and os.clock()-t<30 do w(0.1) end;local p=game:GetService('Players');local t2=os.clock();while not p.LocalPlayer and os.clock()-t2<15 do w(0.1) end;w(0.35);_G.WASOR_FromAutoReinject=true;local ok=false;if isfile and readfile and isfile('wasor_reinject.lua') then local f=loadstring(readfile('wasor_reinject.lua'),'WASOR_Reinject');if f then ok=pcall(f) end end;if not ok then local okh,c=pcall(function() return " .. fbExpr .. " end);if okh and type(c)=='string' and #c>50 and loadstring then local f=loadstring(c,'WASOR_FB');if f then ok=pcall(f) end end end;_G.WASOR_QRun=nil;_G.WASOR_QRunAt=nil end)"
+        pcall(function()
+            loadstring(game:HttpGet(%q))()
+        end)
+    ]], urlStr)
 end
 
 Utils.setupAutoReinject = function(force)
     local S = State.S
     if not S then return false end
+
+    pcall(function()
+        if delfile and isfile then
+            if isfile("autoexec/WASOR.lua") then delfile("autoexec/WASOR.lua") end
+            if isfile("wasor_reinject.lua") then delfile("wasor_reinject.lua") end
+        end
+    end)
 
     if not S.AutoReinject then
         State.teleportQueued = false
@@ -1550,11 +1465,7 @@ Utils.setupAutoReinject = function(force)
         return false
     end
 
-    local now = os.clock()
     if State.teleportQueued and not force then
-        return true
-    end
-    if force and State.teleportQueued and State.lastAutoReinjectTime and (now - State.lastAutoReinjectTime) < 0.75 then
         return true
     end
 
@@ -1568,26 +1479,14 @@ Utils.setupAutoReinject = function(force)
     local qot = resolveQueueOnTeleport()
     local isLocalDev = (_G.WASOR_LocalDevBuild == true)
     local loaderUrl = _G.WASOR_QueueLoaderUrl or "https://raw.githubusercontent.com/MizunoSync/WASOR/main/github_loader.lua"
-    local fullCode = buildAutoReinjectPayload(loaderUrl, isLocalDev)
-    local singleLineCode = buildCompactAutoReinjectPayload(loaderUrl, isLocalDev)
-
-    if writefile then
-        pcall(writefile, "wasor_reinject.lua", fullCode)
-    end
+    local code = buildAutoReinjectPayload(loaderUrl, isLocalDev)
 
     if qot then
-        -- Never call clear_teleport_queue while AutoReinject is ON so in-flight OnTeleport queues cannot be wiped
-        local okQueue = pcall(qot, singleLineCode)
+        State.teleportQueued = true
+        local okQueue = pcall(qot, code)
         if not okQueue then
-            okQueue = pcall(qot, fullCode)
-        end
-        if okQueue then
-            pcall(function()
-                if delfile and isfile and isfile("autoexec/WASOR.lua") then
-                    delfile("autoexec/WASOR.lua")
-                end
-            end)
-            State.teleportQueued = true
+            State.teleportQueued = false
+        else
             State.lastAutoReinjectTime = os.clock()
             return true
         end
@@ -1598,7 +1497,7 @@ Utils.setupAutoReinject = function(force)
             if makefolder and isfolder and not isfolder("autoexec") then
                 makefolder("autoexec")
             end
-            writefile("autoexec/WASOR.lua", fullCode)
+            writefile("autoexec/WASOR.lua", code)
         end)
         State.teleportQueued = okWrite == true
         if okWrite then
@@ -1674,7 +1573,7 @@ Utils.executeTeleport = function(opts)
     if cfg and cfg.saveTeleportSession then
         pcall(cfg.saveTeleportSession, "execute_teleport", true)
     end
-    Utils.setupAutoReinject(true)
+    Utils.setupAutoReinject()
 
     local function dispatchTeleport()
         local lp = Services.LP or Services.Players.LocalPlayer
