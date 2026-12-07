@@ -23,16 +23,30 @@ local serverStatsLabels = State.serverStatsLabels
 
 registerModule("Misc", "Server Options", 720, 50, false, false, nil, function(drawer)
     addButtonOption(drawer, "Rejoin Instance", function()
-        if Utils.teleportToPlaceInstance then
+        local hasValidJob = type(game.JobId) == "string" and game.JobId ~= ""
+        if hasValidJob and Utils.teleportToPlaceInstance then
             Utils.teleportToPlaceInstance(game.PlaceId, game.JobId, {
                 notifyText = "Rejoining server instance...",
+                delaySeconds = 0.5
+            })
+        elseif Utils.teleportToPlace then
+            Utils.teleportToPlace(game.PlaceId, {
+                notifyText = "Rejoining server...",
                 delaySeconds = 0.5
             })
         else
             notify("Rejoining server instance...", Color3.fromRGB(218, 170, 42))
             if VH.Config and VH.Config.saveTeleportSession then pcall(VH.Config.saveTeleportSession, "rejoin_fallback", true) end
             setupAutoReinject(true)
-            task.delay(0.5, function() pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LP) end) end)
+            task.delay(0.5, function()
+                pcall(function()
+                    if hasValidJob then
+                        TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LP)
+                    else
+                        TeleportService:Teleport(game.PlaceId, LP)
+                    end
+                end)
+            end)
         end
     end)
     addButtonOption(drawer, "Standard Server Hop", teleportToRandom)

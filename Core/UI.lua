@@ -611,6 +611,9 @@ UI.updateAllModuleVisuals = function()
     if UI.relayoutCategoryWindows then
         pcall(UI.relayoutCategoryWindows)
     end
+    if UI.syncPCMobileConfigVisibility then
+        pcall(UI.syncPCMobileConfigVisibility)
+    end
 end
 
 UI.setModuleDisabled = function(name, disabled)
@@ -641,6 +644,7 @@ UI.setModuleDisabled = function(name, disabled)
     end
     UI.updateModuleVisual(name)
     if UI.updateMobileBarBtn then pcall(UI.updateMobileBarBtn) end
+    if UI.syncPCMobileConfigVisibility then pcall(UI.syncPCMobileConfigVisibility) end
     if UI._syncMobileModuleHiddenToggle then pcall(UI._syncMobileModuleHiddenToggle, UI.isModuleDisabled("Mobile Floating Binds")) end
     if UI.refreshMobileFloatingBinds then pcall(UI.refreshMobileFloatingBinds) end
     if UI.refreshMobileSheetPage then pcall(UI.refreshMobileSheetPage) end
@@ -664,6 +668,7 @@ UI.revertAllDisabled = function()
     State.S.DisabledModules = {}
     UI.updateAllModuleVisuals()
     if UI.updateMobileBarBtn then pcall(UI.updateMobileBarBtn) end
+    if UI.syncPCMobileConfigVisibility then pcall(UI.syncPCMobileConfigVisibility) end
     if UI._syncMobileModuleHiddenToggle then pcall(UI._syncMobileModuleHiddenToggle, false) end
     if UI.refreshMobileFloatingBinds then pcall(UI.refreshMobileFloatingBinds) end
     if UI.refreshMobileSheetPage then pcall(UI.refreshMobileSheetPage) end
@@ -2107,7 +2112,7 @@ UI.addToggleOption = function(parent, name, defaultVal, callback)
         updateToggle(true)
         callback(active)
     end)
-    return { Set = function(val) active = val; updateToggle(false) end }
+    return { Row = row, Set = function(val) active = val; updateToggle(false) end }
 end
 
 UI.addSliderOption = function(parent, name, min, max, defaultVal, callback, defaultDotVal)
@@ -2649,7 +2654,7 @@ UI.addButtonOption = function(parent, name, callback)
         UI.playSound("click")
         callback()
     end)
-    return { Button = btn, SetText = function(str) bindTr(btn, "Text", str) end }
+    return { Row = row, Button = btn, SetText = function(str) bindTr(btn, "Text", str) end }
 end
 
 UI.addSectionHeader = function(parent, title)
@@ -5108,6 +5113,29 @@ UI.InitializeUI = function()
     bindTr(bindsTip, "Text", "Left-click a key button to bind  •  Right-click or press Backspace/Delete to clear  •  Esc to cancel")
     bindsTip.ZIndex = 5; bindsTip.Parent = bindsContent
 
+    local pcMobileConfigTargets = {}
+    local function canShowMobileConfigControls()
+        if isIdentifiedAsMobile() then return true end
+        if UI.isModuleDisabled and UI.isModuleDisabled("Mobile Floating Binds") then return false end
+        return not (State.S and State.S.DisabledModules and State.S.DisabledModules["Mobile Floating Binds"] == true)
+    end
+    local function registerPCMobileConfigTarget(ctrl)
+        local obj = (type(ctrl) == "table" and ctrl.Row) or ctrl
+        if obj then
+            table.insert(pcMobileConfigTargets, obj)
+            pcall(function() obj.Visible = canShowMobileConfigControls() end)
+        end
+        return ctrl
+    end
+    UI.syncPCMobileConfigVisibility = function()
+        local vis = canShowMobileConfigControls()
+        for _, obj in ipairs(pcMobileConfigTargets) do
+            if obj and obj.Parent then
+                pcall(function() obj.Visible = vis end)
+            end
+        end
+    end
+
     local openMobShortcutsBtn = Instance.new("TextButton")
     openMobShortcutsBtn.Size = UDim2.new(0, 148, 0, 18)
     openMobShortcutsBtn.Position = UDim2.new(1, -156, 0, 43)
@@ -5120,6 +5148,7 @@ UI.InitializeUI = function()
     bindTr(openMobShortcutsBtn, "Text", "Mobile Floating Binds")
     openMobShortcutsBtn.ZIndex = 6
     openMobShortcutsBtn.Parent = bindsContent
+    registerPCMobileConfigTarget(openMobShortcutsBtn)
     Instance.new("UICorner", openMobShortcutsBtn).CornerRadius = UDim.new(0, 4)
     local omsStroke = Instance.new("UIStroke", openMobShortcutsBtn); omsStroke.Color = State.currentThemeColor; omsStroke.Thickness = 1
     table.insert(themeToggles, function() omsStroke.Color = State.currentThemeColor end)
@@ -5662,18 +5691,19 @@ UI.InitializeUI = function()
             VH.Config.saveConfig()
         end)
         table.insert(mobileDockToggleRefs, ctrl)
+        registerPCMobileConfigTarget(ctrl)
         return ctrl
     end
 
-    UI.addToggleOption(hudLeft, "Show Mobile Floating Toggle", S.ShowMobileToggle ~= false, function(v) S.ShowMobileToggle = v; VH.Config.saveConfig() end)
+    registerPCMobileConfigTarget(UI.addToggleOption(hudLeft, "Show Mobile Floating Toggle", S.ShowMobileToggle ~= false, function(v) S.ShowMobileToggle = v; VH.Config.saveConfig() end))
     addShowMobileDockToggle(hudLeft)
-    UI.addButtonOption(hudRight, "Manage Mobile Floating Binds", function()
+    registerPCMobileConfigTarget(UI.addButtonOption(hudRight, "Manage Mobile Floating Binds", function()
         if UI.openMobileFloatingBindsManager then
             UI.openMobileFloatingBindsManager()
         else
             UI.showToast("Enable Mobile Floating Binds in Misc first!", Color3.fromRGB(241, 196, 15))
         end
-    end)
+    end))
 
     UI.addSectionHeader(hudRight, "HUD Layout & Quick Actions")
     do
@@ -5768,16 +5798,16 @@ UI.InitializeUI = function()
     UI.addButtonOption(cfgRight, "Open Experimental Tutorial Guide", function()
         if UI.openTutorial then UI.openTutorial() end
     end)
-    UI.addButtonOption(cfgRight, "Open Mobile Setup Prompt", function()
+    registerPCMobileConfigTarget(UI.addButtonOption(cfgRight, "Open Mobile Setup Prompt", function()
         if UI.openMobileSetupPrompt then UI.openMobileSetupPrompt() end
-    end)
+    end))
     addShowMobileDockToggle(cfgRight)
-    UI.addButtonOption(cfgRight, "Open Mobile Menu", function()
+    registerPCMobileConfigTarget(UI.addButtonOption(cfgRight, "Open Mobile Menu", function()
         if UI.openMobileFloatingBindsManager then UI.openMobileFloatingBindsManager() end
-    end)
-    UI.addButtonOption(cfgRight, "Forget Saved Choice", function()
+    end))
+    registerPCMobileConfigTarget(UI.addButtonOption(cfgRight, "Forget Saved Choice", function()
         if UI.forgetMobileSetupChoice then UI.forgetMobileSetupChoice(false) end
-    end)
+    end))
     UI.addButtonOption(cfgRight, "Save Current Settings", function() VH.Config.saveConfig(); VH.Utils.notify("Configuration saved!", Color3.fromRGB(50, 195, 75)) end)
     UI.addButtonOption(cfgRight, "Load Stored Settings", function() VH.Config.loadConfig(false); VH.Utils.notify("Configuration loaded!", Color3.fromRGB(50, 195, 75)) end)
     UI.addButtonOption(cfgRight, "Reset All Settings to Default", function()
@@ -5863,6 +5893,7 @@ UI.InitializeUI = function()
     end
     UI.refreshDisabledModulesList = refreshDisabledList
     refreshDisabledList()
+    UI.syncPCMobileConfigVisibility()
 
     -- ========================================================================
     -- EXPERIMENTAL TUTORIAL MODAL (BINDS, HIDE MODULES, ARRAYLIST, WATERMARK)

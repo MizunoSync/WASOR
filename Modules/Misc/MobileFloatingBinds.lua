@@ -2418,6 +2418,7 @@ if not isArceusOrDelta() and not isMobileDevice()
     and S.MobilePromptRememberMode ~= "remember" then
     S.DisabledModules["Mobile Floating Binds"] = true
     S.MobileBindsPCAutoHiddenDone = true
+    if UI.syncPCMobileConfigVisibility then pcall(UI.syncPCMobileConfigVisibility) end
 end
 
 mainToggleControl = registerModule("Misc", "Mobile Floating Binds", 720, 50, true, S.MobileFloatingBindsEnabled == true, function(v)

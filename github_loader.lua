@@ -4,7 +4,9 @@ if _G.WASOR_Loading == true and _G.WASOR_LoadingTime and (_loaderNow - _G.WASOR_
     return
 end
 
-if _G.WASOR_Loaded == true and not _G.WASOR_IsReloading then
+local _hasLiveGui = (_G.WASOR_ScreenGui and _G.WASOR_ScreenGui.Parent ~= nil)
+    and (_G.VoidHub and _G.VoidHub.UI and _G.VoidHub.UI.GetMainContainer and _G.VoidHub.UI.GetMainContainer() and _G.VoidHub.UI.GetMainContainer().Parent ~= nil)
+if _G.WASOR_Loaded == true and _hasLiveGui and not _G.WASOR_IsReloading then
     pcall(function()
         if _G.VoidHub and _G.VoidHub.UI then
             local c = _G.VoidHub.UI.GetMainContainer and _G.VoidHub.UI.GetMainContainer()
