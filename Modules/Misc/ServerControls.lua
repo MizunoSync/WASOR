@@ -30,7 +30,8 @@ registerModule("Misc", "Server Options", 720, 50, false, false, nil, function(dr
             })
         else
             notify("Rejoining server instance...", Color3.fromRGB(218, 170, 42))
-            setupAutoReinject()
+            if VH.Config and VH.Config.saveTeleportSession then pcall(VH.Config.saveTeleportSession, "rejoin_fallback", true) end
+            setupAutoReinject(true)
             task.delay(0.5, function() pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LP) end) end)
         end
     end)

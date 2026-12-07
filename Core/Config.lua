@@ -68,6 +68,242 @@ Config.loadCheckpoints = function()
     return State.S and State.S.CheckpointsData
 end
 
+local TP_SESSION_FILE = "wasor_tp_session.json"
+local TP_SESSION_MAX_AGE = 600
+local TEMP_SESSION_EXCLUDED_MODULES = {
+    ["Hide Loading Screen"] = true
+}
+local SKIP_FORCE_RETRIGGER_IF_ACTIVE = {
+    ["Mobile Floating Binds"] = true,
+    ["Network User Tags"] = true,
+    ["Network Chat Hub"] = true
+}
+local TEMP_SESSION_EXCLUDED_STATE_KEYS = {
+    AutoReinject = true, SaveConfigBetweenTeleports = true, SaveTempSessionOnTeleport = true,
+    DisabledModules = true, DisabledModuleStyle = true, DisableModeWarningShown = true,
+    LoadingScreenMode = true, Language = true, EulaAccepted = true,
+    ModuleBinds = true, MobileBinds = true, FavoriteMaps = true, CheckpointsData = true,
+    ModuleDisableMode = true, MobileFloatingBindsEnabled = true, MobileBindsUserOverride = true,
+    MobilePromptRememberMode = true, MobileFloatingRemembered = true, DeltaKeyboardRemembered = true,
+    MobileInputMode = true, UIToggleKey = true, UIScale = true, UIAutoScale = true,
+    UIFont = true, UITheme = true
+}
+local RESET_TOGGLE_KEYS = {
+    "Fly", "NoClip", "BHop", "AirWalk", "GhostMode",
+    "Float", "WaterWalk", "TallAnim", "Spin", "GravityEnabled",
+    "GodMode", "KillAura", "AutoClicker", "FlingActive", "FlingAllActive", "WalkFling",
+    "FollowActive", "AntiAnchor", "No3DRender", "ClickTeleport", "SprintEnabled",
+    "GraphicsReducer", "ForceWalkSpeed", "ForceJumpPower", "Climb",
+    "AimbotActive", "AimlockActive", "SilentAim", "TriggerbotActive", "AutoplayBot", "NoBlur",
+    "WallRun", "WallWalk", "FlyBypass", "PathfindingWalk",
+    "MinimapActive", "OutOfViewIndicators", "ESPPreviewActive",
+    "ClickDelete", "CameraMaxZoomEnabled",
+    "RewindActive", "UltraShadersActive", "SkyPushActive",
+    "AnnoyActive", "AntiKnockbackActive", "AntiTripActive",
+    "BackpackCarryActive", "BlackholeActive",
+    "DashActive", "DriftActive", "NilCharActive",
+    "NPCESPActive", "ShoulderSit2Active", "VCBoosterActive"
+}
+local RESET_TOGGLE_KEY_SET = {}
+for _, k in ipairs(RESET_TOGGLE_KEYS) do
+    RESET_TOGGLE_KEY_SET[k] = true
+end
+local sessionRestoreCompleted = false
+local tpSessionScheduleToken = 0
+
+local function encodeEnumOrPrimitive(v)
+    if type(v) == "boolean" or type(v) == "number" or type(v) == "string" then
+        return v
+    elseif typeof(v) == "EnumItem" then
+        return {__type = "EnumItem", Value = tostring(v)}
+    end
+    return nil
+end
+
+local function decodeEnumValue(v)
+    if type(v) == "table" and v.__type == "EnumItem" then
+        local enumType, enumName = tostring(v.Value or ""):match("^Enum%.([^%.]+)%.([^%.]+)$")
+        if enumType and enumName and Enum[enumType] and Enum[enumType][enumName] then
+            return Enum[enumType][enumName], true
+        end
+        return nil, true
+    end
+    return v, false
+end
+
+local function readTpSessionRaw()
+    local decoded = nil
+    pcall(function()
+        if readfile and isfile and isfile(TP_SESSION_FILE) then
+            local raw = readfile(TP_SESSION_FILE)
+            local data = Services.HttpService:JSONDecode(raw)
+            if type(data) == "table" then
+                decoded = data
+            end
+        end
+    end)
+    return decoded
+end
+
+Config.saveTeleportSession = function(reason, isTeleportEvent)
+    if not writefile or not State.S then return false end
+    if State.S.SaveTempSessionOnTeleport == false and State.S.SaveConfigBetweenTeleports ~= true then
+        return false
+    end
+    if not sessionRestoreCompleted and isTeleportEvent ~= true then
+        return false
+    end
+
+    local okWrite = false
+    pcall(function()
+        local activeModules = {}
+        local UI = VH.UI
+        if UI and UI.moduleButtons then
+            for modName, itemObj in pairs(UI.moduleButtons) do
+                if type(itemObj) == "table" and itemObj.IsToggle == true and not TEMP_SESSION_EXCLUDED_MODULES[modName] then
+                    if itemObj.IsActive and itemObj.IsActive() == true then
+                        table.insert(activeModules, modName)
+                    end
+                end
+            end
+            table.sort(activeModules)
+        end
+
+        local stateValues = {}
+        for k, v in pairs(State.S) do
+            if not TEMP_SESSION_EXCLUDED_STATE_KEYS[k] then
+                local encoded = encodeEnumOrPrimitive(v)
+                if encoded ~= nil then
+                    stateValues[k] = encoded
+                end
+            end
+        end
+
+        local prev = (isTeleportEvent == nil) and readTpSessionRaw() or nil
+        local fromTp = (isTeleportEvent == true)
+            or (State.isTeleporting == true)
+            or (reason == "reload")
+            or (prev and prev.fromTeleport == true)
+            or false
+
+        local payload = {
+            version = "5.2",
+            ts = os.time(),
+            reason = tostring(reason or "session"),
+            fromTeleport = fromTp,
+            isLocalDev = (_G.WASOR_LocalDevBuild == true),
+            placeId = game.PlaceId,
+            jobId = game.JobId,
+            activeModules = activeModules,
+            stateValues = stateValues
+        }
+        writefile(TP_SESSION_FILE, Services.HttpService:JSONEncode(payload))
+        okWrite = true
+    end)
+    return okWrite
+end
+
+Config.scheduleTeleportSessionSave = function()
+    if not sessionRestoreCompleted then return end
+    if not State.S or (State.S.SaveTempSessionOnTeleport == false and State.S.SaveConfigBetweenTeleports ~= true) then
+        return
+    end
+    tpSessionScheduleToken = tpSessionScheduleToken + 1
+    local myToken = tpSessionScheduleToken
+    task.delay(0.15, function()
+        if myToken == tpSessionScheduleToken and sessionRestoreCompleted then
+            Config.saveTeleportSession("toggle_update", State.isTeleporting == true)
+        end
+    end)
+end
+
+Config.clearPendingTeleportFlag = function()
+    if not writefile then return end
+    pcall(function()
+        local sess = readTpSessionRaw()
+        if type(sess) == "table" and sess.fromTeleport == true then
+            sess.fromTeleport = false
+            sess.ts = os.time()
+            writefile(TP_SESSION_FILE, Services.HttpService:JSONEncode(sess))
+        end
+    end)
+end
+
+Config.restoreTeleportSession = function()
+    sessionRestoreCompleted = true
+    local sess = readTpSessionRaw()
+    local wasAutoReinject = (_G.WASOR_FromAutoReinject == true)
+    local wasReload = (_G.WASOR_IsReloading == true)
+    _G.WASOR_FromAutoReinject = nil
+
+    if type(sess) ~= "table" then
+        return 0
+    end
+
+    pcall(function()
+        if delfile and isfile and isfile(TP_SESSION_FILE) then
+            delfile(TP_SESSION_FILE)
+        end
+    end)
+
+    local S = State.S
+    if not S or (S.SaveTempSessionOnTeleport == false and S.SaveConfigBetweenTeleports ~= true) then
+        return 0
+    end
+
+    local age = math.abs(os.time() - (tonumber(sess.ts) or 0))
+    local shouldRestore = (wasAutoReinject or wasReload or sess.fromTeleport == true) and (age <= TP_SESSION_MAX_AGE)
+    if not shouldRestore then
+        return 0
+    end
+
+    local restoredCount = 0
+    local UI = VH.UI
+
+    if type(sess.stateValues) == "table" then
+        for k, v in pairs(sess.stateValues) do
+            if not TEMP_SESSION_EXCLUDED_STATE_KEYS[k] and not RESET_TOGGLE_KEY_SET[k] then
+                local decoded, isEnum = decodeEnumValue(v)
+                if isEnum then
+                    if decoded ~= nil then S[k] = decoded end
+                elseif type(decoded) == "boolean" or type(decoded) == "number" or type(decoded) == "string" then
+                    S[k] = decoded
+                end
+            end
+        end
+    end
+
+    if type(sess.activeModules) == "table" and UI and UI.moduleButtons then
+        for _, modName in ipairs(sess.activeModules) do
+            if not TEMP_SESSION_EXCLUDED_MODULES[modName] then
+                local itemObj = UI.moduleButtons[modName]
+                if itemObj and itemObj.IsToggle == true and itemObj.SetActive then
+                    local alreadyActive = (itemObj.IsActive and itemObj.IsActive()) == true
+                    local canForceRetrigger = (not alreadyActive) or (not SKIP_FORCE_RETRIGGER_IF_ACTIVE[modName])
+                    if canForceRetrigger then
+                        local ok = pcall(itemObj.SetActive, true, alreadyActive)
+                        if ok then
+                            restoredCount = restoredCount + 1
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    if UI and UI.updateAllModuleVisuals then
+        pcall(UI.updateAllModuleVisuals)
+    end
+    if UI and UI.updateHUDArrayList then
+        pcall(UI.updateHUDArrayList)
+    end
+
+    if restoredCount > 0 and VH.Utils and VH.Utils.notify then
+        pcall(VH.Utils.notify, string.format("Restored %d active session module(s)", restoredCount), Color3.fromRGB(80, 210, 125))
+    end
+    return restoredCount
+end
+
 Config.saveConfig = function()
     pcall(function()
         if writefile and State.S then
@@ -90,20 +326,9 @@ Config.resetTogglesForTeleport = function()
     local S = State.S
     if not S then return end
     if S.SaveConfigBetweenTeleports ~= true then
-        S.Fly = false; S.NoClip = false; S.BHop = false; S.AirWalk = false; S.GhostMode = false
-        S.Float = false; S.WaterWalk = false; S.TallAnim = false; S.Spin = false; S.GravityEnabled = false
-        S.GodMode = false; S.KillAura = false; S.AutoClicker = false; S.FlingActive = false; S.FlingAllActive = false; S.WalkFling = false
-        S.FollowActive = false; S.AntiAnchor = false; S.No3DRender = false; S.ClickTeleport = false; S.SprintEnabled = false
-        S.GraphicsReducer = false; S.ForceWalkSpeed = false; S.ForceJumpPower = false; S.Climb = false
-        S.AimbotActive = false; S.AimlockActive = false; S.SilentAim = false; S.TriggerbotActive = false; S.AutoplayBot = false; S.NoBlur = false
-        S.WallRun = false; S.WallWalk = false; S.FlyBypass = false; S.PathfindingWalk = false
-        S.MinimapActive = false; S.OutOfViewIndicators = false; S.ESPPreviewActive = false
-        S.ClickDelete = false; S.CameraMaxZoomEnabled = false
-        S.RewindActive = false; S.UltraShadersActive = false; S.SkyPushActive = false
-        S.AnnoyActive = false; S.AntiKnockbackActive = false; S.AntiTripActive = false
-        S.BackpackCarryActive = false; S.BlackholeActive = false
-        S.DashActive = false; S.DriftActive = false; S.NilCharActive = false
-        S.NPCESPActive = false; S.ShoulderSit2Active = false; S.VCBoosterActive = false
+        for _, k in ipairs(RESET_TOGGLE_KEYS) do
+            S[k] = false
+        end
     end
 end
 

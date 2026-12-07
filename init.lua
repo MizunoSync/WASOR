@@ -136,9 +136,10 @@ pcall(function()
     end
 end)
 
+_G.WASOR_LocalDevBuild = true
 _G.VoidHub = {}
 local VH = _G.VoidHub
-if getgenv then pcall(function() getgenv().VoidHub = VH end) end
+if getgenv then pcall(function() getgenv().VoidHub = VH; getgenv().WASOR_LocalDevBuild = true end) end
 
 local CoreModules = {
     "Core/Services",
@@ -355,6 +356,10 @@ local success, err = pcall(function()
     end
 
     runFile("Core/Runtime")
+
+    if VH.Config and VH.Config.restoreTeleportSession then
+        pcall(VH.Config.restoreTeleportSession)
+    end
 
     if VH.UI and VH.UI.selectTab then
         pcall(VH.UI.selectTab, "Modules")

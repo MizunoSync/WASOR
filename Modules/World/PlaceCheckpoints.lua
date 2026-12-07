@@ -753,7 +753,11 @@ local function buildWindow()
                         end
                     elseif pid and pid > 0 then
                         if Utils.teleportToPlace then Utils.teleportToPlace(pid)
-                        else pcall(function() Services.TeleportService:Teleport(pid, LP) end) end
+                        else
+                            if VH and VH.Config and VH.Config.saveTeleportSession then pcall(VH.Config.saveTeleportSession, "checkpoint_fallback", true) end
+                            if Utils and Utils.setupAutoReinject then pcall(Utils.setupAutoReinject, true) end
+                            pcall(function() Services.TeleportService:Teleport(pid, LP) end)
+                        end
                     end
                 end)
 

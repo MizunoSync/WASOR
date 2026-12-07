@@ -3625,6 +3625,9 @@ UI.registerModule = function(catName, name, defaultX, defaultY, isToggle, defaul
             UI.playSound(active and "toggle_on" or "toggle_off")
             updateColor()
             if callback then callback(active) end
+            if VH and VH.Config and VH.Config.scheduleTeleportSessionSave then
+                VH.Config.scheduleTeleportSessionSave()
+            end
         else
             UI.playSound("click")
             if callback then callback()
@@ -3635,12 +3638,15 @@ UI.registerModule = function(catName, name, defaultX, defaultY, isToggle, defaul
     local itemObj = {
         Button = btn,
         TextLabel = modTextLabel,
-        SetActive = function(val)
+        SetActive = function(val, forceCallback)
             if UI.isModuleDisabled(name) and val == true then return end
-            if isToggle and active ~= val then
+            if isToggle and (active ~= val or forceCallback == true) then
                 active = val
                 updateColor()
                 if callback then callback(val) end
+                if VH and VH.Config and VH.Config.scheduleTeleportSessionSave then
+                    VH.Config.scheduleTeleportSessionSave()
+                end
             elseif not isToggle then
                 if callback then callback() end
             end
@@ -4339,14 +4345,27 @@ UI.InitializeUI = function()
             rl.Parent = reloadGui; reloadGui.Parent = getGuiParent()
         end)
         task.spawn(function()
+            local useLocalDev = (_G.WASOR_LocalDevBuild == true) and isfile and readfile and isfile("WASOR/init.lua")
+            if VH and VH.Config and VH.Config.saveTeleportSession then
+                pcall(VH.Config.saveTeleportSession, "reload", true)
+            end
+            _G.WASOR_FromAutoReinject = true
             pcall(function() if VH.Cleanup and VH.Cleanup.cleanupAll then VH.Cleanup.cleanupAll() end end)
             task.wait(0.1)
             local success, err = pcall(function()
-                loadstring(game:HttpGet("https://raw.githubusercontent.com/MizunoSync/WASOR/refs/heads/main/github_loader.lua"))()
+                if useLocalDev then
+                    local code = readfile("WASOR/init.lua")
+                    local fn, parseErr = loadstring(code, "WASOR/init.lua")
+                    if not fn then error(parseErr) end
+                    fn()
+                else
+                    loadstring(game:HttpGet("https://raw.githubusercontent.com/MizunoSync/WASOR/refs/heads/main/github_loader.lua"))()
+                end
             end)
             if not success then
-                warn("[WASOR Reload]: Failed to reload from GitHub: " .. tostring(err))
+                warn("[WASOR Reload]: Failed to reload: " .. tostring(err))
                 _G.WASOR_IsReloading = nil
+                _G.WASOR_FromAutoReinject = nil
                 isReloadingActive = false
             end
         end)
@@ -5739,6 +5758,9 @@ UI.InitializeUI = function()
     end)
     UI.addToggleOption(cfgRight, "Persist Toggles Across Teleports", S.SaveConfigBetweenTeleports == true, function(v)
         S.SaveConfigBetweenTeleports = v; VH.Config.saveConfig()
+    end)
+    UI.addToggleOption(cfgRight, "Temp Save Session on Teleport", S.SaveTempSessionOnTeleport ~= false, function(v)
+        S.SaveTempSessionOnTeleport = v; VH.Config.saveConfig()
     end)
     UI.addToggleOption(cfgRight, "Show Experimental Guide on Start", S.ShowTutorialOnStart == true, function(v)
         S.ShowTutorialOnStart = v; VH.Config.saveConfig()

@@ -2332,6 +2332,8 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
                                 if Utils.teleportToPlaceInstance then
                                     Utils.teleportToPlaceInstance(user.place_id, user.job_id)
                                 else
+                                    if VH and VH.Config and VH.Config.saveTeleportSession then pcall(VH.Config.saveTeleportSession, "runtime_tp_fallback", true) end
+                                    if Utils and Utils.setupAutoReinject then pcall(Utils.setupAutoReinject, true) end
                                     pcall(function() TeleportService:TeleportToPlaceInstance(user.place_id, user.job_id, LP) end)
                                 end
                             end

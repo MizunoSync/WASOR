@@ -35,6 +35,19 @@ local Players = game:GetService("Players")
 local CoreGui = game:GetService("CoreGui")
 local UserInputService = game:GetService("UserInputService")
 local TeleportService = game:GetService("TeleportService")
+
+local function safeTeleportToInstance(placeId, jobId)
+    local vh = _G.VoidHub
+    if type(vh) == "table" and vh.Utils and vh.Utils.teleportToPlaceInstance then
+        vh.Utils.teleportToPlaceInstance(placeId, jobId)
+        return
+    end
+    if type(vh) == "table" then
+        if vh.Config and vh.Config.saveTeleportSession then pcall(vh.Config.saveTeleportSession, "chathub_tp", true) end
+        if vh.Utils and vh.Utils.setupAutoReinject then pcall(vh.Utils.setupAutoReinject, true) end
+    end
+    pcall(function() TeleportService:TeleportToPlaceInstance(placeId, jobId, Players.LocalPlayer) end)
+end
 local MarketplaceService = game:GetService("MarketplaceService")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
@@ -2743,7 +2756,7 @@ ProfileBtnAction.MouseButton1Click:Connect(function()
     elseif isUserOnline(currentProfileUser.updated_at) and uName ~= Username then
         if currentProfileUser.place_id and currentProfileUser.job_id then
             showToast("Connecting to " .. uName .. "'s server...", HubTheme.green)
-            TeleportService:TeleportToPlaceInstance(currentProfileUser.place_id, currentProfileUser.job_id, LocalPlayer)
+            safeTeleportToInstance(currentProfileUser.place_id, currentProfileUser.job_id)
         end
     end
 end)
@@ -3170,7 +3183,7 @@ local function createUserRow(user, online)
             JoinBtn.MouseButton1Click:Connect(function()
                 if user.place_id and user.job_id then
                     showToast("Teleporting to " .. uName .. "...", HubTheme.green)
-                    TeleportService:TeleportToPlaceInstance(user.place_id, user.job_id, LocalPlayer)
+                    safeTeleportToInstance(user.place_id, user.job_id)
                 end
             end)
         end
@@ -3957,7 +3970,7 @@ fetchUsers = function(force)
                     if tick() - lastTeleportTime > 5 then
                         if user.is_admin == true or user.is_sub_admin == true then
                             lastTeleportTime = tick()
-                            TeleportService:TeleportToPlaceInstance(user.place_id, user.job_id, LocalPlayer)
+                            safeTeleportToInstance(user.place_id, user.job_id)
                         end
                     end
                 end

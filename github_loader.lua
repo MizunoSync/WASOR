@@ -617,6 +617,14 @@ local GITHUB_REPO = "WASOR"
 local GITHUB_BRANCH = "main"
 
 local BASE_URL = string.format("https://raw.githubusercontent.com/%s/%s/%s/", GITHUB_USERNAME, GITHUB_REPO, GITHUB_BRANCH)
+_G.WASOR_LocalDevBuild = false
+_G.WASOR_QueueLoaderUrl = BASE_URL .. "github_loader.lua"
+if getgenv then
+    pcall(function()
+        getgenv().WASOR_LocalDevBuild = false
+        getgenv().WASOR_QueueLoaderUrl = _G.WASOR_QueueLoaderUrl
+    end)
+end
 
 local CoreModules = {
     "Core/Services",
@@ -1078,6 +1086,10 @@ local initSuccess, initErr = pcall(function()
 
     updateLoaderProgress("Core/Runtime")
     runFile("Core/Runtime")
+
+    if _G.VoidHub and _G.VoidHub.Config and _G.VoidHub.Config.restoreTeleportSession then
+        pcall(_G.VoidHub.Config.restoreTeleportSession)
+    end
 
     if _G.VoidHub and _G.VoidHub.UI and _G.VoidHub.UI.selectTab then
         pcall(_G.VoidHub.UI.selectTab, "Modules")
