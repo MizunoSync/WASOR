@@ -252,7 +252,6 @@ Cleanup.cleanupAll = function()
 
     pcall(function()
         if VH.Utils and VH.Utils.clearTeleportQueue then
-            VH.Utils.clearTeleportQueue()
         elseif delfile and isfile and isfile("autoexec/WASOR.lua") then
             delfile("autoexec/WASOR.lua")
         end
