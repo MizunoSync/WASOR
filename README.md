@@ -2,7 +2,7 @@
 
   <img src="https://i.imgur.com/1TRhoD4.png" alt="WASOR v5.0 Banner" width="480" style="border-radius: 12px; box-shadow: 0 8px 32px rgba(0,0,0,0.6);" />
 
-  # ⚡ WASOR v5.0
+  # ⚡ WASOR v5.2
   ### *We Are Skidding On Roblox*
 
   [![Documentation](https://img.shields.io/badge/Documentation-Live_on_Vercel-34d399?style=for-the-badge&logo=vercel&logoColor=white)](https://wasordocumentation.vercel.app/#intro)
