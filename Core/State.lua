@@ -266,7 +266,7 @@ pcall(function()
         end
 
         if VH.Services.LP.Character then
-            bindHum(VH.Services.LP.Character)
+            task.spawn(bindHum, VH.Services.LP.Character)
         end
         VH.Services.LP.CharacterAdded:Connect(bindHum)
     end

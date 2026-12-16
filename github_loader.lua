@@ -828,19 +828,19 @@ local function httpRequest(url)
 end
 
 local function getLatestCommitSHA()
-    local patchUrl = string.format("https://github.com/%s/%s/commit/%s.patch", GITHUB_USERNAME, GITHUB_REPO, GITHUB_BRANCH)
-    local patchRes = httpRequest(patchUrl)
-    if patchRes and type(patchRes) == "string" then
-        local sha = patchRes:match("From%s+(%w+)")
+    local atomUrl = string.format("https://github.com/%s/%s/commits/%s.atom", GITHUB_USERNAME, GITHUB_REPO, GITHUB_BRANCH)
+    local atomRes = httpRequest(atomUrl)
+    if atomRes and type(atomRes) == "string" then
+        local sha = atomRes:match("Commit/(%w+)")
         if sha and #sha == 40 then
             return sha
         end
     end
 
-    local atomUrl = string.format("https://github.com/%s/%s/commits/%s.atom", GITHUB_USERNAME, GITHUB_REPO, GITHUB_BRANCH)
-    local atomRes = httpRequest(atomUrl)
-    if atomRes and type(atomRes) == "string" then
-        local sha = atomRes:match("Commit/(%w+)")
+    local patchUrl = string.format("https://github.com/%s/%s/commit/%s.patch", GITHUB_USERNAME, GITHUB_REPO, GITHUB_BRANCH)
+    local patchRes = httpRequest(patchUrl)
+    if patchRes and type(patchRes) == "string" then
+        local sha = patchRes:match("From%s+(%w+)")
         if sha and #sha == 40 then
             return sha
         end
@@ -1030,7 +1030,7 @@ local function runFile(path)
     end
 end
 
-local totalModules = #CoreModules + #Modules + 2
+local totalModules = #CoreModules + #Modules + 3
 local currentLoaded = 0
 
 local function updateLoaderProgress(name)
@@ -1088,6 +1088,8 @@ local initSuccess, initErr = pcall(function()
 
     updateLoaderProgress("Core/Runtime")
     runFile("Core/Runtime")
+
+    updateLoaderProgress("Finalizing...")
 
     if _G.VoidHub and _G.VoidHub.Config and _G.VoidHub.Config.restoreTeleportSession then
         pcall(_G.VoidHub.Config.restoreTeleportSession)

@@ -6306,6 +6306,18 @@ UI.InitializeUI = function()
         end
         local st = TUT_STEPS[currentTutStep]
         if st then mode = st.customMode or mode end
+        if st and (titleStr == "" or bodyStr == "") then
+            local fallbackCopy = (tutLang == "PT" and st.PT) or st.EN or st.PT
+            if fallbackCopy then
+                if titleStr == "" then titleStr = fallbackCopy.title or "" end
+                if bodyStr == "" then
+                    bodyStr = (type(fallbackCopy.desc) == "function") and fallbackCopy.desc() or (fallbackCopy.desc or "")
+                end
+                if actionStr == nil and fallbackCopy.action ~= nil then
+                    actionStr = (type(fallbackCopy.action) == "function") and fallbackCopy.action() or fallbackCopy.action
+                end
+            end
+        end
 
         if mode == "menuKey" then
             local k = (S.UIToggleKey and S.UIToggleKey ~= Enum.KeyCode.Unknown) and S.UIToggleKey.Name or "RightControl"

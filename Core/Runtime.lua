@@ -2069,7 +2069,7 @@ local function onCharSpawn(char)
     updateLocalNametag()
 end
 
-if LP.Character then onCharSpawn(LP.Character) end
+if LP.Character then task.spawn(onCharSpawn, LP.Character) end
 table.insert(S.Connections, LP.CharacterAdded:Connect(onCharSpawn))
 
 local function hookPlayerCharacter(p)
@@ -2115,6 +2115,14 @@ table.insert(S.Connections, Players.PlayerAdded:Connect(function(p)
 end))
 
 table.insert(S.Connections, Players.PlayerRemoving:Connect(function(p)
+    if p == LP then
+        pcall(function()
+            if VH.Config and VH.Config.saveTeleportSession and State.uiRunning then
+                VH.Config.saveTeleportSession("player_leaving", State.isTeleporting == true)
+            end
+        end)
+        return
+    end
     if S.JoinLeaveToasts then notify(p.DisplayName .. " left the server.", Color3.fromRGB(218, 38, 38), p.UserId) end
     pcall(function()
         hideESP(p)
@@ -2271,10 +2279,17 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
         end
 
         local gameName = "Roblox Game"
-        pcall(function()
-            local info = game:GetService("MarketplaceService"):GetProductInfo(PlaceId)
-            gameName = info.Name
-        end)
+        local gameNameResolved = false
+        local function resolveGameName()
+            if gameNameResolved then return end
+            gameNameResolved = true
+            pcall(function()
+                local info = game:GetService("MarketplaceService"):GetProductInfo(PlaceId)
+                if info and type(info.Name) == "string" and info.Name ~= "" then
+                    gameName = info.Name
+                end
+            end)
+        end
 
         local function getExecutor()
             if identifyexecutor then
@@ -2394,12 +2409,14 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
 
         VH.forceRefreshNetworkUsers = function()
             task.spawn(function()
+                resolveGameName()
                 pcall(syncPresence)
                 pcall(fetchUsers)
             end)
         end
 
         task.spawn(function()
+            resolveGameName()
             while State.networkTagsRunning and State.networkTagsLoopActive do
                 pcall(syncPresence)
                 pcall(fetchUsers)
@@ -2411,7 +2428,7 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
     VH.runNetworkTagsSync = runNetworkTagsSync
 
     local cg = game:GetService("CoreGui")
-    local pg = LP:WaitForChild("PlayerGui", 5)
+    local pg = LP:FindFirstChild("PlayerGui")
 
     local function monitorChatHub(gui)
         local conn
@@ -2431,7 +2448,16 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
     end
 
     table.insert(S.Connections, cg.ChildAdded:Connect(onChildAdded))
-    if pg then table.insert(S.Connections, pg.ChildAdded:Connect(onChildAdded)) end
+    if pg then
+        table.insert(S.Connections, pg.ChildAdded:Connect(onChildAdded))
+    else
+        task.spawn(function()
+            local waitedPg = LP:WaitForChild("PlayerGui", 5)
+            if waitedPg and State.uiRunning then
+                table.insert(S.Connections, waitedPg.ChildAdded:Connect(onChildAdded))
+            end
+        end)
+    end
 
     State.networkTagsRunning = true
     if S.EulaAccepted then

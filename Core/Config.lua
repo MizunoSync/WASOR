@@ -69,7 +69,8 @@ Config.loadCheckpoints = function()
 end
 
 local TP_SESSION_FILE = "wasor_tp_session.json"
-local TP_SESSION_MAX_AGE = 600
+local TP_SESSIONS_FILE = "wasor_tp_sessions.json"
+local TP_SESSION_MAX_AGE = 1800
 local TEMP_SESSION_EXCLUDED_MODULES = {
     ["Hide Loading Screen"] = true
 }
@@ -131,6 +132,30 @@ local function decodeEnumValue(v)
     return v, false
 end
 
+local function getCurrentGameSessionKey()
+    local gid = tonumber(game and game.GameId) or 0
+    if gid > 0 then
+        return "game_" .. tostring(gid)
+    end
+    local pid = tonumber(game and game.PlaceId) or 0
+    return "place_" .. tostring(pid)
+end
+
+local function isSessionForCurrentGame(sess)
+    if type(sess) ~= "table" then return false end
+    local curGid = tonumber(game and game.GameId) or 0
+    local curPid = tonumber(game and game.PlaceId) or 0
+    local sessGid = tonumber(sess.gameId) or 0
+    local sessPid = tonumber(sess.placeId) or 0
+    if curGid > 0 and sessGid > 0 then
+        return curGid == sessGid
+    end
+    if curPid > 0 and sessPid > 0 then
+        return curPid == sessPid
+    end
+    return tostring(sess.sessionKey or "") == getCurrentGameSessionKey()
+end
+
 local function readTpSessionRaw()
     local decoded = nil
     pcall(function()
@@ -145,6 +170,41 @@ local function readTpSessionRaw()
     return decoded
 end
 
+local function readTpSessionsMap()
+    local map = {}
+    pcall(function()
+        if readfile and isfile and isfile(TP_SESSIONS_FILE) then
+            local raw = readfile(TP_SESSIONS_FILE)
+            local data = Services.HttpService:JSONDecode(raw)
+            if type(data) == "table" then
+                map = data
+            end
+        end
+    end)
+    return map
+end
+
+local function writeTpSessionsMap(map)
+    if not writefile or type(map) ~= "table" then return end
+    pcall(function()
+        local nowTs = os.time()
+        local cleaned = {}
+        for k, entry in pairs(map) do
+            if type(entry) == "table" then
+                local age = math.abs(nowTs - (tonumber(entry.ts) or 0))
+                if age <= TP_SESSION_MAX_AGE then
+                    cleaned[k] = entry
+                end
+            end
+        end
+        writefile(TP_SESSIONS_FILE, Services.HttpService:JSONEncode(cleaned))
+    end)
+end
+
+Config.cancelScheduledSessionSave = function()
+    tpSessionScheduleToken = tpSessionScheduleToken + 1
+end
+
 Config.saveTeleportSession = function(reason, isTeleportEvent)
     if not writefile or not State.S then return false end
     if State.S.SaveTempSessionOnTeleport == false and State.S.SaveConfigBetweenTeleports ~= true then
@@ -152,6 +212,12 @@ Config.saveTeleportSession = function(reason, isTeleportEvent)
     end
     if not sessionRestoreCompleted and isTeleportEvent ~= true then
         return false
+    end
+    if State.uiRunning == false and isTeleportEvent ~= true and reason ~= "reload" and reason ~= "player_leaving" then
+        return false
+    end
+    if isTeleportEvent == true or reason == "reload" or reason == "auto_rejoin" or reason == "execute_teleport" or reason == "teleport_event" or reason == "player_leaving" then
+        tpSessionScheduleToken = tpSessionScheduleToken + 1
     end
 
     local okWrite = false
@@ -180,38 +246,45 @@ Config.saveTeleportSession = function(reason, isTeleportEvent)
         end
 
         local prev = (isTeleportEvent == nil) and readTpSessionRaw() or nil
+        local prevSameGame = prev and isSessionForCurrentGame(prev)
         local fromTp = (isTeleportEvent == true)
             or (State.isTeleporting == true)
             or (reason == "reload")
-            or (prev and prev.fromTeleport == true)
+            or (prevSameGame and prev.fromTeleport == true)
             or false
 
+        local sessionKey = getCurrentGameSessionKey()
         local payload = {
             version = "5.2",
             ts = os.time(),
             reason = tostring(reason or "session"),
             fromTeleport = fromTp,
             isLocalDev = (_G.WASOR_LocalDevBuild == true),
+            sessionKey = sessionKey,
+            gameId = game.GameId,
             placeId = game.PlaceId,
             jobId = game.JobId,
             activeModules = activeModules,
             stateValues = stateValues
         }
         writefile(TP_SESSION_FILE, Services.HttpService:JSONEncode(payload))
+        local sessionsMap = readTpSessionsMap()
+        sessionsMap[sessionKey] = payload
+        writeTpSessionsMap(sessionsMap)
         okWrite = true
     end)
     return okWrite
 end
 
 Config.scheduleTeleportSessionSave = function()
-    if not sessionRestoreCompleted then return end
+    if not sessionRestoreCompleted or State.uiRunning == false then return end
     if not State.S or (State.S.SaveTempSessionOnTeleport == false and State.S.SaveConfigBetweenTeleports ~= true) then
         return
     end
     tpSessionScheduleToken = tpSessionScheduleToken + 1
     local myToken = tpSessionScheduleToken
     task.delay(0.15, function()
-        if myToken == tpSessionScheduleToken and sessionRestoreCompleted then
+        if myToken == tpSessionScheduleToken and sessionRestoreCompleted and State.uiRunning ~= false then
             Config.saveTeleportSession("toggle_update", State.isTeleporting == true)
         end
     end)
@@ -221,24 +294,30 @@ Config.clearPendingTeleportFlag = function()
     if not writefile then return end
     pcall(function()
         local sess = readTpSessionRaw()
-        if type(sess) == "table" and sess.fromTeleport == true then
+        if type(sess) == "table" and sess.fromTeleport == true and isSessionForCurrentGame(sess) then
             sess.fromTeleport = false
             sess.ts = os.time()
             writefile(TP_SESSION_FILE, Services.HttpService:JSONEncode(sess))
+        end
+        local sessionKey = getCurrentGameSessionKey()
+        local sessionsMap = readTpSessionsMap()
+        if type(sessionsMap[sessionKey]) == "table" and sessionsMap[sessionKey].fromTeleport == true then
+            sessionsMap[sessionKey].fromTeleport = false
+            sessionsMap[sessionKey].ts = os.time()
+            writeTpSessionsMap(sessionsMap)
         end
     end)
 end
 
 Config.restoreTeleportSession = function()
     sessionRestoreCompleted = true
-    local sess = readTpSessionRaw()
+    local rawSingle = readTpSessionRaw()
+    local sessionsMap = readTpSessionsMap()
+    local sessionKey = getCurrentGameSessionKey()
+    local perGameSess = sessionsMap[sessionKey]
     local wasAutoReinject = (_G.WASOR_FromAutoReinject == true)
     local wasReload = (_G.WASOR_IsReloading == true)
     _G.WASOR_FromAutoReinject = nil
-
-    if type(sess) ~= "table" then
-        return 0
-    end
 
     pcall(function()
         if delfile and isfile and isfile(TP_SESSION_FILE) then
@@ -246,13 +325,39 @@ Config.restoreTeleportSession = function()
         end
     end)
 
+    local sess = nil
+    if type(rawSingle) == "table" and (wasReload or isSessionForCurrentGame(rawSingle)) then
+        if type(perGameSess) == "table" then
+            local rawTs = tonumber(rawSingle.ts) or 0
+            local mapTs = tonumber(perGameSess.ts) or 0
+            if mapTs > rawTs then
+                sess = perGameSess
+            elseif rawTs > mapTs then
+                sess = rawSingle
+            else
+                local rawCount = (type(rawSingle.activeModules) == "table") and #rawSingle.activeModules or 0
+                local mapCount = (type(perGameSess.activeModules) == "table") and #perGameSess.activeModules or 0
+                sess = (mapCount > rawCount) and perGameSess or rawSingle
+            end
+        else
+            sess = rawSingle
+        end
+    elseif type(perGameSess) == "table" then
+        sess = perGameSess
+    end
+
+    if type(sess) ~= "table" then
+        return 0
+    end
+
     local S = State.S
     if not S or (S.SaveTempSessionOnTeleport == false and S.SaveConfigBetweenTeleports ~= true) then
         return 0
     end
 
     local age = math.abs(os.time() - (tonumber(sess.ts) or 0))
-    local shouldRestore = (wasAutoReinject or wasReload or sess.fromTeleport == true) and (age <= TP_SESSION_MAX_AGE)
+    local sameGame = isSessionForCurrentGame(sess)
+    local shouldRestore = (age <= TP_SESSION_MAX_AGE) and (wasReload or sameGame)
     if not shouldRestore then
         return 0
     end
@@ -298,8 +403,11 @@ Config.restoreTeleportSession = function()
         pcall(UI.updateHUDArrayList)
     end
 
-    if restoredCount > 0 and VH.Utils and VH.Utils.notify then
-        pcall(VH.Utils.notify, string.format("Restored %d active session module(s)", restoredCount), Color3.fromRGB(80, 210, 125))
+    if restoredCount > 0 then
+        Config.saveTeleportSession("session_restored", false)
+        if VH.Utils and VH.Utils.notify then
+            pcall(VH.Utils.notify, string.format("Restored %d active session module(s)", restoredCount), Color3.fromRGB(80, 210, 125))
+        end
     end
     return restoredCount
 end

@@ -675,6 +675,18 @@ local TUTORIAL_COPY = {
             ZH = { title = "列表与水印 HUD", body = "在 设置 → HUD 中开关显示项。", action = "切换 ArrayList" },
             FR = { title = "ArrayList & HUD", body = "Personnalisez le HUD dans Paramètres → HUD.", action = "Basculer ArrayList" },
             DE = { title = "ArrayList & HUD", body = "Passe das HUD in Einstellungen → HUD an.", action = "ArrayList an/aus" }
+        },
+        {
+            EN = { title = "Client Watermark", body = "The Client Watermark displays WASOR v5.2 on your top-left HUD.\n• Toggle it anytime in Settings → HUD Settings → Display Client Watermark.\n• Use the button below to test it right now!", action = "Toggle Watermark" },
+            PT = { title = "Client Watermark (Marca d'água HUD)", body = "A Client Watermark exibe WASOR v5.2 no canto superior esquerdo da tela.\n• Você pode ativar ou desativar em Settings → HUD Settings → Display Client Watermark.\n• Use o botão abaixo para testar instantaneamente!", action = "Alternar Watermark" },
+            ES = { title = "Marca de Agua del Cliente", body = "La Marca de Agua muestra WASOR v5.2 en la esquina superior izquierda del HUD.\n• Actívala o desactívala en Ajustes → HUD.\n• ¡Usa el botón de abajo para probarla ahora!", action = "Alternar Marca de Agua" },
+            RU = { title = "Водяной знак клиента", body = "Отображает WASOR v5.2 в левом верхнем углу HUD.\n• Можно переключить в Настройки → HUD.\n• Нажмите кнопку ниже, чтобы проверить прямо сейчас!", action = "Перекл. Watermark" },
+            IT = { title = "Watermark del Client", body = "Mostra WASOR v5.2 in alto a sinistra nell'HUD.\n• Attivalo o disattivalo in Impostazioni → HUD.\n• Usa il pulsante qui sotto per provarlo subito!", action = "Attiva/Disattiva Watermark" },
+            JA = { title = "クライアント透かし (Watermark)", body = "画面左上のHUDに WASOR v5.2 を表示します。\n• 設定 → HUD からいつでも切り替え可能です。\n• 下のボタンで今すぐ切り替えテストができます！", action = "Watermark 切替" },
+            KO = { title = "클라이언트 워터마크", body = "화면 왼쪽 상단 HUD에 WASOR v5.2를 표시합니다.\n• 설정 → HUD에서 언제든 켜고 끌 수 있습니다.\n• 아래 버튼으로 바로 테스트해 보세요!", action = "Watermark 전환" },
+            ZH = { title = "客户端水印", body = "在屏幕左上角 HUD 显示 WASOR v5.2 水印。\n• 可在 设置 → HUD 中随时开关。\n• 点击下方按钮立即测试！", action = "切换水印" },
+            FR = { title = "Filigrane du Client", body = "Affiche WASOR v5.2 en haut à gauche du HUD.\n• Activez ou désactivez-le dans Paramètres → HUD.\n• Utilisez le bouton ci-dessous pour tester maintenant !", action = "Basculer Watermark" },
+            DE = { title = "Client-Wasserzeichen", body = "Zeigt WASOR v5.2 oben links im HUD an.\n• Jederzeit unter Einstellungen → HUD umschaltbar.\n• Nutze den Button unten zum sofortigen Testen!", action = "Watermark an/aus" }
         }
     },
     chrome = {

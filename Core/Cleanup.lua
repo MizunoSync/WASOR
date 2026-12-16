@@ -242,6 +242,10 @@ Cleanup.cleanupAll = function()
     State.networkTagsLoopActive = false
     State.rejoinHooked = nil
 
+    if VH.Config and VH.Config.cancelScheduledSessionSave then
+        pcall(VH.Config.cancelScheduledSessionSave)
+    end
+
     if VH.UI and VH.UI.ResetAllToggles then
         pcall(function() VH.UI:ResetAllToggles() end)
     end
