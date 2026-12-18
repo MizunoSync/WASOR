@@ -3,6 +3,14 @@ local Services = VH.Services
 local State = VH.State
 local S = State.S
 local UI = VH.UI
+if State.networkPaused then
+    S.NetworkChat = false
+    if type(_G.ChatHub_Cleanup) == "function" then pcall(_G.ChatHub_Cleanup) end
+    UI.registerModule("Misc", "Network Chat Hub", 720, 50, false, false, function()
+        UI.warnNetworkPaused("Network Chat Hub")
+    end)
+    return
+end
 
 local LP = Services.LP
 
@@ -186,8 +194,10 @@ end
 
 VH.launchNetworkChatHub = launchChatHub
 
+local enabledToggle
 registerModule("Misc", "Network Chat Hub", 720, 50, true, S.NetworkChat, function(v)
     S.NetworkChat = v
+    if enabledToggle then enabledToggle.Set(v) end
     if v then
         if _G.ChatHub_Loaded and _G.ChatHub_SetVisible then
             _G.ChatHub_SetVisible(true)
@@ -201,22 +211,11 @@ registerModule("Misc", "Network Chat Hub", 720, 50, true, S.NetworkChat, functio
     end
     saveConfig()
 end, function(drawer)
-    UI.addToggleOption(drawer, "Enabled", S.NetworkChat, function(v)
-        S.NetworkChat = v
-        if v then
-            if _G.ChatHub_Loaded and _G.ChatHub_SetVisible then
-                _G.ChatHub_SetVisible(true)
-            else
-                launchChatHub()
-            end
-        else
-            if _G.ChatHub_SetVisible then
-                _G.ChatHub_SetVisible(false)
-            end
-        end
-        saveConfig()
+    UI.addSectionHeader(drawer, "Chat window")
+    enabledToggle = UI.addToggleOption(drawer, "Enabled", S.NetworkChat, function(v)
+        UI.moduleButtons["Network Chat Hub"].SetActive(v)
+        enabledToggle.Set(S.NetworkChat)
     end)
-
     UI.addButtonOption(drawer, "Open Chat Window", function()
         launchChatHub()
     end)

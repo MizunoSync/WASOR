@@ -3776,7 +3776,7 @@ end
 toggleButton.MouseButton1Click:Connect(toggleWallWalk)
 
 local inputConn = UserInputService.InputBegan:Connect(function(input, gameProcessed)
-    if gameProcessed then return end
+    if gameProcessed or VH.State.isBindingKey or UserInputService:GetFocusedTextBox() then return end
     if input.UserInputType == Enum.UserInputType.Keyboard then
         local currentKey = S.WallWalkKey or Enum.KeyCode.Unknown
         if currentKey ~= Enum.KeyCode.Unknown and input.KeyCode == currentKey then

@@ -11,6 +11,7 @@ local addInfoRowOption = UI.addInfoRowOption
 local runExternalScript = Utils.runExternalScript
 
 registerModule("Misc", "ScriptHub", 720, 50, false, false, nil, function(drawer)
+    addInfoRowOption(drawer, "Third-party scripts", "Unverified")
     addInfoRowOption(drawer, "Explorers & Hierarchy", "Dex / Vex")
     addButtonOption(drawer, "Load Dex++ Explorer", function()
         runExternalScript("Dex++", "https://github.com/AZYsGithub/DexPlusPlus/releases/latest/download/out.lua")

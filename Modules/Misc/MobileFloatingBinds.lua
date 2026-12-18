@@ -4,10 +4,10 @@ local State = VH.State
 local S = State.S
 local Utils = VH.Utils
 local UI = VH.UI
+local motion = UI.Design.motion
 
 local UserInputService = Services.UserInputService
 local Workspace = Services.Workspace
-local TweenService = Services.TweenService
 local StarterGui = game:GetService("StarterGui")
 local registerModule = UI.registerModule
 local addToggleOption = UI.addToggleOption
@@ -19,6 +19,12 @@ local saveMobileBinds = VH.Config and VH.Config.saveMobileBinds
 local notify = Utils.notify
 
 local _uiPal = (UI and UI.PALETTE) or {}
+local function controlEdge(control)
+    local edge = Instance.new("UIStroke", control)
+    edge.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    return edge
+end
+
 local PALETTE = {
     BgWindow = _uiPal.BgWindow or _uiPal.BgPanel or Color3.fromRGB(6, 6, 9),
     BgSidebar = _uiPal.BgSidebar or Color3.fromRGB(5, 5, 8),
@@ -162,12 +168,7 @@ local ACTION_LIST = {
         id = "Action: Sprint Boost", label = "Sprint", icon = LUCIDE.Movement, hold = true,
         onHold = function(down)
             State.mobileSprintHold = (down == true)
-            if not down then
-                local hum = Utils.getHum and Utils.getHum()
-                if hum and not S.DriftActive then
-                    hum.WalkSpeed = (S.ForceWalkSpeed and S.WalkSpeed) or (State.gameDefaultSpeed or 16)
-                end
-            end
+            if not down and not State.shiftSprintHeld then Utils.releaseSprint() end
         end,
         isActive = function() return State.mobileSprintHold == true end
     },
@@ -279,8 +280,8 @@ local KEYBIND_TO_MOBILE = {
     ["Blink Teleport"]     = { target = "Action: Blink Forward", label = "Blink", hold = false },
     ["Blink Key Bind"]     = { target = "Action: Blink Forward", label = "Blink", hold = false },
     ["Blink Bind"]         = { target = "Action: Blink Forward", label = "Blink", hold = false },
-    ["Optifine Zoom"]      = { target = "Optifine Zoom", label = "Zoom", hold = true },
-    ["Optifine Zoom Key"]  = { target = "Optifine Zoom", label = "Zoom", hold = true },
+    ["Scroll Zooming"]      = { target = "Scroll Zooming", label = "Zoom", hold = true },
+    ["Scroll Zooming Key"]  = { target = "Scroll Zooming", label = "Zoom", hold = true },
     ["Aimbot Hold Key"]    = { target = "Action: Aimbot Hold", label = "Aimbot+", hold = true },
     ["Aimbot Hold"]        = { target = "Action: Aimbot Hold", label = "Aimbot+", hold = true },
     ["Rewind (Flashback)"] = { target = "Action: Rewind Time", label = "Rewind", hold = true },
@@ -343,7 +344,7 @@ local DEFAULT_PACK = {
     { target = "Action: Fly / Swim Down", label = "Down", x = 0.77, y = 0.46, hold = true },
     { target = "Action: Dash Forward", label = "Dash!", x = 0.88, y = 0.46, hold = false },
     { target = "Action: Blink Forward", label = "Blink", x = 0.88, y = 0.56, hold = false },
-    { target = "Optifine Zoom", label = "Zoom", x = 0.77, y = 0.56, hold = true }
+    { target = "Scroll Zooming", label = "Zoom", x = 0.77, y = 0.56, hold = true }
 }
 
 local FLIGHT_KIT = {
@@ -357,7 +358,7 @@ local KEYS_KIT = {
     { target = "Action: Dash Forward", label = "Dash!", hold = false },
     { target = "Action: Blink Forward", label = "Blink", hold = false },
     { target = "Action: Sprint Boost", label = "Sprint", hold = true },
-    { target = "Optifine Zoom", label = "Zoom", hold = true },
+    { target = "Scroll Zooming", label = "Zoom", hold = true },
     { target = "Action: Click-TP Tap Mode", label = "ClickTP", hold = false },
     { target = "Action: Toggle WASOR UI", label = "WASOR", hold = false }
 }
@@ -546,10 +547,10 @@ local function layoutDockAndSheet()
         end
     end
     if sheetPanel and sheetPanel.Parent then
-        local anchorBottomY = dockOffY - 52
-        local sw = math.min(440, math.max(288, math.floor(virtW - 18)))
+        local anchorBottomY = dockOffY - 64
+        local sw = math.min(456, math.max(1, math.floor(virtW - 24)))
         local maxFitH = math.max(176, math.floor(virtH + anchorBottomY - 40))
-        local sh = math.min(308, maxFitH)
+        local sh = math.min(364, maxFitH)
         sheetPanel.Size = UDim2.fromOffset(sw, sh)
         if not sheetUserDragged then
             sheetPanel.Position = UDim2.new(0.5, 0, 1, anchorBottomY)
@@ -572,7 +573,7 @@ local function isTargetActive(targetName, forHoldPill)
     if UI.isModuleDisabled and UI.isModuleDisabled(targetName) then
         return false
     end
-    if targetName == "Optifine Zoom" then
+    if targetName == "Scroll Zooming" then
         if forHoldPill then
             return State.optifineZoomWanted == true
         end
@@ -604,7 +605,7 @@ local function setTargetActive(targetName, stateBool, isHoldGesture)
         if notify then notify(t("'%s' is disabled in Module Manager", t(targetName)), Color3.fromRGB(180, 180, 185)) end
         return
     end
-    if targetName == "Optifine Zoom" then
+    if targetName == "Scroll Zooming" then
         local mod = getModuleObj(targetName)
         if isHoldGesture and State.triggerOptifineZoomHold then
             State.triggerOptifineZoomHold(stateBool == true)
@@ -646,7 +647,7 @@ local function triggerTargetTap(targetName, directToggleOnly)
     local mod = getModuleObj(targetName)
     if not mod then return end
     if UI.isModuleDisabled and UI.isModuleDisabled(targetName) then
-        if targetName == "Optifine Zoom" and State.triggerOptifineZoomHold then State.triggerOptifineZoomHold(false) end
+        if targetName == "Scroll Zooming" and State.triggerOptifineZoomHold then State.triggerOptifineZoomHold(false) end
         if mod.IsActive and mod.IsActive() and mod.SetActive then mod.SetActive(false) end
         if notify then notify(t("'%s' is disabled in Module Manager", t(targetName)), Color3.fromRGB(180, 180, 185)) end
         return
@@ -672,7 +673,7 @@ local function triggerTargetTap(targetName, directToggleOnly)
     local cur = isTargetActive(targetName, false)
     if cur then
         actionFlashUntil[targetName] = nil
-        if targetName == "Optifine Zoom" and State.triggerOptifineZoomHold then
+        if targetName == "Scroll Zooming" and State.triggerOptifineZoomHold then
             State.triggerOptifineZoomHold(false)
         end
         if mod.SetActive then
@@ -696,7 +697,7 @@ local function triggerTargetTap(targetName, directToggleOnly)
 
     if mod.SetActive then
         mod.SetActive(true)
-        if targetName == "Optifine Zoom" and S.OptifineZoomMode ~= "Hold Key" and S.OptifineZoomMode ~= "Direct On/Off" and State.triggerOptifineZoomHold then
+        if targetName == "Scroll Zooming" and S.OptifineZoomMode ~= "Hold Key" and S.OptifineZoomMode ~= "Direct On/Off" and State.triggerOptifineZoomHold then
             State.triggerOptifineZoomHold(true)
         end
         if UI.playSound then UI.playSound("toggle_on") end
@@ -746,7 +747,7 @@ syncAllVisuals = function()
             local isDis = (not isActionEntry(targetName)) and (UI.isModuleDisabled and UI.isModuleDisabled(targetName) == true)
             local on = (not isDis) and isTargetActive(targetName, ref.entry and ref.entry.hold == true)
             ref.frame.BackgroundTransparency = isDis and math.clamp(inactiveTrans + 0.14, 0.15, 0.82) or (on and activeTrans or inactiveTrans)
-            ref.stroke.Color = isDis and Color3.fromRGB(92, 46, 52) or (on and col1 or PALETTE.Border)
+            ref.stroke.Color = isDis and Color3.fromRGB(92, 46, 52) or (on and PALETTE.TextSecondary or PALETTE.Border)
             ref.stroke.Thickness = on and 1.6 or 1.0
             if ref.grad then
                 ref.grad.Color = on
@@ -815,11 +816,11 @@ syncAllVisuals = function()
             end
         end
         if modulesSearchWrap and modulesSearchWrap.Parent then
-            modulesSearchWrap.BackgroundColor3 = PALETTE.BgPanel
+            local focused = modulesSearchBox and modulesSearchBox:IsFocused()
             modulesSearchWrap.BackgroundTransparency = getCardTrans(0)
             if modulesSearchIcon then modulesSearchIcon.ImageColor3 = col1 end
             if modulesSearchStroke then
-                modulesSearchStroke.Color = (searchQuery ~= "") and col1 or PALETTE.BorderSoft
+                if not focused then modulesSearchStroke.Color = (searchQuery ~= "") and PALETTE.Border or PALETTE.BorderSoft end
             end
         end
     end
@@ -932,7 +933,7 @@ rebuildFloatingButtons = function()
             if not activeInput then return end
             activeInput = nil
             if stateConn then pcall(function() stateConn:Disconnect() end); stateConn = nil end
-            pcall(function() TweenService:Create(pill, TweenInfo.new(0.10, Enum.EasingStyle.Quad), { Size = UDim2.fromOffset(btnW, btnH) }):Play() end)
+            pcall(function() motion(pill, 0.10, { Size = UDim2.fromOffset(btnW, btnH) }, Enum.EasingStyle.Quad) end)
             if movedAsDrag and not wasCancelled then
                 if saveMobileBinds then pcall(saveMobileBinds) end
             elseif holdTriggeredOnPress then
@@ -954,7 +955,7 @@ rebuildFloatingButtons = function()
             if activeInput then finishPillInput(true) end
             activeInput = inp; pressStartPos = inp.Position; origFracX, origFracY = entry.x, entry.y
             movedAsDrag = false; holdTriggeredOnPress = false
-            pcall(function() TweenService:Create(pill, TweenInfo.new(0.08, Enum.EasingStyle.Quad), { Size = UDim2.fromOffset(btnW * 0.94, btnH * 0.94) }):Play() end)
+            pcall(function() motion(pill, 0.08, { Size = UDim2.fromOffset(btnW * 0.94, btnH * 0.94) }, Enum.EasingStyle.Quad) end)
             stateConn = inp:GetPropertyChangedSignal("UserInputState"):Connect(function()
                 if inp.UserInputState == Enum.UserInputState.Cancel then
                     finishPillInput(true)
@@ -1019,28 +1020,34 @@ local DOCK_EXPANDED_WIDTH = {
 }
 
 local function setSheetOpen(open, tabName)
+    local changedTab = tabName and activeDockTab ~= tabName
     if tabName then activeDockTab = tabName end
     sheetOpen = open
     if updateDockVisuals then updateDockVisuals() end
-    if not sheetPanel then return end
-
+    local panel, scale = sheetPanel, sheetScale
+    if not panel or not scale then return end
     if open then
+        local entering = not panel.Visible
+        if entering then scale.Scale = 0.96 end
+        panel.Visible = true
         layoutDockAndSheet()
         if renderSheetPage then renderSheetPage() end
-        sheetPanel.Visible = true
-        if sheetScale then
-            sheetScale.Scale = 0.93
-            TweenService:Create(sheetScale, TweenInfo.new(0.20, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Scale = 1.0 }):Play()
-        end
+        if changedTab and pageScroll then pageScroll.CanvasPosition = Vector2.zero end
+        motion(scale, 0.24, {Scale = 1}, Enum.EasingStyle.Quart)
     else
-        if sheetScale then
-            local tw = TweenService:Create(sheetScale, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = 0.93 })
-            tw:Play()
-            tw.Completed:Connect(function()
-                if not sheetOpen and sheetPanel then sheetPanel.Visible = false end
+        local function hide()
+            if not sheetOpen and panel == sheetPanel and panel.Parent then
+                panel.Visible = false
+                scale.Scale = 1
+            end
+        end
+        local tween = motion(scale, 0.15, {Scale = 0.96}, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+        if tween then
+            tween.Completed:Once(function(status)
+                if status == Enum.PlaybackState.Completed then hide() end
             end)
         else
-            sheetPanel.Visible = false
+            hide()
         end
     end
 end
@@ -1048,12 +1055,13 @@ end
 updateDockVisuals = function()
     local col1, col2 = getThemePair()
     local isGalaxy = (S.ThemeColor == "Galaxy")
-    local padSide, gapW, closedItemW = 6, 5, 34
+    local padSide, gapW, closedItemW = 6, 5, 44
     local totalW = padSide * 2
+    local availableWidth = getViewportSize().X - 24 - padSide * 2 - (#dockItems - 1) * (closedItemW + gapW)
 
     for idx, item in ipairs(dockItems) do
         local isSel = sheetOpen and (item.id == activeDockTab)
-        local expandedW = DOCK_EXPANDED_WIDTH[item.id] or 88
+        local expandedW = math.clamp(availableWidth, 44, (DOCK_EXPANDED_WIDTH[item.id] or 88) + 8)
         local targetW = isSel and expandedW or closedItemW
         totalW = totalW + targetW + (idx > 1 and gapW or 0)
 
@@ -1070,26 +1078,27 @@ updateDockVisuals = function()
                     })
                 item.grad.Enabled = isSel
             end
-            TweenService:Create(item.btn, TweenInfo.new(0.20, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
-                Size = UDim2.fromOffset(targetW, 32),
+            motion(item.btn, 0.20, {
+                Size = UDim2.fromOffset(targetW, 44),
                 BackgroundColor3 = isSel and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(20, 22, 32),
                 BackgroundTransparency = isSel and 0.14 or 1
-            }):Play()
+            })
             item.icon.ImageColor3 = isSel and PALETTE.TextPrimary or PALETTE.TextSecondary
-            TweenService:Create(item.icon, TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
-                Position = isSel and UDim2.new(0, 10, 0.5, -8) or UDim2.new(0.5, -8, 0.5, -8)
-            }):Play()
-            item.lbl.Visible = isSel
+            motion(item.icon, 0.18, {
+                Position = isSel and expandedW >= 74 and UDim2.new(0, 10, 0.5, -8) or UDim2.new(0.5, -8, 0.5, -8)
+            })
+            item.lbl.Visible = isSel and expandedW >= 74
+            if item.lbl.Visible then motion(item.lbl, 0.15, {TextTransparency = 0}) else item.lbl.TextTransparency = 1 end
             item.stroke.Transparency = isSel and 0.25 or 1
-            item.stroke.Color = isGalaxy and col1:Lerp(col2, 0.35) or col1
+            item.stroke.Color = PALETTE.Border
         end)
     end
 
     if dockBar and dockBar.Parent then
         pcall(function()
-            TweenService:Create(dockBar, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
-                Size = UDim2.fromOffset(totalW, 44)
-            }):Play()
+            motion(dockBar, 0.22, {
+                Size = UDim2.fromOffset(totalW, 54)
+            })
         end)
     end
 end
@@ -1202,7 +1211,7 @@ renderSheetPage = function()
         lockBtn.BorderSizePixel = 0; lockBtn.Font = Enum.Font.GothamBold; lockBtn.TextSize = 9.5; lockBtn.TextColor3 = PALETTE.TextPrimary
         lockBtn.Text = S.MobileBindLock and t("Unlock") or t("Lock"); lockBtn.ZIndex = 45; lockBtn.Parent = topCard
         Instance.new("UICorner", lockBtn).CornerRadius = UDim.new(0, 5)
-        local lkSt = Instance.new("UIStroke", lockBtn); lkSt.Color = S.MobileBindLock and Color3.fromRGB(220, 155, 45) or PALETTE.Border
+        local lkSt = controlEdge(lockBtn); lkSt.Color = S.MobileBindLock and Color3.fromRGB(220, 155, 45) or PALETTE.Border
         lockBtn.MouseButton1Click:Connect(function()
             S.MobileBindLock = not S.MobileBindLock
             if lockToggleControl and lockToggleControl.Set then lockToggleControl.Set(S.MobileBindLock) end
@@ -1215,7 +1224,7 @@ renderSheetPage = function()
         alignBtn.Font = Enum.Font.GothamBold; alignBtn.TextSize = 9.5; alignBtn.TextColor3 = PALETTE.TextSecondary
         alignBtn.Text = t("Align"); alignBtn.ZIndex = 45; alignBtn.Parent = topCard
         Instance.new("UICorner", alignBtn).CornerRadius = UDim.new(0, 5)
-        Instance.new("UIStroke", alignBtn).Color = PALETTE.Border
+        controlEdge(alignBtn).Color = PALETTE.Border
         alignBtn.MouseButton1Click:Connect(function()
             for idx, item in ipairs(S.MobileBinds) do
                 local col = (idx - 1) % 2; local r = math.floor((idx - 1) / 2)
@@ -1231,7 +1240,7 @@ renderSheetPage = function()
         defBtn.Font = Enum.Font.GothamBold; defBtn.TextSize = 9.5; defBtn.TextColor3 = Color3.fromRGB(220, 110, 115)
         defBtn.Text = t("Clear"); defBtn.ZIndex = 45; defBtn.Parent = topCard
         Instance.new("UICorner", defBtn).CornerRadius = UDim.new(0, 5)
-        Instance.new("UIStroke", defBtn).Color = Color3.fromRGB(85, 38, 42)
+        controlEdge(defBtn).Color = Color3.fromRGB(85, 38, 42)
         defBtn.MouseButton1Click:Connect(function()
             releaseAllActiveHolds()
             S.MobileBinds = {}
@@ -1245,7 +1254,7 @@ renderSheetPage = function()
         expBanner.BackgroundColor3 = Color3.fromRGB(36, 26, 12); expBanner.BackgroundTransparency = math.max(0.35, getCardTrans(0))
         expBanner.BorderSizePixel = 0; expBanner.AutoButtonColor = false; expBanner.Text = ""; expBanner.ZIndex = 44; expBanner.Parent = pageScroll
         Instance.new("UICorner", expBanner).CornerRadius = UDim.new(0, 5)
-        Instance.new("UIStroke", expBanner).Color = Color3.fromRGB(165, 115, 38)
+        controlEdge(expBanner).Color = Color3.fromRGB(165, 115, 38)
         local expTx = Instance.new("TextLabel"); expTx.Size = UDim2.new(1, -12, 1, 0); expTx.Position = UDim2.new(0, 8, 0, 0)
         expTx.BackgroundTransparency = 1; expTx.Font = Enum.Font.GothamBold; expTx.TextSize = 9
         expTx.TextColor3 = Color3.fromRGB(245, 192, 80); expTx.TextXAlignment = Enum.TextXAlignment.Left; expTx.TextTruncate = Enum.TextTruncate.AtEnd
@@ -1287,7 +1296,7 @@ renderSheetPage = function()
             mb.TextColor3 = sel and PALETTE.TextPrimary or PALETTE.TextSecondary
             mb.Text = t(md.key); mb.TextTruncate = Enum.TextTruncate.AtEnd; mb.ZIndex = 46; mb.Parent = mRow
             Instance.new("UICorner", mb).CornerRadius = UDim.new(0, 4)
-            local ms = Instance.new("UIStroke", mb); ms.Color = sel and md.col or PALETTE.BorderSoft; ms.Thickness = sel and 1.3 or 1
+            local ms = controlEdge(mb); ms.Color = sel and md.col or PALETTE.BorderSoft; ms.Thickness = sel and 1.3 or 1
             mb.MouseButton1Click:Connect(function()
                 if UI.applyMobileInputMode then
                     UI.applyMobileInputMode(md.id, true)
@@ -1311,7 +1320,7 @@ renderSheetPage = function()
         aoBtn.Text = t("Edit Field") .. ": " .. (autoOpenOn and "ON" or "OFF")
         aoBtn.TextTruncate = Enum.TextTruncate.AtEnd; aoBtn.ZIndex = 45; aoBtn.Parent = ctrlRow
         Instance.new("UICorner", aoBtn).CornerRadius = UDim.new(0, 5)
-        Instance.new("UIStroke", aoBtn).Color = autoOpenOn and Color3.fromRGB(46, 175, 105) or PALETTE.BorderSoft
+        controlEdge(aoBtn).Color = autoOpenOn and Color3.fromRGB(46, 175, 105) or PALETTE.BorderSoft
         aoBtn.MouseButton1Click:Connect(function()
             S.MobileAutoOpenFieldUI = not (S.MobileAutoOpenFieldUI ~= false)
             syncAllMobileOptionControls()
@@ -1326,7 +1335,7 @@ renderSheetPage = function()
         uiBtn.Text = State.uiVisible and t("Hide WASOR") or t("Show WASOR")
         uiBtn.TextTruncate = Enum.TextTruncate.AtEnd; uiBtn.ZIndex = 45; uiBtn.Parent = ctrlRow
         Instance.new("UICorner", uiBtn).CornerRadius = UDim.new(0, 5)
-        Instance.new("UIStroke", uiBtn).Color = col1:Lerp(PALETTE.Border, 0.45)
+        controlEdge(uiBtn).Color = PALETTE.BorderSoft
         uiBtn.MouseButton1Click:Connect(function()
             if State.triggerToggleMenu then State.triggerToggleMenu() end
             renderSheetPage()
@@ -1341,7 +1350,7 @@ renderSheetPage = function()
         disBtn.Text = isDockModePC and (S.MobileFloatingBindsEnabled and t("Disable") or t("Enable")) or t("Disable Mobile UI")
         disBtn.TextTruncate = Enum.TextTruncate.AtEnd; disBtn.ZIndex = 45; disBtn.Parent = ctrlRow
         Instance.new("UICorner", disBtn).CornerRadius = UDim.new(0, 5)
-        Instance.new("UIStroke", disBtn).Color = (isDockModePC and not S.MobileFloatingBindsEnabled) and Color3.fromRGB(52, 165, 100) or Color3.fromRGB(130, 48, 56)
+        controlEdge(disBtn).Color = (isDockModePC and not S.MobileFloatingBindsEnabled) and Color3.fromRGB(52, 165, 100) or Color3.fromRGB(130, 48, 56)
         disBtn.MouseButton1Click:Connect(function()
             local nextState = isDockModePC and (not S.MobileFloatingBindsEnabled) or false
             if nextState and UI.isModuleDisabled and UI.isModuleDisabled("Mobile Floating Binds") and UI.setModuleDisabled then
@@ -1363,7 +1372,7 @@ renderSheetPage = function()
             kb.BackgroundColor3 = PALETTE.BgSurface; kb.BackgroundTransparency = getCardTrans(0); kb.BorderSizePixel = 0; kb.Font = Enum.Font.GothamBold; kb.TextSize = 9.5
             kb.TextColor3 = PALETTE.TextPrimary; kb.Text = label; kb.ZIndex = 45; kb.Parent = kitsRow
             Instance.new("UICorner", kb).CornerRadius = UDim.new(0, 5)
-            Instance.new("UIStroke", kb).Color = col1:Lerp(PALETTE.Border, 0.5)
+            controlEdge(kb).Color = PALETTE.BorderSoft
             kb.MouseButton1Click:Connect(function() addPresetPack(packTbl); renderSheetPage() end)
         end
         makeKitBtn("+ Flight Kit (Fly, Up, Down)", FLIGHT_KIT)
@@ -1388,7 +1397,7 @@ renderSheetPage = function()
                 card.BackgroundTransparency = getCardTrans(on and 0.06 or (isDis and 0.14 or 0))
                 card.BorderSizePixel = 0; card.ZIndex = 44; card.Parent = gridWrap
                 Instance.new("UICorner", card).CornerRadius = UDim.new(0, 6)
-                local st = Instance.new("UIStroke", card); st.Color = isDis and Color3.fromRGB(92, 46, 52) or (on and col1 or PALETTE.BorderSoft)
+                local st = Instance.new("UIStroke", card); st.Color = isDis and Color3.fromRGB(92, 46, 52) or (on and PALETTE.TextSecondary or PALETTE.BorderSoft)
 
                 local bar = Instance.new("Frame"); bar.Size = UDim2.fromOffset(3, 24); bar.Position = UDim2.new(0, 6, 0.5, -12)
                 bar.BackgroundColor3 = isDis and Color3.fromRGB(120, 58, 62) or (on and Color3.fromRGB(72, 238, 138) or Color3.fromRGB(48, 52, 68)); bar.BorderSizePixel = 0; bar.ZIndex = 45; bar.Parent = card
@@ -1422,7 +1431,7 @@ renderSheetPage = function()
                 local delB = Instance.new("TextButton"); delB.Size = UDim2.fromOffset(24, 24); delB.Position = UDim2.new(1, -30, 0.5, -12)
                 delB.BackgroundColor3 = PALETTE.BgElevated; delB.BorderSizePixel = 0; delB.Text = ""; delB.ZIndex = 46; delB.Parent = card
                 Instance.new("UICorner", delB).CornerRadius = UDim.new(0, 5)
-                Instance.new("UIStroke", delB).Color = Color3.fromRGB(62, 34, 40)
+                controlEdge(delB).Color = Color3.fromRGB(62, 34, 40)
                 local ti = Instance.new("ImageLabel"); ti.Size = UDim2.fromOffset(12, 12); ti.Position = UDim2.new(0.5, -6, 0.5, -6)
                 ti.BackgroundTransparency = 1; ti.Image = LUCIDE.trash2; ti.ImageColor3 = Color3.fromRGB(220, 95, 105); ti.ZIndex = 47; ti.Parent = delB
                 delB.MouseButton1Click:Connect(function()
@@ -1441,10 +1450,11 @@ renderSheetPage = function()
         end
         if modulesSearchClear then modulesSearchClear.Visible = (searchQuery ~= "") end
         if modulesSearchWrap then
+            local focused = modulesSearchBox and modulesSearchBox:IsFocused()
             modulesSearchWrap.BackgroundTransparency = getCardTrans(0)
             if modulesSearchIcon then modulesSearchIcon.ImageColor3 = col1 end
             if modulesSearchStroke then
-                modulesSearchStroke.Color = (searchQuery ~= "") and col1 or PALETTE.BorderSoft
+                if not focused then modulesSearchStroke.Color = (searchQuery ~= "") and PALETTE.Border or PALETTE.BorderSoft end
             end
         end
         if modulesCatBar and modulesCatBar.Parent then
@@ -1459,7 +1469,7 @@ renderSheetPage = function()
                 cb.BorderSizePixel = 0; cb.Font = Enum.Font.GothamBold; cb.TextSize = 9.5
                 cb.TextColor3 = sel and PALETTE.TextPrimary or PALETTE.TextSecondary; cb.Text = t(cName); cb.ZIndex = 46; cb.Parent = modulesCatBar
                 Instance.new("UICorner", cb).CornerRadius = UDim.new(0, 5)
-                local cs = Instance.new("UIStroke", cb); cs.Color = sel and col1 or PALETTE.BorderSoft
+                local cs = controlEdge(cb); cs.Color = sel and PALETTE.Border or PALETTE.BorderSoft
                 cb.MouseButton1Click:Connect(function() selectedCatFilter = cName; renderSheetPage() end)
             end
         end
@@ -1636,7 +1646,7 @@ renderSheetPage = function()
                     Instance.new("UIStroke", pBtn).Color = col1:Lerp(PALETTE.Border, 0.45)
                     pBtn.MouseButton1Click:Connect(function()
                         local count = #S.MobileBinds
-                        local defaultHold = (rowItem.act and rowItem.act.hold) or (modName == "Optifine Zoom")
+                        local defaultHold = (rowItem.act and rowItem.act.hold) or (modName == "Scroll Zooming")
                         table.insert(S.MobileBinds, {
                             target = modName,
                             label = (rowItem.act and rowItem.act.label) or "",
@@ -1655,7 +1665,7 @@ renderSheetPage = function()
                     Instance.new("UIStroke", pBtn).Color = col1:Lerp(PALETTE.Border, 0.45)
                     pBtn.MouseButton1Click:Connect(function()
                         local count = #S.MobileBinds
-                        local defaultHold = (rowItem.act and rowItem.act.hold) or (modName == "Optifine Zoom")
+                        local defaultHold = (rowItem.act and rowItem.act.hold) or (modName == "Scroll Zooming")
                         table.insert(S.MobileBinds, {
                             target = modName,
                             label = (rowItem.act and rowItem.act.label) or "",
@@ -1785,7 +1795,7 @@ renderSheetPage = function()
         btnClassic.BorderSizePixel = 0; btnClassic.Font = Enum.Font.GothamBold; btnClassic.TextSize = 9.5
         btnClassic.TextColor3 = (not glassActive) and PALETTE.TextPrimary or PALETTE.TextSecondary; btnClassic.Text = "Carbon"; btnClassic.ZIndex = 45; btnClassic.Parent = transCard
         Instance.new("UICorner", btnClassic).CornerRadius = UDim.new(0, 5)
-        Instance.new("UIStroke", btnClassic).Color = (not glassActive) and col1 or PALETTE.BorderSoft
+        controlEdge(btnClassic).Color = PALETTE.BorderSoft
         btnClassic.MouseButton1Click:Connect(function()
             if UI.applyTransparencyMode then UI.applyTransparencyMode("Classic") else S.UITransparencyMode = "Classic" end
             if UI._syncTransDropdown then UI._syncTransDropdown("Classic") end
@@ -1798,7 +1808,7 @@ renderSheetPage = function()
         btnGlass.BorderSizePixel = 0; btnGlass.Font = Enum.Font.GothamBold; btnGlass.TextSize = 9.5
         btnGlass.TextColor3 = glassActive and PALETTE.TextPrimary or PALETTE.TextSecondary; btnGlass.Text = "Glass"; btnGlass.ZIndex = 45; btnGlass.Parent = transCard
         Instance.new("UICorner", btnGlass).CornerRadius = UDim.new(0, 5)
-        Instance.new("UIStroke", btnGlass).Color = glassActive and col1 or PALETTE.BorderSoft
+        controlEdge(btnGlass).Color = PALETTE.BorderSoft
         btnGlass.MouseButton1Click:Connect(function()
             if UI.applyTransparencyMode then UI.applyTransparencyMode("See-Through") else S.UITransparencyMode = "See-Through" end
             if UI._syncTransDropdown then UI._syncTransDropdown("See-Through") end
@@ -1821,7 +1831,7 @@ renderSheetPage = function()
             tb.BackgroundTransparency = getCardTrans(sel and 0.08 or 0)
             tb.BorderSizePixel = 0; tb.Text = ""; tb.AutoButtonColor = false; tb.ZIndex = 45; tb.Parent = thGrid
             Instance.new("UICorner", tb).CornerRadius = UDim.new(0, 6)
-            Instance.new("UIStroke", tb).Color = sel and sw1 or PALETTE.BorderSoft
+            controlEdge(tb).Color = PALETTE.BorderSoft
 
             local swatch = Instance.new("Frame"); swatch.Size = UDim2.fromOffset(16, 16); swatch.Position = UDim2.new(0, 8, 0.5, -8)
             swatch.BackgroundColor3 = (tName == "Galaxy") and Color3.fromRGB(25, 28, 46) or Color3.fromRGB(255, 255, 255); swatch.BorderSizePixel = 0; swatch.ZIndex = 46; swatch.Parent = tb
@@ -1879,6 +1889,7 @@ local function createMobileDockAndSheet()
     shHeader.BorderSizePixel = 0; shHeader.ZIndex = 42; shHeader.Parent = sheetPanel
     Instance.new("UICorner", shHeader).CornerRadius = UDim.new(0, 6)
     shHeaderRef = shHeader
+    UI.Design.header(shHeader, sheetPanel, true)
 
     local fillL = Instance.new("Frame"); fillL.Size = UDim2.fromOffset(6, 6); fillL.Position = UDim2.new(0, 0, 1, -6)
     fillL.BackgroundColor3 = isGalaxy and getGalaxyColor() or col1; fillL.BorderSizePixel = 0; fillL.ZIndex = 42; fillL.Parent = shHeader
@@ -1899,7 +1910,7 @@ local function createMobileDockAndSheet()
     hIcon.BackgroundTransparency = 1; hIcon.Image = LUCIDE.Modules; hIcon.ImageColor3 = col1; hIcon.ZIndex = 43; hIcon.Parent = shHeader
 
     local shTitle = Instance.new("TextLabel"); shTitle.Name = "Title"; shTitle.Size = UDim2.new(1, -130, 1, 0); shTitle.Position = UDim2.new(0, 31, 0, 0)
-    shTitle.BackgroundTransparency = 1; shTitle.Font = Enum.Font.GothamBold; shTitle.TextSize = 11.5; shTitle.TextColor3 = PALETTE.TextPrimary
+    shTitle.BackgroundTransparency = 1; shTitle.Font = Enum.Font.GothamBold; shTitle.TextSize = 13; shTitle.TextTruncate = Enum.TextTruncate.AtEnd; shTitle.TextColor3 = PALETTE.TextPrimary
     shTitle.TextXAlignment = Enum.TextXAlignment.Left; shTitle.Text = "WASOR Mobile  •  " .. t("Home"); shTitle.ZIndex = 43; shTitle.Parent = shHeader
 
     local shOffBtn = Instance.new("TextButton"); shOffBtn.Size = UDim2.fromOffset(52, 22); shOffBtn.Position = UDim2.new(1, -86, 0.5, -11)
@@ -1907,7 +1918,7 @@ local function createMobileDockAndSheet()
     shOffBtn.TextColor3 = Color3.fromRGB(235, 115, 120); shOffBtn.Text = t("Off"); shOffBtn.ZIndex = 43; shOffBtn.Parent = shHeader
     shOffBtnRef = shOffBtn
     Instance.new("UICorner", shOffBtn).CornerRadius = UDim.new(0, 5)
-    Instance.new("UIStroke", shOffBtn).Color = Color3.fromRGB(130, 40, 46)
+    controlEdge(shOffBtn).Color = Color3.fromRGB(130, 40, 46)
     shOffBtn.MouseButton1Click:Connect(function()
         if S.ShowMobileDockOnPC then
             S.ShowMobileDockOnPC = false
@@ -1920,35 +1931,25 @@ local function createMobileDockAndSheet()
         end
     end)
 
-    local shClose = Instance.new("TextButton"); shClose.Size = UDim2.fromOffset(26, 26); shClose.Position = UDim2.new(1, -30, 0, 3)
-    shClose.BackgroundTransparency = 1; shClose.Font = Enum.Font.GothamBold; shClose.TextSize = 12; shClose.TextColor3 = PALETTE.TextSecondary
-    shClose.Text = "X"; shClose.ZIndex = 43; shClose.Parent = shHeader
-    shClose.MouseButton1Click:Connect(function() setSheetOpen(false) end)
+    local shClose = Instance.new("TextButton"); shClose.Size = UDim2.fromOffset(34, 32); shClose.Position = UDim2.new(1, -34, 0, 0)
+    shClose.BackgroundTransparency = 1; shClose.Font = Enum.Font.GothamBold; shClose.TextSize = 19; shClose.TextColor3 = PALETTE.TextSecondary
+    shClose.Text = "×"; shClose.ZIndex = 43; shClose.Parent = shHeader
+    shClose.Activated:Connect(function() setSheetOpen(false) end)
 
     do
-        local shDrag, shInp, shStartPos, shDragStart = false, nil, UDim2.new(), Vector3.zero
-        shHeader.InputBegan:Connect(function(inp)
-            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-                shDrag = true; shInp = inp; shStartPos = sheetPanel.Position; shDragStart = inp.Position
+        local panel, origin = sheetPanel
+        UI.bindPointer(shHeader, UserInputService, function()
+            origin = panel.Position
+        end, function(_, delta)
+            if delta.Magnitude < 4 then return end
+            sheetUserDragged = true
+            panel.Position = origin + UDim2.fromOffset(delta.X, delta.Y)
+            if UI.clampFrameToViewport then UI.clampFrameToViewport(panel, false, 1, 12) end
+        end, function(cancelled)
+            if not cancelled and panel.Parent and UI.clampFrameToViewport then
+                UI.clampFrameToViewport(panel, true, 1, 0)
             end
         end)
-        table.insert(guiConnections, UserInputService.InputChanged:Connect(function(inp)
-            if not shDrag then return end
-            local same = (inp == shInp) or (shInp.UserInputType == Enum.UserInputType.MouseButton1 and inp.UserInputType == Enum.UserInputType.MouseMovement)
-            if not same then return end
-            local sc = 1
-            local d = inp.Position - shDragStart
-            if d.Magnitude >= 4 then sheetUserDragged = true end
-            sheetPanel.Position = UDim2.new(shStartPos.X.Scale, shStartPos.X.Offset + d.X / sc, shStartPos.Y.Scale, shStartPos.Y.Offset + d.Y / sc)
-            if UI.clampFrameToViewport then UI.clampFrameToViewport(sheetPanel, false, sc, 12) end
-        end))
-        table.insert(guiConnections, UserInputService.InputEnded:Connect(function(inp)
-            if shDrag and (inp == shInp or inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) then
-                shDrag = false; shInp = nil
-                local sc = 1
-                if UI.clampFrameToViewport then UI.clampFrameToViewport(sheetPanel, true, sc, 0) end
-            end
-        end))
         if UI.registerClampTarget then UI.registerClampTarget(sheetPanel) end
     end
 
@@ -1974,21 +1975,29 @@ local function createMobileDockAndSheet()
     modulesSearchBox = Instance.new("TextBox"); modulesSearchBox.Name = "SearchBox"
     modulesSearchBox.Size = UDim2.new(1, -56, 1, 0); modulesSearchBox.Position = UDim2.new(0, 28, 0, 0)
     modulesSearchBox.BackgroundTransparency = 1; modulesSearchBox.BorderSizePixel = 0
-    modulesSearchBox.Font = Enum.Font.Gotham; modulesSearchBox.TextSize = 11; modulesSearchBox.TextColor3 = PALETTE.TextPrimary
+    modulesSearchBox.Font = Enum.Font.Gotham; modulesSearchBox.TextSize = 12; modulesSearchBox.TextColor3 = PALETTE.TextPrimary
     modulesSearchBox.PlaceholderColor3 = PALETTE.TextMuted; modulesSearchBox.PlaceholderText = t("Search module or key action to pin...")
     modulesSearchBox.TextXAlignment = Enum.TextXAlignment.Left
     modulesSearchBox.Text = searchQuery; modulesSearchBox.ClearTextOnFocus = false; modulesSearchBox.ZIndex = 46; modulesSearchBox.Parent = modulesSearchWrap
-    searchBtn.MouseButton1Click:Connect(function()
+    modulesSearchBox.Focused:Connect(function()
+        motion(modulesSearchStroke, 0.14, {Color = PALETTE.TextMuted})
+        motion(modulesSearchWrap, 0.14, {BackgroundColor3 = PALETTE.BgElevated})
+    end)
+    modulesSearchBox.FocusLost:Connect(function()
+        motion(modulesSearchStroke, 0.16, {Color = searchQuery ~= "" and PALETTE.Border or PALETTE.BorderSoft})
+        motion(modulesSearchWrap, 0.16, {BackgroundColor3 = PALETTE.BgPanel})
+    end)
+    searchBtn.Activated:Connect(function()
         if modulesSearchBox then modulesSearchBox:CaptureFocus() end
     end)
 
     modulesSearchClear = Instance.new("TextButton"); modulesSearchClear.Name = "ClearSearch"
     modulesSearchClear.Size = UDim2.fromOffset(20, 20); modulesSearchClear.Position = UDim2.new(1, -24, 0.5, -10)
     modulesSearchClear.BackgroundColor3 = PALETTE.BgElevated; modulesSearchClear.BorderSizePixel = 0
-    modulesSearchClear.Font = Enum.Font.GothamBold; modulesSearchClear.TextSize = 9.5; modulesSearchClear.TextColor3 = PALETTE.TextSecondary
-    modulesSearchClear.Text = "X"; modulesSearchClear.Visible = (searchQuery ~= ""); modulesSearchClear.ZIndex = 46; modulesSearchClear.Parent = modulesSearchWrap
+    modulesSearchClear.Font = Enum.Font.GothamBold; modulesSearchClear.TextSize = 16; modulesSearchClear.TextColor3 = PALETTE.TextSecondary
+    modulesSearchClear.Text = "×"; modulesSearchClear.Visible = (searchQuery ~= ""); modulesSearchClear.ZIndex = 46; modulesSearchClear.Parent = modulesSearchWrap
     Instance.new("UICorner", modulesSearchClear).CornerRadius = UDim.new(0, 4)
-    modulesSearchClear.MouseButton1Click:Connect(function()
+    modulesSearchClear.Activated:Connect(function()
         searchQuery = ""
         if modulesSearchBox then modulesSearchBox.Text = "" end
         modulesSearchClear.Visible = false
@@ -1999,7 +2008,13 @@ local function createMobileDockAndSheet()
         if modulesSearchBox.Text == searchQuery then return end
         searchQuery = modulesSearchBox.Text
         if modulesSearchClear then modulesSearchClear.Visible = (searchQuery ~= "") end
-        if activeDockTab == "Modules" and sheetOpen then renderSheetPage() end
+        local query, box = searchQuery, modulesSearchBox
+        task.delay(0.1, function()
+            if box.Parent and box == modulesSearchBox and query == searchQuery and activeDockTab == "Modules" and sheetOpen then
+                if pageScroll then pageScroll.CanvasPosition = Vector2.zero end
+                renderSheetPage()
+            end
+        end)
     end)
 
     modulesCatBar = Instance.new("ScrollingFrame"); modulesCatBar.Name = "CategoryStrip"
@@ -2021,7 +2036,7 @@ local function createMobileDockAndSheet()
     dockBar.Name = "MobilePillDock"
     dockBar.AnchorPoint = Vector2.new(0.5, 1)
     dockBar.Position = UDim2.new(0.5, 0, 1, initDockOffY)
-    dockBar.Size = UDim2.fromOffset(168, 44)
+    dockBar.Size = UDim2.fromOffset(203, 54)
     dockBar.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
     dockBar.BackgroundTransparency = isGlassTheme() and 0.28 or 0.08
     dockBar.BorderSizePixel = 0; dockBar.ClipsDescendants = true; dockBar.ZIndex = 60; dockBar.Parent = overlayRoot
@@ -2058,12 +2073,12 @@ local function createMobileDockAndSheet()
     }
     for _, td in ipairs(tabsDef) do
         local b = Instance.new("TextButton")
-        b.Size = UDim2.fromOffset(34, 32)
+        b.Size = UDim2.fromOffset(44, 44)
         b.BackgroundColor3 = Color3.fromRGB(255, 255, 255); b.BackgroundTransparency = 1
         b.BorderSizePixel = 0; b.AutoButtonColor = false; b.Text = ""; b.ClipsDescendants = true; b.ZIndex = 63; b.Parent = dockItemsHolder
         Instance.new("UICorner", b).CornerRadius = UDim.new(1, 0)
         local bGrad = Instance.new("UIGradient", b); bGrad.Rotation = 15; bGrad.Enabled = false
-        local bStroke = Instance.new("UIStroke", b); bStroke.Color = PALETTE.Border; bStroke.Thickness = 1; bStroke.Transparency = 1
+        local bStroke = Instance.new("UIStroke", b); bStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; bStroke.Color = PALETTE.Border; bStroke.Thickness = 1; bStroke.Transparency = 1
 
         local ic = Instance.new("ImageLabel")
         ic.Size = UDim2.fromOffset(16, 16); ic.Position = UDim2.new(0.5, -8, 0.5, -8)
@@ -2072,12 +2087,12 @@ local function createMobileDockAndSheet()
 
         local lb = Instance.new("TextLabel")
         lb.Size = UDim2.new(1, -33, 1, 0); lb.Position = UDim2.new(0, 30, 0, 0)
-        lb.BackgroundTransparency = 1; lb.Font = Enum.Font.GothamBold; lb.TextSize = 10.5
+        lb.BackgroundTransparency = 1; lb.Font = Enum.Font.GothamBold; lb.TextSize = 12
         lb.TextColor3 = PALETTE.TextPrimary; lb.TextXAlignment = Enum.TextXAlignment.Left; lb.TextTruncate = Enum.TextTruncate.AtEnd
         lb.Text = t(td.id); lb.Visible = false; lb.ZIndex = 64; lb.Parent = b
 
         table.insert(dockItems, { id = td.id, btn = b, icon = ic, lbl = lb, stroke = bStroke, grad = bGrad })
-        b.MouseButton1Click:Connect(function()
+        b.Activated:Connect(function()
             if dockDragSuppressClick then dockDragSuppressClick = false; return end
             if sheetOpen and activeDockTab == td.id then
                 setSheetOpen(false)
@@ -2088,32 +2103,22 @@ local function createMobileDockAndSheet()
     end
 
     do
-        local dDrag, dInp, dStartPos, dDragStart, dMoved = false, nil, UDim2.new(), Vector3.zero, false
-        dockBar.InputBegan:Connect(function(inp)
-            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-                dDrag = true; dInp = inp; dStartPos = dockBar.Position; dDragStart = inp.Position; dMoved = false; dockDragSuppressClick = false
-            end
+        local bar, origin = dockBar
+        UI.bindPointer(bar, UserInputService, function()
+            origin = bar.Position
+            dockDragSuppressClick = false
+        end, function(_, delta)
+            if delta.Magnitude < 8 then return end
+            dockUserDragged = true
+            dockDragSuppressClick = true
+            bar.Position = origin + UDim2.fromOffset(delta.X, delta.Y)
+            if UI.clampFrameToViewport then UI.clampFrameToViewport(bar, false, 1, 12) end
+        end, function()
+            if bar.Parent and UI.clampFrameToViewport then UI.clampFrameToViewport(bar, false, 1) end
+            task.defer(function()
+                if bar == dockBar then dockDragSuppressClick = false end
+            end)
         end)
-        table.insert(guiConnections, UserInputService.InputChanged:Connect(function(inp)
-            if not dDrag then return end
-            local same = (inp == dInp) or (dInp.UserInputType == Enum.UserInputType.MouseButton1 and inp.UserInputType == Enum.UserInputType.MouseMovement)
-            if not same then return end
-            local d = inp.Position - dDragStart
-            if d.Magnitude >= 8 then
-                dMoved = true; dockUserDragged = true; dockDragSuppressClick = true
-                dockBar.Position = UDim2.new(dStartPos.X.Scale, dStartPos.X.Offset + d.X, dStartPos.Y.Scale, dStartPos.Y.Offset + d.Y)
-                if UI.clampFrameToViewport then UI.clampFrameToViewport(dockBar, false, 1, 12) end
-            end
-        end))
-        table.insert(guiConnections, UserInputService.InputEnded:Connect(function(inp)
-            if dDrag and (inp == dInp or inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) then
-                dDrag = false; dInp = nil
-                if UI.clampFrameToViewport then UI.clampFrameToViewport(dockBar, false, 1) end
-                if dMoved then
-                    task.delay(0.05, function() dockDragSuppressClick = false end)
-                end
-            end
-        end))
     end
 
     updateDockVisuals()
@@ -2157,6 +2162,7 @@ local function ensureOverlay()
     if cam then
         table.insert(guiConnections, cam:GetPropertyChangedSignal("ViewportSize"):Connect(function()
             rebuildFloatingButtons()
+            updateDockVisuals()
             layoutDockAndSheet()
         end))
     end
@@ -2171,9 +2177,10 @@ local function ensureOverlay()
 
     if not syncLoopRunning then
         syncLoopRunning = true
+        local currentOverlay = overlayGui
         task.spawn(function()
             local lastDockCheck = os.clock()
-            while syncLoopRunning and State.uiRunning and overlayGui and overlayGui.Parent do
+            while syncLoopRunning and State.uiRunning and currentOverlay == overlayGui and currentOverlay.Parent do
                 syncAllVisuals()
                 if os.clock() - lastDockCheck >= 0.45 then
                     lastDockCheck = os.clock()
@@ -2250,7 +2257,7 @@ local function resolveBindMapping(bindLabel)
     local mapped = KEYBIND_TO_MOBILE[bindLabel]
     if mapped then return mapped.target, mapped.label, mapped.hold end
     if UI.moduleButtons and UI.moduleButtons[bindLabel] then
-        return bindLabel, "", (bindLabel == "Optifine Zoom")
+        return bindLabel, "", (bindLabel == "Scroll Zooming")
     end
     return nil, nil, false
 end

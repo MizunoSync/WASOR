@@ -1,11 +1,23 @@
 local VH = _G.VoidHub
-local Services = VH.Services
 local State = VH.State
 local S = State.S
 local UI = VH.UI
 
-local Players = Services.Players
-local LP = Services.LP
+-- Keep references to the highlights created by this session only.
+State.chamsByPlayer = {}
+function VH.releaseChams(player)
+    local highlight = State.chamsByPlayer[player]
+    if highlight then
+        State.chamsByPlayer[player] = nil
+        highlight:Destroy()
+    end
+end
+
+function VH.clearChams()
+    for player in pairs(State.chamsByPlayer) do VH.releaseChams(player) end
+    State.chamsActive = false
+end
+VH.Utils.registerCleanup("Chams", VH.clearChams)
 
 local registerModule = UI.registerModule
 
@@ -15,7 +27,7 @@ local saveConfig = VH.Config.saveConfig
 
 registerModule("Render", "Chams", 440, 50, true, S.Chams, function(v)
     S.Chams = v
-    if not v then for _, p in ipairs(Players:GetPlayers()) do if p ~= LP and p.Character then local hl = p.Character:FindFirstChild("VoidChams"); if hl then hl:Destroy() end end end end
+    if not v then VH.clearChams() end
     saveConfig()
 end, function(drawer)
     addDropdownOption(drawer, "Chams Color", {"Team Color", "Red", "Green", "Blue", "Yellow", "Cyan", "White"}, table.find({"Team Color", "Red", "Green", "Blue", "Yellow", "Cyan", "White"}, S.ChamsColor) or 1, function(_, opt) S.ChamsColor = opt; saveConfig() end)

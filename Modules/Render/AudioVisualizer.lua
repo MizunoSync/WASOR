@@ -88,6 +88,20 @@ local THEMES = {
         Voice = Color3.fromRGB(160, 170, 185),
         Core = Color3.fromRGB(220, 225, 235),
         DockBg = Color3.fromRGB(14, 15, 18)
+    },
+    {
+        Name = "WASOR Carbon",
+        Low = Color3.fromRGB(84, 94, 119), Mid = Color3.fromRGB(165, 175, 201),
+        High = Color3.fromRGB(236, 240, 252), Peak = Color3.fromRGB(165, 136, 255),
+        Voice = Color3.fromRGB(98, 228, 159), Core = Color3.fromRGB(225, 226, 240),
+        DockBg = Color3.fromRGB(10, 11, 16)
+    },
+    {
+        Name = "Coastline",
+        Low = Color3.fromRGB(43, 115, 163), Mid = Color3.fromRGB(75, 204, 183),
+        High = Color3.fromRGB(255, 210, 147), Peak = Color3.fromRGB(253, 240, 210),
+        Voice = Color3.fromRGB(163, 231, 215), Core = Color3.fromRGB(196, 238, 236),
+        DockBg = Color3.fromRGB(9, 17, 23)
     }
 }
 
@@ -339,10 +353,10 @@ local function applyLayout()
     end
 
     if coreDot then
-        coreDot.Visible = (MODE == 1)
+        coreDot.Visible = MODE == 1 and S.VisualizerCenterPulse == true
     end
     if coreGlow then
-        coreGlow.Visible = (MODE == 1)
+        coreGlow.Visible = MODE == 1 and S.VisualizerCenterPulse == true
     end
     if voiceContainer then
         voiceContainer.Visible = (MODE == 1)
@@ -411,7 +425,9 @@ local function applyLayout()
     end
 end
 
+local visualGeneration = 0
 local function stopVisualizer()
+    visualGeneration = visualGeneration + 1
     if renderConn then
         renderConn:Disconnect()
         renderConn = nil
@@ -520,7 +536,7 @@ local function startVisualizer()
     coreGlow.Position = UDim2.fromScale(0.5, 0.5)
     coreGlow.Size = UDim2.fromOffset(36, 36)
     coreGlow.BackgroundColor3 = theme.Core
-    coreGlow.BackgroundTransparency = 0.82
+    coreGlow.BackgroundTransparency = 1
     coreGlow.BorderSizePixel = 0
     coreGlow.ZIndex = 4
     coreGlow.Parent = rootFrame
@@ -535,7 +551,7 @@ local function startVisualizer()
     coreDot.Position = UDim2.fromScale(0.5, 0.5)
     coreDot.Size = UDim2.fromOffset(14, 14)
     coreDot.BackgroundColor3 = theme.Core
-    coreDot.BackgroundTransparency = 0.15
+    coreDot.BackgroundTransparency = 1
     coreDot.BorderSizePixel = 0
     coreDot.ZIndex = 6
     coreDot.Parent = rootFrame
@@ -543,6 +559,10 @@ local function startVisualizer()
     local coreCorner = Instance.new("UICorner")
     coreCorner.CornerRadius = UDim.new(1, 0)
     coreCorner.Parent = coreDot
+    local inner, outer = Instance.new("UIStroke"), Instance.new("UIStroke")
+    inner.Thickness, outer.Thickness = 1.5, 1
+    inner.Color, outer.Color = theme.Core, theme.Core
+    inner.Parent, outer.Parent = coreDot, coreGlow
 
     dragHandle = Instance.new("TextButton")
     dragHandle.Name = "DragHandle"
@@ -559,65 +579,48 @@ local function startVisualizer()
     if UI and UI.registerClampTarget then UI.registerClampTarget(rootFrame) end
     if UI and UI.clampFrameToViewport then UI.clampFrameToViewport(rootFrame, false, 1, 0) end
 
-    local dragConn = dragHandle.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            isDragging = true
-            dragStartMouse = Vector2.new(input.Position.X, input.Position.Y)
-            dragStartPos = rootFrame.Position
-
-            local conn
-            conn = input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End then
-                    if isDragging then
-                        isDragging = false
-                        if UI and UI.clampFrameToViewport then UI.clampFrameToViewport(rootFrame, true, 1, 0) end
-                    end
-                    conn:Disconnect()
-                end
-            end)
-        end
+    local frame = rootFrame
+    UI.bindPointer(dragHandle, UserInputService, function()
+        dragStartPos = frame.Position
+    end, function(_, delta)
+        frame.Position = dragStartPos + UDim2.fromOffset(delta.X, delta.Y)
+        if UI.clampFrameToViewport then UI.clampFrameToViewport(frame, false, 1, 12) end
+    end, function(cancelled)
+        if not cancelled and frame.Parent and UI.clampFrameToViewport then UI.clampFrameToViewport(frame, true, 1, 0) end
     end)
-    table.insert(inputConns, dragConn)
-
-    local endDragConn = UserInputService.InputEnded:Connect(function(input)
-        if isDragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
-            isDragging = false
-            if UI and UI.clampFrameToViewport then UI.clampFrameToViewport(rootFrame, true, 1, 0) end
-        end
-    end)
-    table.insert(inputConns, endDragConn)
-
-    local moveConn = UserInputService.InputChanged:Connect(function(input)
-        if isDragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-            local delta = Vector2.new(input.Position.X, input.Position.Y) - dragStartMouse
-            rootFrame.Position = UDim2.new(
-                dragStartPos.X.Scale,
-                dragStartPos.X.Offset + delta.X,
-                dragStartPos.Y.Scale,
-                dragStartPos.Y.Offset + delta.Y
-            )
-            if UI and UI.clampFrameToViewport then UI.clampFrameToViewport(rootFrame, false, 1, 12) end
-        end
-    end)
-    table.insert(inputConns, moveConn)
 
     gameBars, gamePeaks, gameStates, gamePeakVals, gamePeakVels = buildBars(gameContainer, GAME_BAR_COUNT, GAME_BAR_WIDTH, GAME_BASE_LEN)
     voiceBars, voicePeaks, voiceStates, voicePeakVals, voicePeakVels = buildBars(voiceContainer, VOICE_BAR_COUNT, VOICE_BAR_WIDTH, VOICE_BASE_LEN)
 
     applyLayout()
 
-    for _, root in ipairs({ Workspace, SoundService, localPlayer:FindFirstChild("PlayerGui") or localPlayer }) do
-        for _, desc in ipairs(root:GetDescendants()) do
-            registerSound(desc)
-        end
-        local descConn = root.DescendantAdded:Connect(registerSound)
-        table.insert(descendantConns, descConn)
+    local version = visualGeneration
+    for _, root in ipairs({Workspace, SoundService, localPlayer:FindFirstChild("PlayerGui") or localPlayer}) do
+        table.insert(descendantConns, root.DescendantAdded:Connect(function(obj)
+            if version == visualGeneration then registerSound(obj) end
+        end))
+        task.defer(function()
+            if version ~= visualGeneration then return end
+            for i, obj in ipairs(root:GetDescendants()) do
+                if version ~= visualGeneration then return end
+                if obj.Parent and obj:IsA("Sound") then registerSound(obj) end
+                if i % 700 == 0 then task.wait() end
+            end
+        end)
     end
 
     local currentRotGame = 0
     local currentRotVoice = 0
 
+    local elapsed, envelopeGame, envelopeVoice = 0, 0, 0
+    local function envelope(value, target, dt)
+        local rate = (target > value and 28 or 7) * (1.6 - (S.VisualSmooth or 60)/100)
+        return value + (target - value) * (1 - math.exp(-rate * dt))
+    end
     renderConn = RunService.RenderStepped:Connect(function(dt)
+        elapsed = elapsed + dt
+        if elapsed < 1 / 60 - 0.0001 then return end
+        dt, elapsed = math.min(elapsed, 0.1), 0
         if not S.AudioVisualizer or not State.uiRunning then
             stopVisualizer()
             return
@@ -631,9 +634,12 @@ local function startVisualizer()
         local normGame = math.clamp((rawGame / 650) * SENSITIVITY, 0, 1.4)
         local normVoice = math.clamp((rawVoice / 500) * SENSITIVITY, 0, 1.4)
 
+        envelopeGame = envelope(envelopeGame, normGame, dt)
+        envelopeVoice = envelope(envelopeVoice, normVoice, dt)
+        normGame, normVoice = envelopeGame, envelopeVoice
         local curTheme = THEMES[COLOR_THEME] or THEMES[1]
 
-        if MODE == 1 then
+        if MODE == 1 and S.UIAnimations ~= false then
             currentRotGame = (currentRotGame + 16 * dt) % 360
             currentRotVoice = (currentRotVoice - 24 * dt) % 360
             gameContainer.Rotation = currentRotGame
@@ -646,17 +652,14 @@ local function startVisualizer()
         local combinedEnergy = math.clamp((normGame * 0.7) + (normVoice * 0.7), 0, 1.5)
 
         if coreDot and coreDot.Visible then
-            local coreScale = 12 + (combinedEnergy * 14)
-            coreDot.Size = UDim2.fromOffset(coreScale, coreScale)
-            coreDot.BackgroundColor3 = curTheme.Core
-            coreDot.BackgroundTransparency = math.clamp(0.35 - (combinedEnergy * 0.25), 0.05, 0.5)
-        end
-
-        if coreGlow and coreGlow.Visible then
-            local glowScale = 30 + (combinedEnergy * 32)
-            coreGlow.Size = UDim2.fromOffset(glowScale, glowScale)
-            coreGlow.BackgroundColor3 = curTheme.Core
-            coreGlow.BackgroundTransparency = math.clamp(0.85 - (combinedEnergy * 0.4), 0.3, 0.9)
+            local energy = S.UIAnimations == false and 0 or math.min(combinedEnergy, 1)
+            local diameter = 15 + energy * 7
+            local echo = diameter + 6 + energy * 10
+            coreDot.Size = UDim2.fromOffset(diameter, diameter)
+            coreGlow.Size = UDim2.fromOffset(echo, echo)
+            inner.Color, outer.Color = curTheme.Core, curTheme.Core
+            inner.Transparency = 0.52 - 0.32 * energy
+            outer.Transparency = 0.90 - 0.23 * energy
         end
 
         local clock = os.clock() * 6.0
@@ -674,10 +677,12 @@ local function startVisualizer()
             local dynamicWobble = hasGameSound and (waveA + waveB) or 0
 
             local mult = math.clamp((normGame * freqWeight) + dynamicWobble, 0, 1.5)
+            if S.VisualShape == "Pulse" then mult = math.sqrt(mult) * (0.65 + 0.35 * math.abs(math.sin(prog * math.pi * 4)))
+            elseif S.VisualShape == "Steps" then mult = math.floor(mult * 9 + 0.5) / 9 end
             local targetLen = GAME_BASE_LEN + (mult * GAME_MAX_ADD_LEN)
 
             local currentLen = gameStates[i]
-            local lerpAlpha = (targetLen > currentLen) and 0.42 or 0.16
+            local lerpAlpha = 1 - math.exp(-(targetLen > currentLen and 34 or 12) * dt)
             currentLen = currentLen + (targetLen - currentLen) * lerpAlpha
             gameStates[i] = currentLen
 
@@ -730,7 +735,7 @@ local function startVisualizer()
                 local targetLen = VOICE_BASE_LEN + (mult * VOICE_MAX_ADD_LEN)
 
                 local currentLen = voiceStates[i]
-                local lerpAlpha = (targetLen > currentLen) and 0.45 or 0.18
+                local lerpAlpha = 1 - math.exp(-(targetLen > currentLen and 38 or 14) * dt)
                 currentLen = currentLen + (targetLen - currentLen) * lerpAlpha
                 voiceStates[i] = currentLen
 
@@ -775,11 +780,13 @@ registerModule("Render", "Audio Visualizer", 440, 50, true, S.AudioVisualizer, f
     saveConfig()
 end, function(drawer)
     if addDropdownOption then
-        local modeNames = {
-            "Mode 1: Cyber Halo (Radial Pulse)",
-            "Mode 2: Modern HUD Dock (Bottom Spectrum)",
-            "Mode 3: Mirrored Stereo Horizon (Dual Horizon)"
-        }
+        UI.addSectionHeader(drawer, "Appearance")
+        local shapes = {"Classic","Pulse","Steps"}
+        addDropdownOption(drawer, "Bar response", shapes, table.find(shapes,S.VisualShape) or 1, function(_,opt)
+            S.VisualShape=opt
+            VH.Config.saveConfig()
+        end)
+        local modeNames = {"Halo", "Spectrum dock", "Stereo horizon"}
         addDropdownOption(drawer, "Visualizer Layout", modeNames, MODE, function(idx, opt)
             MODE = idx
             S.AudioVisualizerMode = idx
@@ -794,13 +801,13 @@ end, function(drawer)
             applyLayout()
         end)
 
-        local themeNames = {
-            "Theme 1: Cyber Neon (Cyan / Purple / Pink)",
-            "Theme 2: Solar Amber (Fire Orange / Gold)",
-            "Theme 3: Synthwave Sunset (Violet / Magenta / Coral)",
-            "Theme 4: Emerald Aurora (Mint / Lime / Emerald)",
-            "Theme 5: Monochrome Platinum (Silver / Pure White)"
-        }
+        addToggleOption(drawer, "Center pulse", S.VisualizerCenterPulse == true, function(v)
+            S.VisualizerCenterPulse = v
+            if rootFrame then applyLayout() end
+            saveConfig()
+        end)
+        local themeNames = {}
+        for i, theme in ipairs(THEMES) do themeNames[i] = theme.Name end
         addDropdownOption(drawer, "Color Palette", themeNames, COLOR_THEME, function(idx, opt)
             COLOR_THEME = idx
             S.AudioVisualizerThemeIdx = idx
@@ -810,6 +817,11 @@ end, function(drawer)
     end
 
     if addSliderOption then
+        UI.addSectionHeader(drawer, "Audio response")
+        addSliderOption(drawer,"Smoothing",0,100,S.VisualSmooth or 60,function(value)
+            S.VisualSmooth=value
+            VH.Config.saveConfig()
+        end)
         addSliderOption(drawer, "Sensitivity", 2, 30, math.floor(SENSITIVITY * 10), function(val)
             SENSITIVITY = val / 10
             S.AudioVisualizerSensitivity = SENSITIVITY
@@ -849,3 +861,5 @@ end, function(drawer)
         end)
     end
 end, false)
+
+Utils.registerCleanup("AudioVisualizer", stopVisualizer)

@@ -184,10 +184,7 @@ Cleanup.destroyESP = function(p)
     end
 
     pcall(function()
-        if p and p.Character then
-            local chams = p.Character:FindFirstChild("VoidChams")
-            if chams then chams:Destroy() end
-        end
+        if p and VH.releaseChams then VH.releaseChams(p) end
     end)
 
     pcall(function()
@@ -233,6 +230,7 @@ Cleanup.cleanupAll = function()
     _G.WASOR_Reloading = false
     local S = State.S
     State.uiRunning = false
+    if State.releaseHumanoidWatchers then State.releaseHumanoidWatchers() end
     State.teleportQueued = false
     State.isTeleporting = false
     State.teleportToken = (State.teleportToken or 0) + 1
@@ -270,7 +268,7 @@ Cleanup.cleanupAll = function()
         for _, parent in ipairs(containers) do
             pcall(function()
                 for _, child in ipairs(parent:GetChildren()) do
-                    if child.Name == "MeteorRobloxGUI" or child.Name == "DiscordNetworkHub" or child.Name == "MinimapGui" or child.Name == "VoidCustomNametag" or child.Name == "EulaFrame" or child.Name == "NetworkUserTag" or child.Name == "WASOR_PaperDollHUD" or child.Name == "WASOR_ESPPreviewGui" or child.Name == "WASOR_ModelViewerGui" or child.Name == "TranscendingViewportGui" or child.Name == "MinimalVisualizerGui" or child.Name == "VoidNo3DCoverGui" or child.Name == "WallWalkToggleUI" or child.Name == "xzypMusicPlayer" or child.Name == "WASOR_RobloxVersionOverlay" or child.Name == "WasorAccountInspector" or child.Name == "WASOR_RewindGui" or child.Name == "WasorSpectateHud" or child.Name == "WasorFreecamHud" or child.Name == "WASOR_MobileFloatingBinds" or child.Name == "WASOR_PlaceCheckpointsGui" or child.Name == "WASOR_PlayerLogsGui" or child:FindFirstChild("MainUIContainer") or child:FindFirstChild("StudioTopRibbon") then
+                    if child.Name == "MeteorRobloxGUI" or child.Name == "DiscordNetworkHub" or child.Name == "WASOR_MinimapGui" or child.Name == "VoidCustomNametag" or child.Name == "EulaFrame" or child.Name == "NetworkUserTag" or child.Name == "WASOR_PaperDollHUD" or child.Name == "WASOR_ESPPreviewGui" or child.Name == "WASOR_ModelViewerGui" or child.Name == "TranscendingViewportGui" or child.Name == "MinimalVisualizerGui" or child.Name == "VoidNo3DCoverGui" or child.Name == "WallWalkToggleUI" or child.Name == "xzypMusicPlayer" or child.Name == "WASOR_RobloxVersionOverlay" or child.Name == "WasorAccountInspector" or child.Name == "WASOR_RewindGui" or child.Name == "WasorSpectateHud" or child.Name == "WasorFreecamHud" or child.Name == "WASOR_MobileFloatingBinds" or child.Name == "WASOR_PlaceCheckpointsGui" or child.Name == "WASOR_PlayerLogsGui" or child:FindFirstChild("MainUIContainer") or child:FindFirstChild("StudioTopRibbon") then
                         pcall(function() child:Destroy() end)
                     end
                 end
@@ -378,22 +376,10 @@ Cleanup.cleanupAll = function()
 
     pcall(function()
         if State.isFreecam then
-            State.isFreecam = false
-            local char = Services.LP.Character
-            local hrp = char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso") or char.PrimaryPart)
-            if hrp then hrp.Anchored = false end
-            if State.freecamConnection then State.freecamConnection:Disconnect() State.freecamConnection = nil end
-            if State.freecamInputConn then State.freecamInputConn:Disconnect() State.freecamInputConn = nil end
-            if State.freecamInputBeganConn then State.freecamInputBeganConn:Disconnect() State.freecamInputBeganConn = nil end
-            if State.freecamInputEndedConn then State.freecamInputEndedConn:Disconnect() State.freecamInputEndedConn = nil end
-            if State.freecamTouchConn then State.freecamTouchConn:Disconnect() State.freecamTouchConn = nil end
+            VH.Utils.disableFreecam()
             State.mobileFlyUp = false; State.mobileFlyDown = false
             State.mobileSprintHold = false; State.mobileAimbotHold = false
             State.mobileClickTpMode = false; State.mobileClickDelMode = false
-            Services.UserInputService.MouseBehavior = Enum.MouseBehavior.Default
-            Services.Camera.CameraType = Enum.CameraType.Custom
-            local hum = char and char:FindFirstChildOfClass("Humanoid")
-            if hum then Services.Camera.CameraSubject = hum end
         end
         if State.activeTeleportCleanup then
             pcall(State.activeTeleportCleanup, false)
@@ -412,17 +398,10 @@ Cleanup.cleanupAll = function()
             if hum then
                 hum.WalkSpeed = State.gameDefaultSpeed or hum.WalkSpeed or 16
                 hum.JumpPower = State.gameDefaultJumpPower or hum.JumpPower or 50
-                hum.UseJumpPower = (State.gameDefaultUseJumpPower ~= nil) and State.gameDefaultUseJumpPower or hum.UseJumpPower
+                if State.gameDefaultUseJumpPower ~= nil then hum.UseJumpPower = State.gameDefaultUseJumpPower end
             end
             for _, part in ipairs(Services.LP.Character:GetDescendants()) do
-                if part:IsA("BasePart") then
-                    if part.Name == "HumanoidRootPart" then
-                        part.CanCollide = false
-                    else
-                        local isTorsoOrHead = (part.Name == "Torso" or part.Name == "UpperTorso" or part.Name == "LowerTorso" or part.Name == "Head") and not part:IsA("Accessory") and not part:FindFirstAncestorOfClass("Accessory") and not part:FindFirstAncestorOfClass("Tool")
-                        part.CanCollide = isTorsoOrHead
-                    end
-                elseif part:IsA("Sound") and string.sub(part.Name, 1, 3) == "WW_" then
+                if part:IsA("Sound") and string.sub(part.Name, 1, 3) == "WW_" then
                     pcall(function() part:Destroy() end)
                 end
             end

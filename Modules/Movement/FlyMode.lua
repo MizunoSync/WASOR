@@ -40,4 +40,4 @@ registerModule("Movement", "Fly Mode", 300, 50, true, S.Fly, function(v)
         flyOff()
     end
     saveConfig()
-end, function(drawer) addSliderOption(drawer, "Fly Speed factor", 10, 300, S.FlySpeed, function(v) S.FlySpeed = v; saveConfig() end) end, false)
+end, function(drawer) addSliderOption(drawer, "Speed multiplier", 10, 300, S.FlySpeed, function(v) S.FlySpeed = v; saveConfig() end) end, false)

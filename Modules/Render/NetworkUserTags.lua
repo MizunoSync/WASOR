@@ -2,6 +2,13 @@ local VH = _G.VoidHub
 local State = VH.State
 local S = State.S
 local UI = VH.UI
+if State.networkPaused then
+    S.NetworkTags = false
+    UI.registerModule("Render", "Network User Tags", 440, 50, false, false, function()
+        UI.warnNetworkPaused("Network User Tags")
+    end)
+    return
+end
 
 local registerModule = UI.registerModule
 
@@ -25,13 +32,14 @@ registerModule("Render", "Network User Tags", 440, 50, true, S.NetworkTags, func
     if UI.syncNetworkModuleControls then pcall(UI.syncNetworkModuleControls) end
     saveConfig()
 end, function(drawer)
-    local hudToggle = addToggleOption(drawer, "Show Network Users List HUD", S.ShowNetworkUsersHUD, function(v)
+    UI.addSectionHeader(drawer, "Visibility")
+    local hudToggle = addToggleOption(drawer, "Users in HUD", S.ShowNetworkUsersHUD, function(v)
         S.ShowNetworkUsersHUD = v
         if UI.networkUsersHUD then UI.networkUsersHUD.Visible = S.NetworkTags and v end
         if UI.syncNetworkModuleControls then pcall(UI.syncNetworkModuleControls) end
         saveConfig()
     end)
-    local headToggle = addToggleOption(drawer, "Show Player Head Tags", S.ShowNetworkHeadTags, function(v)
+    local headToggle = addToggleOption(drawer, "Overhead names", S.ShowNetworkHeadTags, function(v)
         S.ShowNetworkHeadTags = v
         if not v then
             for username, bill in pairs(State.networkTagsPool) do

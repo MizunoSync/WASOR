@@ -209,7 +209,7 @@ local function rebuildFavorites(scroll, filter)
             jb.Parent = card
             Instance.new("UICorner", jb).CornerRadius = UDim.new(0, 4)
 
-            jb.MouseButton1Click:Connect(function()
+            jb.Activated:Connect(function()
                 local prevLastPlayed = map.lastPlayed
                 local nowStr = os.date("%m-%d %H:%M")
                 map.lastPlayed = nowStr
@@ -254,7 +254,7 @@ local function rebuildFavorites(scroll, filter)
             cpStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
             cpStroke.Parent = cp
 
-            cp.MouseButton1Click:Connect(function()
+            cp.Activated:Connect(function()
                 if type(setclipboard) == "function" then
                     setclipboard(tostring(map.id))
                     notify("Copied Place ID: " .. tostring(map.id), Color3.fromRGB(46, 204, 113))
@@ -278,7 +278,7 @@ local function rebuildFavorites(scroll, filter)
             rbStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
             rbStroke.Parent = rb
 
-            rb.MouseButton1Click:Connect(function()
+            rb.Activated:Connect(function()
                 table.remove(S.FavoriteMaps, idx)
                 saveFavorites()
                 rebuildFavorites(scroll, currentFilter)
@@ -431,8 +431,13 @@ registerModule("Misc", "Favorite games", 720, 50, false, false, nil, function(dr
     layout.SortOrder = Enum.SortOrder.LayoutOrder
     layout.Parent = scroll
 
+    local searchVersion = 0
     box:GetPropertyChangedSignal("Text"):Connect(function()
-        rebuildFavorites(scroll, box.Text)
+        searchVersion += 1
+        local this = searchVersion
+        task.delay(0.12, function()
+            if this == searchVersion and scroll.Parent then rebuildFavorites(scroll, box.Text) end
+        end)
     end)
 
     rebuildFavorites(scroll)

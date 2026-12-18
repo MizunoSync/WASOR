@@ -67,16 +67,23 @@ local function dropAccessories()
     return droppedCount
 end
 
-local function setupAutoDrop()
+local generation = 0
+local function stopAutoDrop()
+    generation += 1
     if autoDropConn then
         autoDropConn:Disconnect()
         autoDropConn = nil
     end
 
-    if S.AutoHatDropOnSpawn then
+end
+Utils.registerCleanup("HatDrop", stopAutoDrop)
+local function setupAutoDrop()
+    stopAutoDrop()
+    local token = generation
+    if S.HatDropActive and S.AutoHatDropOnSpawn then
         autoDropConn = LP.CharacterAdded:Connect(function(char)
             task.wait(0.6)
-            if S.AutoHatDropOnSpawn then
+            if generation == token and State.uiRunning and char == LP.Character and S.HatDropActive and S.AutoHatDropOnSpawn then
                 local count = dropAccessories()
                 if count > 0 then
                     notify("Auto-dropped " .. count .. " accessories!", Color3.fromRGB(50, 195, 75))
@@ -88,6 +95,7 @@ end
 
 registerModule("Player", "Hat Drop", 320, 50, true, S.HatDropActive, function(v)
     S.HatDropActive = v
+    setupAutoDrop()
     if v then
         local count = dropAccessories()
         if count > 0 then

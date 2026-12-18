@@ -30,7 +30,10 @@ local function cleanupSwimMover()
     swimBodyVelocity = nil
 end
 
+local swimGeneration = 0
+local swimHumanoid, swimmingWasEnabled
 local function stopAirSwim()
+    swimGeneration = swimGeneration + 1
     if swimBeatConn then
         pcall(function() swimBeatConn:Disconnect() end)
         swimBeatConn = nil
@@ -46,24 +49,28 @@ local function stopAirSwim()
 
     cleanupSwimMover()
 
-    local hum = getHum()
-    if hum then
+    local hum = swimHumanoid
+    swimHumanoid = nil
+    if hum and hum.Parent and swimmingWasEnabled ~= nil then
         pcall(function()
-            hum:SetStateEnabled(Enum.HumanoidStateType.GettingUp, true)
-            hum:SetStateEnabled(Enum.HumanoidStateType.Freefall, true)
-            hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+            hum:SetStateEnabled(Enum.HumanoidStateType.Swimming, swimmingWasEnabled)
+            if hum.Health > 0 and hum:GetState() == Enum.HumanoidStateType.Swimming then
+                hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+            end
         end)
     end
+    swimmingWasEnabled = nil
 end
 
 local function startAirSwim()
     stopAirSwim()
+    local generation = swimGeneration
 
     local function attachSwim(char)
         if not char then return end
         local hum = char:WaitForChild("Humanoid", 3)
         local hrp = char:WaitForChild("HumanoidRootPart", 3)
-        if not hum or not hrp then return end
+        if generation ~= swimGeneration or not S.AirSwim or char ~= LP.Character or not hum or not hrp then return end
 
         cleanupSwimMover()
 
@@ -75,6 +82,8 @@ local function startAirSwim()
         swimBodyVelocity = bv
 
         pcall(function()
+            swimmingWasEnabled = hum:GetStateEnabled(Enum.HumanoidStateType.Swimming)
+            swimHumanoid = hum
             hum:SetStateEnabled(Enum.HumanoidStateType.Swimming, true)
             hum:ChangeState(Enum.HumanoidStateType.Swimming)
         end)
@@ -156,10 +165,11 @@ local function startAirSwim()
         attachSwim(char)
     end
 
+    if generation ~= swimGeneration then return end
     swimCharConn = LP.CharacterAdded:Connect(function(newChar)
         if S.AirSwim then
             task.wait(0.2)
-            attachSwim(newChar)
+            if generation == swimGeneration then attachSwim(newChar) end
         end
     end)
 
@@ -188,3 +198,5 @@ end, function(drawer)
         saveConfig()
     end)
 end, false)
+
+Utils.registerCleanup("AirSwim", stopAirSwim)

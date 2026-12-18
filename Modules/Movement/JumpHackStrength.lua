@@ -13,15 +13,17 @@ local addKeybindOption = UI.addKeybindOption
 
 local saveConfig = VH.Config.saveConfig
 
+local enforce
 registerModule("Movement", "Jump Power", 300, 50, true, S.ForceJumpPower, function(v)
     S.ForceJumpPower = v
+    if enforce then enforce.Set(v) end
     local hum = getHum()
     if hum then
         if v then
             hum.UseJumpPower = true
             hum.JumpPower = S.JumpPower
         else
-            hum.UseJumpPower = (State.gameDefaultUseJumpPower ~= nil) and State.gameDefaultUseJumpPower or hum.UseJumpPower
+            if State.gameDefaultUseJumpPower ~= nil then hum.UseJumpPower = State.gameDefaultUseJumpPower end
             hum.JumpPower = State.gameDefaultJumpPower or hum.JumpPower or 50
         end
     end
@@ -33,7 +35,7 @@ end, function(drawer)
     local minJump = 1
     local maxJump = math.max(350, baseJump + 300)
 
-    if not S.ForceJumpPower or not S.JumpPower then
+    if not S.JumpPower then
         S.JumpPower = baseJump
     end
 
@@ -59,19 +61,9 @@ end, function(drawer)
         end
     end
 
-    addToggleOption(drawer, "Always Enforce JumpPower", S.ForceJumpPower, function(v)
-        S.ForceJumpPower = v
-        saveConfig()
-        local h = getHum()
-        if h then
-            if v then
-                h.UseJumpPower = true
-                h.JumpPower = S.JumpPower
-            else
-                h.UseJumpPower = (State.gameDefaultUseJumpPower ~= nil) and State.gameDefaultUseJumpPower or h.UseJumpPower
-                h.JumpPower = State.gameDefaultJumpPower or h.JumpPower or 50
-            end
-        end
+    enforce = addToggleOption(drawer, "Always Enforce JumpPower", S.ForceJumpPower, function(v)
+        UI.moduleButtons["Jump Power"].SetActive(v)
+        enforce.Set(S.ForceJumpPower)
     end)
     addKeybindOption(drawer, "Jump Strength Bind", S.JumpStrengthKey, function(k)
         S.JumpStrengthKey = k

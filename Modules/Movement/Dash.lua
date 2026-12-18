@@ -49,7 +49,7 @@ end
 local function startDash()
     stopDash()
     dashConn = UserInputService.InputBegan:Connect(function(inp, gpe)
-        if gpe or not S.DashActive or not State.uiRunning then return end
+        if State.isBindingKey or gpe or not S.DashActive or not State.uiRunning then return end
         if UserInputService:GetFocusedTextBox() then return end
         local key = S.DashKey or Enum.KeyCode.X
         if key ~= Enum.KeyCode.Unknown and inp.KeyCode == key then

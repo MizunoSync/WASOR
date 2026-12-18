@@ -8,4 +8,14 @@ local getHRP = Utils.getHRP
 local notify = Utils.notify
 local registerModule = UI.registerModule
 
-registerModule("World", "Save Current Location", 580, 50, false, false, function() local hrp = getHRP(); if hrp then S.SavedWaypointCF = hrp.CFrame; notify("Current location locked!", Color3.fromRGB(50, 195, 75)) else notify("HumanoidRootPart not found", Color3.fromRGB(218, 38, 38)) end end)
+registerModule("World", "Save Current Location", 580, 50, false, false, function()
+    local root = getHRP()
+    if not root then
+        notify("Character unavailable", UI.PALETTE.TextMuted)
+        return
+    end
+    S.SavedWaypointCF = root.CFrame
+    State.waypointPlace = game.PlaceId
+    local pos = root.Position
+    notify(string.format("Saved  %.1f, %.1f, %.1f", pos.X, pos.Y, pos.Z), Color3.fromRGB(50, 195, 75))
+end)

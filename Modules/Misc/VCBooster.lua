@@ -27,11 +27,6 @@ local statusRow = nil
 local syncConn = nil
 local playerConns = {}
 
-local function getVcInternal()
-    local ok, vc = pcall(function() return game:GetService("VoiceChatInternal") end)
-    return ok and vc or nil
-end
-
 local function cleanupPlayerBoost(uid)
     local entry = boostedPlayers[uid]
     if not entry then return end
@@ -71,18 +66,12 @@ local function applyBoostToPlayer(plr)
     local uid = plr.UserId
     local gain = math.clamp(S.VCBoosterGain or 3.0, 0.1, 3.0)
 
-    local vcInt = getVcInternal()
-    if vcInt then
-        pcall(function() vcInt:SubscribePause(uid, false) end)
-    end
-
     local input = findAudioInput(plr)
     if input then
         local existing = boostedPlayers[uid]
         if existing and existing.mode == "audio" and existing.input == input and existing.folder and existing.folder.Parent then
             pcall(function()
                 input.Volume = gain
-                input.Muted = false
                 if existing.fader then existing.fader.Volume = gain end
             end)
             return true
@@ -92,7 +81,6 @@ local function applyBoostToPlayer(plr)
         local origVol = input.Volume
         pcall(function()
             input.Volume = gain
-            input.Muted = false
         end)
 
         local pg = (LP and LP:FindFirstChild("PlayerGui")) or Workspace
@@ -195,7 +183,7 @@ local function rebuildPlayerList()
                 rc.CornerRadius = UDim.new(0, 4)
                 rc.Parent = rowBtn
 
-                rowBtn.MouseButton1Click:Connect(function()
+                rowBtn.Activated:Connect(function()
                     selectedUserIds[uid] = not selectedUserIds[uid]
                     if not selectedUserIds[uid] then
                         cleanupPlayerBoost(uid)
@@ -248,7 +236,7 @@ local function startVCBooster()
                 pcall(function() entry.plr.VoiceChatVolume = targetVol end)
             elseif entry.mode == "audio" then
                 if entry.input and entry.input.Parent then
-                    pcall(function() entry.input.Volume = gain; entry.input.Muted = false end)
+                    pcall(function() entry.input.Volume = gain end)
                 end
                 if entry.fader and entry.fader.Parent then
                     pcall(function() entry.fader.Volume = gain end)

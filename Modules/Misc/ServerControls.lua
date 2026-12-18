@@ -22,6 +22,12 @@ local teleportToHighestPop = Utils.teleportToHighestPop
 local serverStatsLabels = State.serverStatsLabels
 
 registerModule("Misc", "Server Options", 720, 50, false, false, nil, function(drawer)
+    UI.addSectionHeader(drawer, "Current server")
+    local rRegion = addInfoRowOption(drawer, "Region Location", "Loading...")
+    local rPing = addInfoRowOption(drawer, "Connection Ping", "--")
+    local rPlayers = addInfoRowOption(drawer, "Player Count Status", "--")
+    local rAge = addInfoRowOption(drawer, "Instance Uptime Age", "--")
+    serverStatsLabels.region = rRegion.Label; serverStatsLabels.ping = rPing.Label; serverStatsLabels.players = rPlayers.Label; serverStatsLabels.age = rAge.Label
     addButtonOption(drawer, "Rejoin Instance", function()
         local hasValidJob = type(game.JobId) == "string" and game.JobId ~= ""
         if hasValidJob and Utils.teleportToPlaceInstance then
@@ -49,11 +55,21 @@ registerModule("Misc", "Server Options", 720, 50, false, false, nil, function(dr
             end)
         end
     end)
-    addButtonOption(drawer, "Standard Server Hop", teleportToRandom)
+    UI.addSectionHeader(drawer, "Switch server")
     addButtonOption(drawer, "Join Random Server", teleportToRandom)
     addButtonOption(drawer, "Join Lowest Population", teleportToLowestPop)
     addButtonOption(drawer, "Join Highest Population", teleportToHighestPop)
-    addButtonOption(drawer, "Copy Server JobId", function() local setclip = setclipboard or writeclipboard or toclipboard or print; pcall(function() setclip(game.JobId) end); notify("Server JobId copied to clipboard!", Color3.fromRGB(50, 195, 75)) end)
-    local rRegion = addInfoRowOption(drawer, "Region Location", "Loading..."); local rPing = addInfoRowOption(drawer, "Connection Ping", "--"); local rPlayers = addInfoRowOption(drawer, "Player Count Status", "--"); local rAge = addInfoRowOption(drawer, "Instance Uptime Age", "--")
-    serverStatsLabels.region = rRegion.Label; serverStatsLabels.ping = rPing.Label; serverStatsLabels.players = rPlayers.Label; serverStatsLabels.age = rAge.Label
-end, true, 236, 356)
+    addButtonOption(drawer, "Copy Server JobId", function()
+        local write = setclipboard or writeclipboard or toclipboard
+        if not write or not game.JobId or game.JobId == "" then
+            notify("Server ID or clipboard unavailable", UI.PALETTE.TextMuted)
+            return
+        end
+        local ok, result = pcall(write, game.JobId)
+        if ok and result ~= false then
+            notify("Server ID copied", Color3.fromRGB(50, 195, 75))
+        else
+            notify("Clipboard unavailable", UI.PALETTE.TextMuted)
+        end
+    end)
+end, true, 310, 392)

@@ -44,7 +44,8 @@ end, false)
 if ESPSync then
     ESPSync:Register("ESPNames", function(val, source)
         if source ~= "ShowPlayerNamesModule" and UI.moduleButtons and UI.moduleButtons["Show Player Names"] and UI.moduleButtons["Show Player Names"].SetActive then
-            UI.moduleButtons["Show Player Names"].SetActive(val)
+            local item = UI.moduleButtons["Show Player Names"]
+            if item.SyncActive then item.SyncActive(val) else item.SetActive(val) end
         end
         if Utils and Utils.syncRobloxNametagVisibility then
             pcall(Utils.syncRobloxNametagVisibility)

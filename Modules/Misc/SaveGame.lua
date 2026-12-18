@@ -6,7 +6,11 @@ local notify = Utils.notify
 local registerModule = UI.registerModule
 local addButtonOption = UI.addButtonOption
 
+local busy, disposed = false, false
+Utils.registerCleanup("SaveGame", function() disposed = true end)
 local function runSaveGame(decompile)
+    if busy or disposed then return end
+    busy = true
     local modeText = decompile and " (Decompiled)" or ""
     notify("Initializing Save Game" .. modeText .. "...", Color3.fromRGB(218, 170, 42))
     task.spawn(function()
@@ -19,6 +23,7 @@ local function runSaveGame(decompile)
                 end
             end
 
+            if disposed then return end
             if type(SaveInstance) == "function" then
                 if decompile then
                     SaveInstance({Decompile = true, DecompileTimeout = 10})
@@ -30,6 +35,8 @@ local function runSaveGame(decompile)
             end
         end)
 
+        busy = false
+        if disposed then return end
         if success then
             notify("Save Game completed successfully!", Color3.fromRGB(50, 195, 75))
         else

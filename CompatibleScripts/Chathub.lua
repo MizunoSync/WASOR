@@ -1,3 +1,14 @@
+-- ChatHub transport settings. The project-wide pause still takes priority.
+local USE_SECURE_RPC = false
+local ENABLE_REMOTE_HISTORY = false
+local CLIENT_SENDS_UPDATED_AT = false
+
+-- Suspend standalone launches as well as the WASOR entry points.
+if not _G.VoidHub or not _G.VoidHub.State or _G.VoidHub.State.networkPaused ~= false then
+    if type(_G.ChatHub_Cleanup) == "function" then pcall(_G.ChatHub_Cleanup) end
+    return
+end
+
 if _G.ChatHub_Reloading then return end
 
 if _G.ChatHub_Loaded or _G.ChatHub_Running or _G.ChatHub_Cleanup then
@@ -24,8 +35,10 @@ end
 
 _G.ChatHub_Running = true
 
-local request = (http and http.request) or http_request or (syn and (syn.request or syn.request))
-if not request then
+local request = (type(http) == "table" and http.request) or http_request
+    or (type(syn) == "table" and syn.request) or request
+if type(request) ~= "function" then
+    _G.ChatHub_Running = false
     warn("Your executor does not support HTTP requests.")
     return
 end
@@ -84,9 +97,7 @@ local IsAdmin = false
 local IsSubAdmin = false
 local SelectedTarget = "none"
 
-local handledCommands = {}
-local lastChatTime = 0
-local lastTeleportTime = 0
+local lastChatTime = -math.huge
 local running = true
 local currentTab = "users"
 local soundEnabled = true
@@ -99,35 +110,95 @@ local cachedUserIds = {}
 local cachedUserExecutors = {}
 local cachedHistoryData = {}
 local userExecutorsHistory = {}
-local lastRenderedChatSignature = ""
 local pendingChatRedraw = false
-local cachedLastMessages = {}
+local Net = {
+    channels = {global={messages={}}, server={messages={}}},
+    online={}, offline={}, frames={}, jobs={}, blocked={}, failures={}, untilTime=0,
+    nextCount=0, nextHistory=0, offlineOffset=0, searchVersion=0,
+}
+function Net.spawn(fn)
+    if not running then return end
+    return task.spawn(function()
+        local thread = coroutine.running()
+        Net.jobs[thread] = true
+        local ok, err = pcall(fn)
+        Net.jobs[thread] = nil
+        if not ok and running then warn("[ChatHub] Background task failed") end
+    end)
+end
+
+-- One Supabase adapter. No request bodies, headers or credentials in logs.
+function Net.call(method, path, payload, prefer)
+    local route = path:match("^[^?]+")
+    local now = os.clock()
+    if not running then return nil, "closed" end
+    if now < Net.untilTime or now < (Net.blocked[route] or 0) then return nil, "retry later" end
+    local headers = {apikey=SUPABASE_KEY}
+    if prefer then headers.Prefer = prefer end
+    local args = {Url=SUPABASE_URL .. "/rest/v1/" .. path, Method=method, Headers=headers, Timeout=12}
+    if payload then
+        headers["Content-Type"] = "application/json"
+        args.Body = HttpService:JSONEncode(payload)
+    end
+    local ok, response = pcall(request, args)
+    if not running then return nil, "closed" end
+    local res = ok and type(response) == "table" and response or {}
+    local code
+    for _, k in ipairs({"StatusCode","Status","status_code","status"}) do
+        local n = tonumber(res[k])
+        if n and n >= 100 and n <= 599 then code=n; break end
+    end
+    local body = res.Body or res.body
+    if code and code >= 200 and code < 300 then
+        local data
+        if method == "HEAD" or (prefer and prefer:find("return=minimal",1,true)) then
+            data = true
+        elseif type(body)=="string" then
+            local decoded, value = pcall(HttpService.JSONDecode,HttpService,body)
+            if path=="rpc/delete_chat_message" and decoded then
+                if value==false or (type(value)=="table" and (value.success==false or value.error)) then return nil,"Denied" end
+                data=value==true or type(value)=="table"
+            elseif decoded and type(value)=="table" then data=value end
+        end
+        if data then
+            Net.failures[route], Net.blocked[route] = nil, nil
+            return data, nil, res.Headers or res.headers or {}
+        end
+    end
+    local n = math.min(6,(Net.failures[route] or 0)+1)
+    Net.failures[route]=n
+    local delay = math.min(300, 4 * 2^(n-1))
+    if code==402 then delay=900
+    elseif code==404 then delay=300
+    elseif code==401 or code==403 then delay=math.max(60,delay)
+    elseif code==429 then
+        local h = res.Headers or res.headers or {}
+        delay=math.max(delay,30,tonumber(h["Retry-After"] or h["retry-after"]) or 0)
+    end
+    local untilTime=os.clock()+delay
+    Net.blocked[route]=untilTime
+    if code==402 or code==429 then Net.untilTime=untilTime end
+    local reason=code and ("HTTP "..code) or "transport failure"
+    if code and code>=200 and code<300 then reason="invalid JSON" end
+    if n==1 then warn("[ChatHub] "..route.." / "..reason.." / retry in "..delay.."s") end
+    return nil,reason
+end
+
+function Net.channel()
+    return Net.channels[currentTab]
+end
+
 local lastUsersSignature = ""
 local pendingUsersRedraw = false
 local pendingHistoryRedraw = false
 local pendingOfflineUsers = {}
 local renderedOfflineIndex = 0
 local isRenderingOfflineBatch = false
-local OFFLINE_CHUNK_SIZE = 25
 
 local spectatingPlayer = nil
 local originalCameraSubject = nil
-local lastChatCount = 0
-local lastLoggedExecutor = ""
-local lastLoggedGame = ""
-local lastHistoryFetch = 0
-
-_G.CurrentTpTarget = "none"
-_G.CurrentActiveEffect = "none"
 
 local gameName = "Roblox Game"
-task.spawn(function()
-    pcall(function()
-        local info = MarketplaceService:GetProductInfo(PlaceId)
-        if info and info.Name then gameName = info.Name end
-    end)
-end)
-
 local CUI = {
     BAO_URL = "https://media.discordapp.net/stickers/1499067663496777729.png",
     BAO_PATHS = { "WASOR_Assets/bao_sticker.png", "WASOR-main/WASOR_Assets/bao_sticker.png", "WASOR/WASOR_Assets/bao_sticker.png" },
@@ -292,7 +363,7 @@ local function getExecutor()
     elseif genv.fluxus or genv.FLUXUS then return "Fluxus"
     end
 
-    return "Potassium"
+    return "Unknown"
 end
 local myExecutor = getExecutor()
 loadLocalExecHistory()
@@ -408,37 +479,24 @@ local function getBaoStickerAsset()
     return CUI.getAsset("bao", CUI.BAO_URL, CUI.BAO_PATHS)
 end
 
-task.spawn(function()
+Net.spawn(function()
     pcall(getBaoStickerAsset)
     pcall(CUI.getAsset, "carbon_bg", CUI.CARBON_URL, CUI.CARBON_PATHS)
 end)
 
-local function cleanUrlDecode(str)
-    str = string.gsub(str, "+", " ")
-    str = string.gsub(str, "%%(%x%x)", function(hex)
-        local n = tonumber(hex, 16)
-        if n then
-            return string.char(n)
-        end
-        return hex
-    end)
-    return str
-end
-
-local function parseIsoToUnix(isoStr)
-    if not isoStr or type(isoStr) ~= "string" then return 0 end
-    local year, month, day, hour, min, sec = isoStr:match("(%d+)-(%d+)-(%d+)[T ](%d+):(%d+):(%d+)")
-    if year then
-        return os.time({
-            year = tonumber(year),
-            month = tonumber(month),
-            day = tonumber(day),
-            hour = tonumber(hour),
-            min = tonumber(min),
-            sec = tonumber(sec)
-        })
+local function parseIsoToUnix(iso)
+    if type(iso) ~= "string" then return 0 end
+    local date, zone = iso:match("^(%d%d%d%d%-%d%d%-%d%d[T ]%d%d:%d%d:%d%d)(.*)$")
+    if not date then return 0 end
+    zone = zone:gsub("^%.%d+", "")
+    local delta = 0
+    if zone ~= "" and zone ~= "Z" and zone ~= "z" then
+        local sign,h,m = zone:match("^([+-])(%d%d):?(%d%d)$")
+        if not sign or tonumber(h)>23 or tonumber(m)>59 then return 0 end
+        delta = (sign=="-" and -1 or 1) * (tonumber(h)*3600 + tonumber(m)*60)
     end
-    return 0
+    local ok, value = pcall(DateTime.fromIsoDate, (date:gsub(" ", "T")).."Z")
+    return ok and value and value.UnixTimestamp - delta or 0
 end
 
 local function formatIsoToTime(isoStr)
@@ -456,8 +514,7 @@ end
 local function isUserOnline(isoStr)
     local userTime = parseIsoToUnix(isoStr)
     if userTime == 0 then return false end
-    local nowUtc = os.time(os.date("!*t"))
-    return math.abs(nowUtc - userTime) <= 45
+    return math.abs(os.time() - userTime) <= 90
 end
 
 local deletedMessageIds = {}
@@ -592,7 +649,7 @@ local function loadBetterFilter()
     return nil
 end
 
-task.spawn(function()
+Net.spawn(function()
     loadBetterFilter()
 end)
 
@@ -647,7 +704,7 @@ end
 
 local function playSound(soundId, volume)
     if not soundEnabled then return end
-    task.spawn(function()
+    Net.spawn(function()
         pcall(function()
             local s = Instance.new("Sound")
             s.SoundId = soundId
@@ -737,8 +794,8 @@ local function stopSpectate()
 end
 
 
+local VH = _G.VoidHub or (getgenv and getgenv().VoidHub) or (shared and shared.VoidHub)
 do
-    local VH = _G.VoidHub or (getgenv and getgenv().VoidHub) or (shared and shared.VoidHub)
     local isClassic = false
     if VH and VH.UI then
         if (VH.UI.themeColors and VH.UI.themeColors["Studio Classic"]) or (_G.WASOR_ScreenGui and _G.WASOR_ScreenGui:FindFirstChild("StudioTopRibbon")) then
@@ -810,6 +867,9 @@ do
     end
 end
 
+local Design = VH and VH.UI and VH.UI.Design
+if Design then Design.palette(HubTheme) end
+
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "ChatRoom"
 ScreenGui.ResetOnSpawn = false
@@ -822,7 +882,19 @@ if not ScreenGui.Parent then
     ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
 end
 
+-- Only update text when the outline style or its actual accent changes.
+CUI.outlineLabels = setmetatable({}, { __mode = "k" })
+function CUI.refreshOutlines(settings)
+    local mode = (settings and settings.UITextOutlineMode) or "Black Outline"
+    if mode == CUI.lastOutline and mode ~= "Match Theme" and mode ~= "Match Menu Theme" then return end
+    CUI.lastOutline = mode
+    for label in pairs(CUI.outlineLabels) do
+        if label.Parent then CUI.applyOutline(label) end
+    end
+end
+
 function CUI.applyOutline(obj)
+    if obj and (obj:IsA("TextLabel") or obj:IsA("TextButton")) then CUI.outlineLabels[obj] = true end
     if not obj or (not obj:IsA("TextLabel") and not obj:IsA("TextButton")) then return end
     local S = _G.VoidHub and _G.VoidHub.State and _G.VoidHub.State.S
     local mode = (S and S.UITextOutlineMode) or "Black Outline"
@@ -885,7 +957,7 @@ function CUI.attachCarbon(parent, yOffset, zIndex, imgTrans)
     img.Visible = false
     img.Parent = parent
     table.insert(CUI.carbonTargets, img)
-    task.spawn(function()
+    Net.spawn(function()
         local asset = CUI.getAsset("carbon_bg", CUI.CARBON_URL, CUI.CARBON_PATHS)
         if asset and img and img.Parent then
             img.Image = asset
@@ -953,11 +1025,14 @@ do
 end
 CUI.attachCarbon(WindowFrame, 28, 1, 0.03)
 
-do
-    local animScale = Instance.new("UIScale")
-    animScale.Name = "AnimScale"
-    animScale.Scale = 0.88
-    animScale.Parent = WindowFrame
+local animScale = Instance.new("UIScale")
+animScale.Name = "AnimScale"
+animScale.Parent = WindowFrame
+local function motionEnabled()
+    return not (VH and VH.State and VH.State.S and VH.State.S.UIAnimations == false)
+end
+if motionEnabled() then
+    animScale.Scale = 0.96
     TweenService:Create(animScale, TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {Scale = 1}):Play()
 end
 
@@ -990,6 +1065,7 @@ TitleBar.BorderSizePixel = 0
 TitleBar.ZIndex = 3
 TitleBar.ClipsDescendants = false
 TitleBar.Parent = WindowFrame
+if Design then Design.companion(WindowFrame, TitleBar, HubTheme, false) end
 do
     local titleCorner = Instance.new("UICorner", TitleBar)
     titleCorner.CornerRadius = UDim.new(0, 6)
@@ -1025,7 +1101,7 @@ do
     tt.Size = UDim2.new(0, 210, 1, 0)
     tt.Position = UDim2.new(0, 30, 0, 0)
     tt.BackgroundTransparency = 1
-    tt.Text = "WASOR Network Chat Hub v5.2"
+    tt.Text = "WASOR Network Chat Hub v5.5"
     tt.TextColor3 = Color3.fromRGB(255, 255, 255)
     tt.Font = HubTheme.fontBold
     tt.TextSize = 11
@@ -1043,6 +1119,7 @@ do
     pill.Parent = TitleBar
     Instance.new("UICorner", pill).CornerRadius = UDim.new(1, 0)
     local ps = Instance.new("UIStroke", pill)
+    ps.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     ps.Color = Color3.fromRGB(36, 38, 48)
     ps.Thickness = 1
 
@@ -1140,12 +1217,13 @@ ToastLabel.Parent = WindowFrame
 Instance.new("UICorner", ToastLabel).CornerRadius = UDim.new(0, 6)
 do
     local s = Instance.new("UIStroke", ToastLabel)
+    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     s.Color = Color3.fromRGB(60, 63, 72)
     s.Thickness = 1
 end
 
 local function showToast(message, color)
-    task.spawn(function()
+    Net.spawn(function()
         ToastLabel.Text = message
         ToastLabel.TextColor3 = color or Color3.fromRGB(255, 255, 255)
         ToastLabel.Visible = true
@@ -1368,6 +1446,7 @@ do
     c.Parent = UsersView
     Instance.new("UICorner", c).CornerRadius = UDim.new(0, 6)
     local s = Instance.new("UIStroke", c)
+    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     s.Color = Color3.fromRGB(36, 38, 50)
     s.Thickness = 1
 
@@ -1472,6 +1551,7 @@ do
     clrIcon.Parent = ClearAllBtn
     Instance.new("UICorner", ClearAllBtn).CornerRadius = UDim.new(0, 4)
     local cStroke = Instance.new("UIStroke", ClearAllBtn)
+    cStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     cStroke.Color = Color3.fromRGB(70, 32, 40)
     cStroke.Thickness = 1
 
@@ -1487,17 +1567,19 @@ do
     end)
 
     ClearAllBtn.MouseButton1Click:Connect(function()
-        for _, child in ipairs(ChatScrolling:GetChildren()) do
-            if child:IsA("Frame") then
-                child:Destroy()
-            end
-        end
-        ChatScrolling.CanvasSize = UDim2.new(0, 0, 0, 0)
+        local channel=Net.channel()
+        if not channel then return end
+        for _,message in ipairs(channel.messages) do deletedMessageIds[tostring(message.id)]=true end
+        table.clear(channel.messages)
+        for _,frame in pairs(Net.frames) do frame:Destroy() end
+        table.clear(Net.frames)
+        Net.scroller.CanvasSize = UDim2.fromOffset(0,0)
         showToast("Chat cleared!", HubTheme.accent)
     end)
 end
 
 local ChatScrolling = Instance.new("ScrollingFrame")
+Net.scroller = ChatScrolling
 ChatScrolling.Size = UDim2.new(1, 0, 1, -96)
 ChatScrolling.Position = UDim2.new(0, 0, 0, 30)
 ChatScrolling.BackgroundTransparency = 1
@@ -1680,6 +1762,7 @@ do
     Instance.new("UIPadding", TextBox).PaddingLeft = UDim.new(0, 10)
     Instance.new("UICorner", TextBox).CornerRadius = UDim.new(0, 4)
     local tbStroke = Instance.new("UIStroke", TextBox)
+    tbStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     tbStroke.Color = Color3.fromRGB(42, 42, 50)
     tbStroke.Thickness = 1
 
@@ -1709,6 +1792,7 @@ do
     Instance.new("UICorner", SendBtn).CornerRadius = UDim.new(0, 4)
 
     local sendBorder = Instance.new("UIStroke", SendBtn)
+    sendBorder.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     sendBorder.Color = Color3.fromRGB(130, 245, 175)
     sendBorder.Transparency = 0.65
     sendBorder.Thickness = 1
@@ -2909,7 +2993,7 @@ selectTab = function(tab)
         activeBtn = ChannelUsers
         UsersView.Visible = true
         if pendingUsersRedraw or lastUsersSignature == "" then
-            refreshUIList(cachedUsersData)
+            refreshUIList(searchQuery~="" and Net.results or cachedUsersData)
         end
         if fetchUsers then fetchUsers(true) end
     elseif tab == "server" then
@@ -2919,9 +3003,7 @@ selectTab = function(tab)
         ChatChannelDesc.Text = "Local server chat • Job: " .. string.sub(JobId, 1, 8) .. "..."
         ChatView.Visible = true
         pendingChatRedraw = true
-        if cachedLastMessages and #cachedLastMessages > 0 then
-            refreshChatUI(cachedLastMessages, cachedAdminPool)
-        end
+        refreshChatUI(Net.channel().messages, cachedAdminPool)
         if fetchChat then fetchChat(true) end
     elseif tab == "global" then
         activeBtn = ChannelGlobalChat
@@ -2930,14 +3012,12 @@ selectTab = function(tab)
         ChatChannelDesc.Text = "Cross-game network communication"
         ChatView.Visible = true
         pendingChatRedraw = true
-        if cachedLastMessages and #cachedLastMessages > 0 then
-            refreshChatUI(cachedLastMessages, cachedAdminPool)
-        end
+        refreshChatUI(Net.channel().messages, cachedAdminPool)
         if fetchChat then fetchChat(true) end
     elseif tab == "history" then
         activeBtn = ChannelHistory
         HistoryView.Visible = true
-        refreshHistoryUI(cachedHistoryData, cachedUsersData)
+        if Net.history then Net.history() end
     elseif tab == "exec" then
         activeBtn = ChannelExecPanel
         ExecPanelFrame.Visible = true
@@ -3206,7 +3286,6 @@ end
 
 refreshUIList = function(data)
     if not data then return end
-    cachedUsersData = data
     if not WindowFrame.Visible or currentTab ~= "users" then
         pendingUsersRedraw = true
         return
@@ -3236,7 +3315,14 @@ refreshUIList = function(data)
         end
     end
 
-    local sig = #onlineList .. "_" .. #offlineList .. "_" .. searchQuery .. "_" .. tostring(IsAdmin or IsSubAdmin)
+    local keys={searchQuery,tostring(IsAdmin or IsSubAdmin),tostring(Net.total),tostring(Net.onlineCount),tostring(Net.offlineDone)}
+    for _,list in ipairs({onlineList,offlineList}) do
+        table.insert(keys,tostring(#list))
+        for _,u in ipairs(list) do
+            table.insert(keys,table.concat({u.username,tostring(u.executor),tostring(u.current_game),tostring(u.job_id),tostring(u.is_admin),tostring(u.is_sub_admin)},"/"))
+        end
+    end
+    local sig=table.concat(keys,"|")
     if sig == lastUsersSignature and not pendingUsersRedraw then
         return
     end
@@ -3246,10 +3332,13 @@ refreshUIList = function(data)
     for _, child in ipairs(UsersScroller:GetChildren()) do if child:IsA("Frame") then child:Destroy() end end
     for _, child in ipairs(TargetScroller:GetChildren()) do if child:IsA("TextButton") then child:Destroy() end end
 
-    OnlineCounterText.Text = string.format("🟢 %d Online • %d Total", #onlineList, #onlineList + #offlineList)
+    if Net.more then Net.more:Destroy(); Net.more=nil end
+    local online=Net.onlineCount or #onlineList
+    OnlineCounterText.Text = searchQuery~="" and (tostring(#onlineList+#offlineList).." matches")
+        or string.format("● %d Online • %s Total", online, tostring(Net.total or "—"))
     local usersLbl = ChannelUsers and ChannelUsers:FindFirstChild("TabLabel")
     if usersLbl then
-        usersLbl.Text = string.format("users-network (%d)", #onlineList)
+        usersLbl.Text = string.format("users-network (%d)", online)
     end
 
     createCategoryHeader("Online Network — " .. #onlineList, HubTheme.green)
@@ -3293,96 +3382,75 @@ refreshUIList = function(data)
     if #offlineList > 0 then
         local offlineTitle = (IsAdmin or IsSubAdmin) and ("Offline Registry (Admin History) — " .. #offlineList) or ("Offline Registry — " .. #offlineList)
         createCategoryHeader(offlineTitle, Color3.fromRGB(110, 115, 122))
-        loadNextOfflineBatch(OFFLINE_CHUNK_SIZE)
+        loadNextOfflineBatch(#offlineList)
+    end
+    if searchQuery=="" and not Net.offlineDone and (not Net.total or Net.total>(Net.onlineCount or #onlineList)+Net.offlineOffset) then
+        local more=Instance.new("TextButton")
+        more.Name="OfflinePage"
+        more.Size=UDim2.new(1,-10,0,32)
+        more.BackgroundColor3=HubTheme.cardBg
+        more.BorderSizePixel=0
+        more.TextColor3=Color3.fromRGB(217,220,230)
+        more.Font=HubTheme.fontSemibold
+        more.TextSize=12
+        more.Text="Load Offline Users"
+        more.LayoutOrder=1000000
+        more.Parent=UsersScroller
+        Instance.new("UICorner",more).CornerRadius=UDim.new(0,4)
+        more.Activated:Connect(function()
+            if not Net.queuedOffline then fetchUsers(true,true) end
+        end)
+        Net.more=more
     end
 end
 
 SearchBox:GetPropertyChangedSignal("Text"):Connect(function()
-    searchQuery = SearchBox.Text
-    pendingUsersRedraw = true
-    refreshUIList(cachedUsersData)
-end)
-
-SearchClearBtn.MouseButton1Click:Connect(function()
-    SearchBox.Text = ""
-    searchQuery = ""
-    pendingUsersRedraw = true
-    refreshUIList(cachedUsersData)
-end)
-
-UsersScroller:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
-    if not WindowFrame.Visible or currentTab ~= "users" then return end
-    if renderedOfflineIndex < #pendingOfflineUsers and not isRenderingOfflineBatch then
-        local currentY = UsersScroller.CanvasPosition.Y
-        local visibleY = UsersScroller.AbsoluteWindowSize.Y
-        local totalY = UsersScroller.CanvasSize.Y.Offset
-        if currentY + visibleY >= totalY - 350 then
-            loadNextOfflineBatch(OFFLINE_CHUNK_SIZE)
-        end
+    searchQuery=SearchBox.Text:match("^%s*(.-)%s*$")
+    Net.searchVersion+=1
+    local version=Net.searchVersion
+    pendingUsersRedraw=true
+    Net.searchPending=searchQuery~=""
+    Net.results={}
+    if not Net.searchPending then
+        refreshUIList(cachedUsersData)
+        fetchUsers(true)
+        return
     end
-end)
-
-task.spawn(function()
-    while running do
-        task.wait(0.25)
-        if WindowFrame.Visible and currentTab == "users" then
-            if renderedOfflineIndex < #pendingOfflineUsers and not isRenderingOfflineBatch then
-                loadNextOfflineBatch(15)
-            end
+    Net.spawn(function()
+        task.wait(0.6)
+        if running and version==Net.searchVersion then
+            Net.searchPending=false
+            fetchUsers(true)
         end
-    end
+    end)
 end)
+SearchClearBtn.MouseButton1Click:Connect(function() SearchBox.Text="" end)
 
 refreshChatUI = function(messages, adminPool)
     if not messages then return end
-    cachedLastMessages = messages
     cachedAdminPool = adminPool or cachedAdminPool
-
-    local hasMention = false
-    for _, msg in ipairs(messages) do
-        local msgKey = tostring(msg.id or (tostring(msg.username or "") .. "_" .. tostring(msg.created_at or "") .. "_" .. tostring(msg.message or "")))
-        if deletedMessageIds[msgKey] or (msg.id and deletedMessageIds[tostring(msg.id)]) then
-            continue
-        end
-        local uName = tostring(msg.username or "Unknown")
-        local displayMsg = sanitizeText(msg.message)
-        local isMentioned = string.find(string.lower(displayMsg), "@" .. string.lower(Username), 1, true) ~= nil
-        if isMentioned and uName ~= Username then hasMention = true end
-    end
-
-    if #messages > lastChatCount and lastChatCount > 0 then
-        if soundEnabled then
-            if hasMention then
-                playSound("rbxassetid://9114223177", 0.6)
-            else
-                playSound("rbxassetid://6895079853", 0.35)
-            end
-        end
-    end
-    lastChatCount = #messages
-
     if not WindowFrame.Visible or (currentTab ~= "server" and currentTab ~= "global") then
         pendingChatRedraw = true
         return
     end
 
-    local lastMsgId = ""
-    if #messages > 0 then
-        local lm = messages[#messages]
-        lastMsgId = tostring(lm.id or lm.created_at or "")
+    local changed = Net.renderedChannel ~= currentTab
+    local scrollEnd = changed or ChatScrolling.AbsoluteCanvasSize.Y - ChatScrolling.AbsoluteWindowSize.Y - ChatScrolling.CanvasPosition.Y < 36
+    local keep = {}
+    for _, msg in ipairs(messages) do keep[tostring(msg.id)] = true end
+    for key, frame in pairs(Net.frames) do
+        if changed or not keep[key] or deletedMessageIds[key] or not frame.Parent then
+            frame:Destroy()
+            Net.frames[key] = nil
+        end
     end
-    local chatSig = currentTab .. "_" .. #messages .. "_" .. lastMsgId
-    if chatSig == lastRenderedChatSignature and not pendingChatRedraw then
-        return
-    end
-    lastRenderedChatSignature = chatSig
+    Net.renderedChannel = currentTab
     pendingChatRedraw = false
-
-    for _, child in ipairs(ChatScrolling:GetChildren()) do if child:IsA("Frame") then child:Destroy() end end
+    local hasMention, added = false, false
 
     for _, msg in ipairs(messages) do
         local msgKey = tostring(msg.id or (tostring(msg.username or "") .. "_" .. tostring(msg.created_at or "") .. "_" .. tostring(msg.message or "")))
-        if deletedMessageIds[msgKey] or (msg.id and deletedMessageIds[tostring(msg.id)]) then
+        if Net.frames[msgKey] or deletedMessageIds[msgKey] then
             continue
         end
         local uName = tostring(msg.username or "Unknown")
@@ -3409,6 +3477,8 @@ refreshChatUI = function(messages, adminPool)
         MsgFrame.BackgroundTransparency = isMentioned and 0.28 or 0.56
         MsgFrame.BorderSizePixel = 0
         MsgFrame.Parent = ChatScrolling
+        Net.frames[msgKey] = MsgFrame
+        added = true
         Instance.new("UICorner", MsgFrame).CornerRadius = UDim.new(0, 6)
         local ms = Instance.new("UIStroke", MsgFrame)
         ms.Color = isMentioned and HubTheme.yellow or Color3.fromRGB(30, 32, 44)
@@ -3619,22 +3689,22 @@ refreshChatUI = function(messages, adminPool)
         end)
 
         DelBtn.MouseButton1Click:Connect(function()
-            deletedMessageIds[msgKey] = true
-            if msg.id then
-                deletedMessageIds[tostring(msg.id)] = true
-                task.spawn(function()
-                    pcall(function()
-                        request({
-                            Url = SUPABASE_URL .. "/rest/v1/executor_chat?id=eq." .. tostring(msg.id),
-                            Method = "DELETE",
-                            Headers = {
-                                ["apikey"] = SUPABASE_KEY,
-                                ["Authorization"] = "Bearer " .. SUPABASE_KEY
-                            }
-                        })
-                    end)
-                end)
+            if Net.deleting then return end
+            local admin = (IsAdmin or IsSubAdmin) and ADMIN_KEY ~= "" and msg.id ~= nil
+            if admin then
+                Net.deleting = true
+                local ok,reason = Net.call("POST","rpc/delete_chat_message",{
+                    p_admin_key=ADMIN_KEY, p_sender_user_id=UserId, p_message_id=msg.id
+                })
+                Net.deleting = false
+                if not running then return end
+                if not ok then
+                    showToast("Delete failed: "..tostring(reason),HubTheme.red)
+                    return
+                end
             end
+            deletedMessageIds[msgKey] = true
+            Net.frames[msgKey] = nil
             MsgFrame:Destroy()
             pcall(function()
                 local l = ChatScrolling:FindFirstChildOfClass("UIListLayout")
@@ -3642,7 +3712,7 @@ refreshChatUI = function(messages, adminPool)
                     ChatScrolling.CanvasSize = UDim2.new(0, 0, 0, l.AbsoluteContentSize.Y + 8)
                 end
             end)
-            showToast("Message deleted!", HubTheme.accent)
+            showToast(admin and "Message deleted" or "Hidden locally", HubTheme.accent)
         end)
 
         -- Parse reply header if present: [reply:@user:snippet] body
@@ -3736,89 +3806,56 @@ refreshChatUI = function(messages, adminPool)
         end
     end
 
+    if added and not changed and soundEnabled then
+        playSound(hasMention and "rbxassetid://9114223177" or "rbxassetid://6895079853", hasMention and 0.6 or 0.35)
+    end
+    if not scrollEnd or not added then return end
     task.defer(function()
-        if ChatScrolling and ChatScrolling.Parent then
+        if running and ChatScrolling and ChatScrolling.Parent then
             ChatScrolling.CanvasPosition = Vector2.new(0, math.max(0, ChatScrolling.CanvasSize.Y.Offset - ChatScrolling.AbsoluteSize.Y))
         end
     end)
 end
 
 local function updatePresence()
-    if not running then return end
-    pcall(function()
-        request({
-            Url = SUPABASE_URL .. "/rest/v1/executor_sync?on_conflict=username",
-            Method = "POST",
-            Headers = {
-                ["apikey"] = SUPABASE_KEY,
-                ["Authorization"] = "Bearer " .. SUPABASE_KEY,
-                ["Content-Type"] = "application/json",
-                ["Prefer"] = "resolution=merge-duplicates"
-            },
-            Body = HttpService:JSONEncode({
-                user_id = UserId,
-                username = Username,
-                job_id = JobId,
-                place_id = PlaceId,
-                current_game = gameName,
-                executor = myExecutor,
-                updated_at = os.date("!%Y-%m-%dT%H:%M:%SZ"),
-                teleport_target = _G.CurrentTpTarget,
-                active_effect = _G.CurrentActiveEffect
-            })
-        })
-    end)
+    local data = {user_id=UserId, username=Username, job_id=JobId, place_id=PlaceId, current_game=gameName, executor=myExecutor}
+    if CLIENT_SENDS_UPDATED_AT then data.updated_at=os.date("!%Y-%m-%dT%H:%M:%SZ") end
+    Net.call("POST","executor_sync?on_conflict=username",data,"resolution=merge-duplicates,return=minimal")
 end
 
-local function logExecutorHistory()
-    if not running then return end
-    if myExecutor == lastLoggedExecutor and gameName == lastLoggedGame then return end
-    lastLoggedExecutor = myExecutor
-    lastLoggedGame = gameName
-
-    pcall(function()
-        request({
-            Url = SUPABASE_URL .. "/rest/v1/executor_history",
-            Method = "POST",
-            Headers = {
-                ["apikey"] = SUPABASE_KEY,
-                ["Authorization"] = "Bearer " .. SUPABASE_KEY,
-                ["Content-Type"] = "application/json",
-                ["Prefer"] = "return=minimal"
-            },
-            Body = HttpService:JSONEncode({
-                user_id = UserId,
-                username = Username,
-                executor = myExecutor,
-                current_game = gameName,
-                place_id = PlaceId,
-                job_id = JobId,
-                logged_at = os.date("!%Y-%m-%dT%H:%M:%SZ")
-            })
-        })
-    end)
-end
-
-local function fetchExecutorHistory()
-    if not running then return nil end
-    local res = nil
-    pcall(function()
-        res = request({
-            Url = SUPABASE_URL .. "/rest/v1/executor_history?order=logged_at.desc&limit=100",
-            Method = "GET",
-            Headers = { ["apikey"] = SUPABASE_KEY, ["Authorization"] = "Bearer " .. SUPABASE_KEY }
-        })
-    end)
-    if res and res.StatusCode == 200 then
-        local s, data = pcall(function() return HttpService:JSONDecode(res.Body) end)
-        if s and type(data) == "table" and #data > 0 then
-            return data
+function Net.history()
+    if Net.historyBusy or not Net.visible() or currentTab~="history" then return end
+    Net.historyBusy=true
+    Net.spawn(function()
+        if ENABLE_REMOTE_HISTORY and os.clock()>=Net.nextHistory then
+            Net.nextHistory=os.clock()+60
+            local result=Net.call("GET","executor_history?select=user_id,username,executor,current_game,logged_at&order=logged_at.desc&limit=50")
+            if result then cachedHistoryData=result end
+        elseif not ENABLE_REMOTE_HISTORY then
+            cachedHistoryData={}
+            local active={}
+            for _,user in ipairs(Net.online) do
+                if user.username then active[user.username]=user end
+            end
+            for name,counts in pairs(userExecutorsHistory) do
+                for executor,count in pairs(counts) do
+                    local user=active[name]
+                    table.insert(cachedHistoryData,{username=name,user_id=cachedUserIds[name] or (user and user.user_id),
+                        executor=executor,count=count,current_game=user and user.current_game,logged_at=user and user.updated_at})
+                end
+            end
+            table.sort(cachedHistoryData,function(a,b)
+                if a.username==b.username then return a.executor<b.executor end
+                return a.username<b.username
+            end)
         end
-    end
-    return nil
+        Net.historyBusy=false
+        if running and WindowFrame.Visible and currentTab=="history" then refreshHistoryUI(cachedHistoryData,cachedUsersData) end
+    end)
 end
 
 sendChatMessage = function(text)
+    if not running or not Net.channel() then return end
     if activeReply and activeReply.username then
         text = string.format("[reply:@%s:%s] %s", activeReply.username, activeReply.snippet, text)
         cancelReplying()
@@ -3838,189 +3875,184 @@ sendChatMessage = function(text)
     local targetPayload = { username = Username, message = cleanMsg }
     if currentTab == "server" then targetPayload.job_id = JobId end
 
-    task.spawn(function()
-        pcall(function()
-            request({
-                Url = SUPABASE_URL .. "/rest/v1/executor_chat",
-                Method = "POST",
-                Headers = { ["apikey"] = SUPABASE_KEY, ["Authorization"] = "Bearer " .. SUPABASE_KEY, ["Content-Type"] = "application/json" },
-                Body = HttpService:JSONEncode(targetPayload)
-            })
-        end)
-        task.wait(0.12)
-        if fetchChat then fetchChat(true) end
+    local channel=currentTab
+    Net.spawn(function()
+        local ok,reason=Net.call("POST","executor_chat",targetPayload,"return=minimal")
+        if not running then return end
+        if not ok then showToast("Send failed: "..reason,HubTheme.red)
+        elseif channel==currentTab then fetchChat(true) end
     end)
 end
 
+function Net.visible()
+    return running and WindowFrame.Visible and BodyFrame.Visible and ScreenGui.Enabled
+end
+
+-- Incremental chat, with one independent cursor per channel.
 fetchChat = function(force)
-    if not running then return end
-    if isFetchingChat and not force then return end
-    isFetchingChat = true
-
-    task.spawn(function()
-        local queryFilter = (currentTab == "global") and "job_id=is.null" or "job_id=eq." .. JobId
-        local resChat = nil
-        pcall(function()
-            resChat = request({
-                Url = SUPABASE_URL .. "/rest/v1/executor_chat?" .. queryFilter .. "&order=created_at.desc&limit=35",
-                Method = "GET",
-                Headers = { ["apikey"] = SUPABASE_KEY, ["Authorization"] = "Bearer " .. SUPABASE_KEY }
-            })
-        end)
-        isFetchingChat = false
-
-        if resChat and resChat.StatusCode == 200 then
-            local success, msgs = pcall(function() return HttpService:JSONDecode(resChat.Body) end)
-            if success and type(msgs) == "table" then
-                local orderedMsgs = {}
-                for i = #msgs, 1, -1 do table.insert(orderedMsgs, msgs[i]) end
-                refreshChatUI(orderedMsgs, cachedAdminPool)
+    local channel=Net.channel()
+    if not channel or not Net.visible() then return end
+    if not force and os.clock()<(channel.nextPoll or 0) then return end
+    if isFetchingChat then
+        if force then Net.queuedChatRefresh=true end
+        return
+    end
+    local name=currentTab
+    channel.nextPoll=os.clock()+3
+    isFetchingChat=true
+    Net.spawn(function()
+        local ok=pcall(function()
+            local filter=name=="global" and "job_id=is.null" or "job_id=eq."..HttpService:UrlEncode(JobId)
+            local order=channel.lastChatId and ("&id=gt."..channel.lastChatId.."&order=id.asc") or "&order=id.desc"
+            local batch=Net.call("GET","executor_chat?select=id,username,message,created_at&"..filter..order.."&limit=25")
+            if not batch or #batch==0 or not running then return end
+            local initial=not channel.lastChatId
+            for i=1,#batch do
+                local msg=batch[initial and #batch+1-i or i]
+                local id=tonumber(msg.id)
+                if id and id>(channel.lastChatId or -1) and type(msg.message)=="string" then
+                    channel.lastChatId=id
+                    table.insert(channel.messages,msg)
+                end
             end
+            while #channel.messages>150 do table.remove(channel.messages,1) end
+            if name==currentTab and Net.visible() then refreshChatUI(channel.messages,cachedAdminPool) end
+        end)
+        isFetchingChat=false
+        if not ok and running then warn("[ChatHub] Invalid chat response") end
+        if Net.queuedChatRefresh then
+            Net.queuedChatRefresh=false
+            task.defer(fetchChat,true)
         end
     end)
 end
 
-fetchUsers = function(force)
-    if not running then return end
-    if isFetchingUsers and not force then return end
-    isFetchingUsers = true
+-- Directory snapshots contain data only. Never run commands from a response.
+Net.columns="user_id,username,executor,is_admin,is_sub_admin,current_game,job_id,place_id,updated_at"
+function Net.onlineUsers()
+    local result={}
+    for _,u in ipairs(Net.online) do
+        if isUserOnline(u.updated_at) then table.insert(result,table.clone(u)) end
+    end
+    return result
+end
+_G.ChatHub_GetOnlineUsers=Net.onlineUsers
+if VH then VH.getCachedNetworkUsers=Net.onlineUsers end
 
-    task.spawn(function()
-        local allUsers = {}
-        local pageSize = 3000
-        local offset = 0
-        local fetchSuccess = false
+function Net.searchFilter(q)
+    local safe=q:gsub("[%c%%%*(),%.:;\\\"]"," "):gsub("%s+"," "):match("^%s*(.-)%s*$")
+    if safe=="" then return nil end
+    local term="ilike.*"..HttpService:UrlEncode((safe:gsub("_","\\_"))).."*"
+    return "&or=(username."..term..",current_game."..term..",executor."..term..")&limit=20"
+end
 
-        while running do
-            local resUser = nil
-            local ok, err = pcall(function()
-                resUser = request({
-                    Url = string.format(
-                        "%s/rest/v1/executor_sync?select=user_id,username,executor,teleport_target,active_effect,is_admin,is_sub_admin,current_game,job_id,place_id,updated_at&order=updated_at.desc&limit=%d&offset=%d",
-                        SUPABASE_URL,
-                        pageSize,
-                        offset
-                    ),
-                    Method = "GET",
-                    Headers = {
-                        ["apikey"] = SUPABASE_KEY,
-                        ["Authorization"] = "Bearer " .. SUPABASE_KEY
-                    }
-                })
-            end)
+function Net.page(query,offline)
+    local base="executor_sync?select="..Net.columns.."&order=updated_at.desc,user_id.asc"
+    if query~="" then
+        local filter=Net.searchFilter(query)
+        if not filter then return {} end
+        return Net.call("GET",base..filter)
+    end
+    local cutoff=HttpService:UrlEncode(os.date("!%Y-%m-%dT%H:%M:%SZ",os.time()-90))
+    if offline then
+        Net.offlineCutoff=Net.offlineCutoff or cutoff
+        return Net.call("GET",base.."&updated_at=lt."..Net.offlineCutoff.."&limit=25&offset="..Net.offlineOffset)
+    end
+    if USE_SECURE_RPC then
+        local result,err=Net.call("POST","rpc/get_network_snapshot",{p_username=Username})
+        if not result then return nil,err end
+        local snap=result[1] or result
+        if type(snap.online_users)~="table" then return nil,"invalid snapshot" end
+        Net.total,Net.onlineCount=tonumber(snap.total_count),tonumber(snap.online_count)
+        return snap.online_users
+    end
+    local rows,reason,headers=Net.call("GET",base.."&updated_at=gte."..cutoff.."&limit=200",nil,"count=exact")
+    if not rows then return nil,reason end
+    local range=headers["Content-Range"] or headers["content-range"] or ""
+    Net.onlineCount=tonumber(range:match("/(%d+)$")) or #rows
+    if os.clock()>=Net.nextCount then
+        Net.nextCount=os.clock()+60
+        local _,_,h=Net.call("HEAD","executor_sync?select=user_id&limit=0",nil,"count=exact")
+        if h then Net.total=tonumber((h["Content-Range"] or h["content-range"] or ""):match("/(%d+)$")) or Net.total end
+    end
+    return rows
+end
 
-            if ok and resUser and resUser.StatusCode == 200 then
-                local success, batch = pcall(function()
-                    return HttpService:JSONDecode(resUser.Body)
-                end)
-                if success and type(batch) == "table" then
-                    fetchSuccess = true
-                    for _, u in ipairs(batch) do
-                        table.insert(allUsers, u)
-                    end
-                    if #batch < pageSize then
-                        break
-                    end
-                    offset = offset + pageSize
-                    task.wait(0.15)
-                else
-                    warn("[ChatHub] Falha ao decodificar JSON de usuários.")
-                    break
-                end
-            else
-                warn("[ChatHub] Falha na requisição de usuários (offset=" .. offset .. "): " .. tostring(resUser and resUser.StatusCode or err))
-                break
-            end
+function Net.publish(rows,query,offline)
+    for _,u in ipairs(rows) do
+        if type(u)~="table" or type(u.username)~="string" or u.username=="" then return end
+    end
+    if query~="" then
+        Net.results=rows
+    elseif offline then
+        Net.offlineOffset+=#rows
+        Net.offlineDone=#rows<25
+        for _,u in ipairs(rows) do table.insert(Net.offline,u) end
+    else
+        Net.online=rows
+        local previous=cachedUserExecutors
+        cachedAdminPool={}
+        IsAdmin,IsSubAdmin=false,false
+        local dirty=false
+        for _,u in ipairs(rows) do
+            local ex=sanitizeExecutor(u.executor)
+            if ex and ex~=previous[u.username] then trackUserExecutor(u.username,ex); dirty=true end
+            cachedUserExecutors[u.username]=ex
+            if u.user_id then cachedUserIds[u.username]=u.user_id end
+            if u.is_admin==true or u.is_sub_admin==true then cachedAdminPool[u.username]=true end
+            if tostring(u.user_id)==tostring(UserId) then IsAdmin,IsSubAdmin=u.is_admin==true,u.is_sub_admin==true end
         end
+        if dirty then saveLocalExecHistory() end
+        local showAdmin=(IsAdmin or IsSubAdmin) and ADMIN_KEY~=""
+        ChannelExecPanel.Visible,CatAdmin.Visible=showAdmin,showAdmin
+        if VH and VH.forceRefreshNetworkUsers then pcall(VH.forceRefreshNetworkUsers) end
+    end
+    local merged=table.clone(Net.online)
+    local seen={}
+    for _,u in ipairs(merged) do seen[u.username]=true end
+    for _,u in ipairs(Net.offline) do
+        if not seen[u.username] then
+            seen[u.username]=true
+            table.insert(merged,u)
+        end
+    end
+    cachedUsersData=merged
+    if currentTab=="users" and WindowFrame.Visible then
+        refreshUIList(query~="" and Net.results or merged)
+    else pendingUsersRedraw=true end
+end
 
-        isFetchingUsers = false
-
-        local adminPool = {}
-        if fetchSuccess then
-            local users = allUsers
-            for _, u in ipairs(users) do
-                if u.user_id then cachedUserIds[u.username] = u.user_id end
-                if u.executor then
-                    local cleanEx = sanitizeExecutor(u.executor)
-                    cachedUserExecutors[u.username] = cleanEx
-                    if u.username then trackUserExecutor(u.username, cleanEx) end
-                end
-                if u.is_admin == true or u.is_sub_admin == true then
-                    adminPool[u.username] = true
-                end
-                if u.user_id == UserId or u.username == Username then
-                    IsAdmin = (u.is_admin == true)
-                    IsSubAdmin = (u.is_sub_admin == true)
-                    local canAccessExec = (IsAdmin or IsSubAdmin) and (ADMIN_KEY ~= "")
-                    ChannelExecPanel.Visible = canAccessExec
-                    CatAdmin.Visible = canAccessExec
-                end
+fetchUsers = function(force,offline)
+    if not Net.visible() or currentTab~="users" or Net.searchPending then return end
+    if offline and Net.offlineBusy then return end
+    if isFetchingUsers then
+        if force then Net.queuedUsersRefresh=true end
+        if offline then Net.queuedOffline=true end
+        return
+    end
+    local query,version=searchQuery,Net.searchVersion
+    if query~="" and not force then return end
+    if offline and (query~="" or Net.offlineDone) then return end
+    if query=="" and not offline then Net.nextUsers=os.clock()+28 end
+    isFetchingUsers=true
+    Net.offlineBusy=offline==true
+    Net.spawn(function()
+        local ok=pcall(function()
+            local rows,reason=Net.page(query,offline)
+            if not running or version~=Net.searchVersion then return end
+            if rows then Net.publish(rows,query,offline)
+            elseif currentTab=="users" and WindowFrame.Visible then
+                OnlineCounterText.Text="Cached  /  "..tostring(reason)
+                pendingUsersRedraw=true
             end
-            cachedUserExecutors[Username] = myExecutor
-            cachedAdminPool = adminPool
-            cachedUsersData = users
-            if WindowFrame.Visible and currentTab == "users" then
-                refreshUIList(users)
-            else
-                pendingUsersRedraw = true
-            end
-
-            for _, user in ipairs(users) do
-                if user.teleport_target ~= "none" and (user.teleport_target == Username or user.teleport_target == "all") then
-                    if tick() - lastTeleportTime > 5 then
-                        if user.is_admin == true or user.is_sub_admin == true then
-                            lastTeleportTime = tick()
-                            safeTeleportToInstance(user.place_id, user.job_id)
-                        end
-                    end
-                end
-
-                if user.active_effect and user.active_effect ~= "none" then
-                    local delimiterIndex = string.find(user.active_effect, "||PAYLOAD||")
-                    if delimiterIndex then
-                        local headerPart = string.sub(user.active_effect, 1, delimiterIndex - 1)
-                        local payloadPart = string.sub(user.active_effect, delimiterIndex + 11)
-
-                        local cmdData = string.split(headerPart, ":")
-                        local action = cmdData[1]
-                        local target = cmdData[2]
-                        local uniqueHash = cmdData[3]
-
-                        if uniqueHash and not handledCommands[uniqueHash] then
-                            if user.is_admin == true or user.is_sub_admin == true then
-                                handledCommands[uniqueHash] = true
-                                if action == "runcode" and (target == Username or target == "all") then
-                                    local decodedCode = cleanUrlDecode(payloadPart)
-                                    local executable, execError = loadstring(decodedCode)
-                                    if executable then
-                                        task.spawn(executable)
-                                    else
-                                        warn("Execution String Error: " .. tostring(execError))
-                                    end
-                                end
-                            end
-                        end
-                    else
-                        local cmdData = string.split(user.active_effect, ":")
-                        local action = cmdData[1]
-                        local target = cmdData[2]
-                        local uniqueHash = cmdData[3]
-
-                        if uniqueHash and not handledCommands[uniqueHash] then
-                            if user.is_admin == true or user.is_sub_admin == true then
-                                handledCommands[uniqueHash] = true
-                                if action == "kill" or action == "explode" then
-                                    if target == Username or target == "all" then
-                                        runLocalExplosionEffect(Username)
-                                    else
-                                        runLocalExplosionEffect(target)
-                                    end
-                                end
-                            end
-                        end
-                    end
-                end
-            end
+        end)
+        isFetchingUsers=false
+        Net.offlineBusy=false
+        if not ok and running then warn("[ChatHub] Directory update failed") end
+        if Net.queuedUsersRefresh or Net.queuedOffline then
+            local nextOffline=Net.queuedOffline and query==searchQuery
+            Net.queuedUsersRefresh,Net.queuedOffline=false,false
+            task.defer(fetchUsers,true,nextOffline)
         end
     end)
 end
@@ -4042,178 +4074,96 @@ SendBtn.MouseButton1Click:Connect(function()
     handleSendMessage()
 end)
 
-BringBtn.MouseButton1Click:Connect(function()
-    if (IsAdmin or IsSubAdmin) and ADMIN_KEY ~= "" and SelectedTarget ~= "none" then
-        _G.CurrentTpTarget = SelectedTarget
-        updatePresence()
-        showToast("Dispatched Bring target: " .. SelectedTarget, HubTheme.accent)
-        task.delay(3, function()
-            if _G.CurrentTpTarget == SelectedTarget then
-                _G.CurrentTpTarget = "none"
-                updatePresence()
+-- This client has no remote execution or forced player actions.
+for _,button in ipairs({BringBtn,TeleportToMeBtn,RemoteKillBtn,RemoteExplodeBtn,RemoteExecuteCodeBtn}) do
+    button.AutoButtonColor=false
+    button.TextTransparency=0.45
+    button.Activated:Connect(function() showToast("Remote actions are disabled", HubTheme.red) end)
+end
+
+local bindPointer = (VH and VH.UI and VH.UI.bindPointer) or function(handle, service, begin, move, finish)
+    local owner, motion, release, blur
+    local function stop(cancelled)
+        if not owner then return end
+        owner = nil
+        motion:Disconnect()
+        release:Disconnect()
+        blur:Disconnect()
+        if finish then finish(cancelled) end
+    end
+    handle.Destroying:Connect(function() stop(true) end)
+    handle.InputBegan:Connect(function(input)
+        local mouse = input.UserInputType == Enum.UserInputType.MouseButton1
+        if owner or (not mouse and input.UserInputType ~= Enum.UserInputType.Touch) then return end
+        owner = input
+        local origin = input.Position
+        motion = service.InputChanged:Connect(function(nextInput)
+            if owner ~= input then return end
+            if (mouse and nextInput.UserInputType == Enum.UserInputType.MouseMovement)
+                or (not mouse and nextInput == input) then
+                move(nextInput, nextInput.Position - origin)
             end
         end)
-    end
-end)
-
-TeleportToMeBtn.MouseButton1Click:Connect(function()
-    if (IsAdmin or IsSubAdmin) and ADMIN_KEY ~= "" and SelectedTarget ~= "none" then
-        local hash = tostring(os.time() .. math.random(1,1000))
-        local code = string.format([[
-            local admin = game.Players:FindFirstChild("%s")
-            if admin and admin.Character and admin.Character:FindFirstChild("HumanoidRootPart") then
-                local myChar = game.Players.LocalPlayer.Character
-                local myHrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
-                local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
-                if myHrp then
-                    if myHum then myHum.Sit = false end
-                    myHrp.CFrame = admin.Character.HumanoidRootPart.CFrame + Vector3.new(0, 3, 0)
-                    myHrp.AssemblyLinearVelocity = Vector3.zero
-                end
-            end
-        ]], Username)
-        local payloadClean = HttpService:UrlEncode(code)
-        _G.CurrentActiveEffect = "runcode:" .. SelectedTarget .. ":" .. hash .. "||PAYLOAD||" .. payloadClean
-        updatePresence()
-        showToast("Dispatched Teleport To Me: " .. SelectedTarget, HubTheme.green)
-        task.delay(4, function()
-            if _G.CurrentActiveEffect:sub(1,7) == "runcode" then
-                _G.CurrentActiveEffect = "none"
-                updatePresence()
+        release = service.InputEnded:Connect(function(ended)
+            if owner == input and (ended == input or (mouse and ended.UserInputType == input.UserInputType)) then
+                stop(ended.UserInputState == Enum.UserInputState.Cancel)
             end
         end)
-    end
-end)
-
-RemoteKillBtn.MouseButton1Click:Connect(function()
-    if (IsAdmin or IsSubAdmin) and ADMIN_KEY ~= "" and SelectedTarget ~= "none" then
-        local hash = tostring(os.time() .. math.random(1,1000))
-        _G.CurrentActiveEffect = "kill:" .. SelectedTarget .. ":" .. hash
-        runLocalExplosionEffect(SelectedTarget)
-        updatePresence()
-        showToast("Dispatched Remote Kill: " .. SelectedTarget, HubTheme.red)
-        task.delay(3, function()
-            if _G.CurrentActiveEffect:sub(1,4) == "kill" then
-                _G.CurrentActiveEffect = "none"
-                updatePresence()
-            end
-        end)
-    end
-end)
-
-RemoteExplodeBtn.MouseButton1Click:Connect(function()
-    if (IsAdmin or IsSubAdmin) and ADMIN_KEY ~= "" and SelectedTarget ~= "none" then
-        local hash = tostring(os.time() .. math.random(1,1000))
-        _G.CurrentActiveEffect = "explode:" .. SelectedTarget .. ":" .. hash
-        runLocalExplosionEffect(SelectedTarget)
-        updatePresence()
-        showToast("Dispatched Remote Explode: " .. SelectedTarget, Color3.fromRGB(230, 126, 34))
-        task.delay(3, function()
-            if _G.CurrentActiveEffect:sub(1,7) == "explode" then
-                _G.CurrentActiveEffect = "none"
-                updatePresence()
-            end
-        end)
-    end
-end)
-
-RemoteExecuteCodeBtn.MouseButton1Click:Connect(function()
-    if (IsAdmin or IsSubAdmin) and ADMIN_KEY ~= "" and SelectedTarget ~= "none" and CodeBox.Text ~= "" then
-        local hash = tostring(os.time() .. math.random(1,1000))
-        local payloadClean = HttpService:UrlEncode(CodeBox.Text)
-
-        _G.CurrentActiveEffect = "runcode:" .. SelectedTarget .. ":" .. hash .. "||PAYLOAD||" .. payloadClean
-        updatePresence()
-        showToast("Deployed Execution String to: " .. SelectedTarget, HubTheme.green)
-
-        task.delay(4, function()
-            if _G.CurrentActiveEffect:sub(1,7) == "runcode" then
-                _G.CurrentActiveEffect = "none"
-                updatePresence()
-            end
-        end)
-    end
-end)
+        blur = service.WindowFocusReleased:Connect(function() stop(true) end)
+        begin(input)
+    end)
+end
 
 do
-    local dragging, dragInput, dragStart, startPos
-    TitleBar.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = true
-            dragStart = input.Position
-            startPos = WindowFrame.Position
-            input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End then dragging = false end
-            end)
-        end
-    end)
-
-    TitleBar.InputChanged:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then dragInput = input end
-    end)
-
-    UserInputService.InputChanged:Connect(function(input)
-        if input == dragInput and dragging then
-            local delta = input.Position - dragStart
-            WindowFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
-        end
+    local startPos
+    bindPointer(TitleBar, UserInputService, function()
+        startPos = WindowFrame.Position
+    end, function(_, delta)
+        WindowFrame.Position = startPos + UDim2.fromOffset(delta.X, delta.Y)
     end)
 end
 
-local isAnimatingVisibility = false
-local function animateOpen()
-    if isAnimatingVisibility then return end
-    isAnimatingVisibility = true
+local visibilityTween
+local requestedVisible = WindowFrame.Visible
+local function setVisible(visible, onDone)
+    requestedVisible = visible
+    if visibilityTween then
+        local old = visibilityTween
+        visibilityTween = nil
+        old:Cancel()
+    end
+    local function finish()
+        WindowFrame.Visible = visible
+        animScale.Scale = 1
+        if onDone then onDone() end
+    end
+    if not motionEnabled() or (not visible and not WindowFrame.Visible) then
+        finish()
+        return
+    end
+    if not WindowFrame.Visible then animScale.Scale = 0.96 end
     WindowFrame.Visible = true
-    if animScale then
-        animScale.Scale = 0.88
-        local tw = TweenService:Create(animScale, TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {Scale = 1})
-        tw:Play()
-        tw.Completed:Connect(function()
-            isAnimatingVisibility = false
-        end)
-    else
-        isAnimatingVisibility = false
-    end
+    local tween = TweenService:Create(animScale,
+        TweenInfo.new(visible and 0.23 or 0.14, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
+        {Scale = visible and 1 or 0.96})
+    visibilityTween = tween
+    tween.Completed:Once(function(status)
+        if visibilityTween ~= tween or status ~= Enum.PlaybackState.Completed then return end
+        visibilityTween = nil
+        finish()
+    end)
+    tween:Play()
 end
 
-local function animateClose(onDone)
-    if isAnimatingVisibility then
-        if onDone then onDone() end
-        return
-    end
-    if not WindowFrame.Visible then
-        if onDone then onDone() end
-        return
-    end
-    if animScale then
-        isAnimatingVisibility = true
-        local tw = TweenService:Create(animScale, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {Scale = 0.88})
-        tw:Play()
-        tw.Completed:Connect(function()
-            WindowFrame.Visible = false
-            animScale.Scale = 1
-            isAnimatingVisibility = false
-            if onDone then onDone() end
-        end)
-    else
-        WindowFrame.Visible = false
-        if onDone then onDone() end
-    end
-end
-
-UserInputService.InputBegan:Connect(function(input, gameProcessed)
-    if not gameProcessed and (input.KeyCode == Enum.KeyCode.RightControl or input.KeyCode == Enum.KeyCode.Insert) then
-        if WindowFrame.Visible then
-            animateClose(function()
-                showToast("Chat Room hidden (Press R-Ctrl or Insert)", Color3.fromRGB(148, 155, 164))
-            end)
-        else
-            animateOpen()
-            showToast("Chat Room opened", Color3.fromRGB(148, 155, 164))
-        end
+local function animateOpen() setVisible(true) end
+local function animateClose(onDone) setVisible(false, onDone) end
+local shortcut = UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed or UserInputService:GetFocusedTextBox() then return end
+    if input.KeyCode == Enum.KeyCode.RightControl or input.KeyCode == Enum.KeyCode.Insert then
+        setVisible(not requestedVisible)
     end
 end)
+ScreenGui.Destroying:Connect(function() shortcut:Disconnect() end)
 
 SoundBtn.MouseButton1Click:Connect(function()
     soundEnabled = not soundEnabled
@@ -4224,7 +4174,7 @@ end)
 do
     local lastUnminimizedSize = WindowFrame.Size
     local resizing = false
-    local resizeStart = Vector2.zero
+    local sizeTween
     local startSize = Vector2.zero
     local minimized = false
 
@@ -4246,63 +4196,50 @@ do
         end
     end)
 
-    ResizeHandle.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            if minimized then return end
-            resizing = true
-            resizeStart = Vector2.new(input.Position.X, input.Position.Y)
-            startSize = Vector2.new(WindowFrame.AbsoluteSize.X, WindowFrame.AbsoluteSize.Y)
-            colorResizeDots(HubTheme.accent, 0)
-        end
-    end)
-
-    UserInputService.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            if resizing then
-                resizing = false
-                colorResizeDots(Color3.fromRGB(120, 125, 134), 0.2)
-                lastUnminimizedSize = WindowFrame.Size
-            end
-        end
-    end)
-
-    UserInputService.InputChanged:Connect(function(input)
-        if resizing and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-            local deltaX = input.Position.X - resizeStart.X
-            local deltaY = input.Position.Y - resizeStart.Y
-            local newWidth = math.clamp(startSize.X + deltaX, 480, 1920)
-            local newHeight = math.clamp(startSize.Y + deltaY, 320, 1080)
-            WindowFrame.Size = UDim2.new(0, newWidth, 0, newHeight)
-            lastUnminimizedSize = WindowFrame.Size
-        end
+    bindPointer(ResizeHandle, UserInputService, function()
+        resizing = not minimized
+        if not resizing then return end
+        startSize = Vector2.new(WindowFrame.Size.X.Offset, WindowFrame.Size.Y.Offset)
+        colorResizeDots(HubTheme.accent, 0)
+    end, function(_, delta)
+        if not resizing or minimized then return end
+        local width = math.clamp(startSize.X + delta.X, 480, 1920)
+        local height = math.clamp(startSize.Y + delta.Y, 320, 1080)
+        WindowFrame.Size = UDim2.fromOffset(width, height)
+        lastUnminimizedSize = WindowFrame.Size
+    end, function()
+        resizing = false
+        colorResizeDots(Color3.fromRGB(120, 125, 134), 0.2)
     end)
 
     MinBtn.MouseButton1Click:Connect(function()
         minimized = not minimized
         MinBtn.Text = minimized and "+" or "-"
-        if fillL and fillL.Parent then fillL.Visible = not minimized end
-        if fillR and fillR.Parent then fillR.Visible = not minimized end
-
-        if minimized then
-            BodyFrame.Visible = false
-            ResizeHandle.Visible = false
-            local tw = TweenService:Create(WindowFrame, TweenInfo.new(0.2, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-                Size = UDim2.new(0, WindowFrame.Size.X.Offset, 0, 28)
-            })
-            tw:Play()
-        else
-            local targetSize = lastUnminimizedSize or UDim2.new(0, 780, 0, 500)
-            local tw = TweenService:Create(WindowFrame, TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-                Size = targetSize
-            })
-            tw:Play()
-            tw.Completed:Connect(function()
-                if not minimized then
-                    BodyFrame.Visible = true
-                    ResizeHandle.Visible = true
-                end
-            end)
+        for _, name in ipairs({"FillL", "FillR"}) do
+            local fill = TitleBar:FindFirstChild(name)
+            if fill then fill.Visible = not minimized end
         end
+
+        if sizeTween then sizeTween:Cancel() end
+        resizing = false
+        BodyFrame.Visible = false
+        ResizeHandle.Visible = false
+        local target = minimized and UDim2.fromOffset(lastUnminimizedSize.X.Offset, 28) or lastUnminimizedSize
+        local function finish()
+            BodyFrame.Visible = not minimized
+            ResizeHandle.Visible = not minimized
+        end
+        if not motionEnabled() then
+            WindowFrame.Size = target
+            finish()
+            return
+        end
+        sizeTween = TweenService:Create(WindowFrame,
+            TweenInfo.new(0.21, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {Size = target})
+        sizeTween.Completed:Once(function(status)
+            if status == Enum.PlaybackState.Completed then finish() end
+        end)
+        sizeTween:Play()
     end)
 end
 
@@ -4312,8 +4249,23 @@ SpectateStopBtn.MouseButton1Click:Connect(function()
     showToast("Stopped spectating", HubTheme.red)
 end)
 
-local function cleanupSelf()
-    running = false
+local function cleanupSelf(skipGui)
+    if not running then return end
+    running=false
+    for thread in pairs(Net.jobs) do
+        if thread~=coroutine.running() then pcall(task.cancel,thread) end
+    end
+    table.clear(Net.jobs)
+    if Net.themeList then
+        local index=table.find(Net.themeList,Net.themeHandler)
+        if index then table.remove(Net.themeList,index) end
+    end
+    if _G.ChatHub_GetOnlineUsers==Net.onlineUsers then _G.ChatHub_GetOnlineUsers=nil end
+    if VH and VH.getCachedNetworkUsers==Net.onlineUsers then
+        VH.getCachedNetworkUsers=nil
+        if VH.clearNetworkTags then pcall(VH.clearNetworkTags) end
+    end
+    _G.ChatHub_Cleanup=nil
     _G.ChatHub_Running = false
     _G.ChatHub_Loaded = false
     _G.ChatHub_SetVisible = nil
@@ -4321,9 +4273,10 @@ local function cleanupSelf()
     _G.ChatHub_ScreenGui = nil
     stopSpectate()
     pcall(function() if SpectateHud and SpectateHud.Parent then SpectateHud:Destroy() end end)
-    pcall(function() if ScreenGui and ScreenGui.Parent then ScreenGui:Destroy() end end)
+    pcall(function() if not skipGui and ScreenGui and ScreenGui.Parent then ScreenGui:Destroy() end end)
 end
 _G.ChatHub_Cleanup = cleanupSelf
+ScreenGui.Destroying:Connect(function() if running then cleanupSelf(true) end end)
 
 _G.ChatHub_SetVisible = function(vis)
     if WindowFrame and WindowFrame.Parent then
@@ -4349,68 +4302,54 @@ CloseBtn.MouseButton1Click:Connect(function()
     end)
 end)
 
-WindowFrame:GetPropertyChangedSignal("Visible"):Connect(function()
-    if WindowFrame.Visible then
+function Net.refreshVisibleTab()
+    if Net.visible() then
         if currentTab == "users" then
             if pendingUsersRedraw or lastUsersSignature == "" then
-                refreshUIList(cachedUsersData)
+                refreshUIList(searchQuery~="" and Net.results or cachedUsersData)
             end
             if fetchUsers then fetchUsers(true) end
         elseif currentTab == "server" or currentTab == "global" then
-            if cachedLastMessages and #cachedLastMessages > 0 then
-                refreshChatUI(cachedLastMessages, cachedAdminPool)
-            end
+            refreshChatUI(Net.channel().messages, cachedAdminPool)
             if fetchChat then fetchChat(true) end
-        elseif currentTab == "history" and pendingHistoryRedraw then
-            refreshHistoryUI(cachedHistoryData, cachedUsersData)
+        elseif currentTab == "history" then
+            if Net.history then Net.history() end
         end
     end
+end
+WindowFrame:GetPropertyChangedSignal("Visible"):Connect(Net.refreshVisibleTab)
+BodyFrame:GetPropertyChangedSignal("Visible"):Connect(Net.refreshVisibleTab)
+ScreenGui:GetPropertyChangedSignal("Enabled"):Connect(Net.refreshVisibleTab)
+
+-- No table-wide background refresh. Presence is independent of the visible tab.
+Net.spawn(function()
+    local ok,info=pcall(function() return MarketplaceService:GetProductInfo(PlaceId) end)
+    if not running then return end
+    if ok and info and info.Name then gameName=info.Name end
+    Net.gameResolved=true
 end)
-
-updatePresence()
-logExecutorHistory()
-if fetchUsers then fetchUsers(true) end
-if fetchChat then fetchChat(true) end
-
-task.spawn(function()
+Net.spawn(function()
+    local deadline=os.clock()+3
+    while running and not Net.gameResolved and os.clock()<deadline do task.wait(0.1) end
+    if not running then return end
+    if ENABLE_REMOTE_HISTORY then
+        Net.call("POST","executor_history",{user_id=UserId,username=Username,executor=myExecutor,
+            current_game=gameName,place_id=PlaceId,job_id=JobId},"return=minimal")
+    end
     while running do
-        local isChatTab = WindowFrame.Visible and (currentTab == "global" or currentTab == "server")
-        task.wait(isChatTab and 1.2 or 3.0)
-        if running and fetchChat then
-            fetchChat(false)
-        end
+        updatePresence()
+        task.wait(30)
     end
 end)
-
-task.spawn(function()
+Net.spawn(function()
     while running do
-        task.wait(7.0)
-        if running then
-            updatePresence()
-            if fetchUsers then fetchUsers(false) end
-        end
-    end
-end)
-
-task.spawn(function()
-    while running do
-        task.wait(20.0)
-        if running then
-            logExecutorHistory()
-            local hData = fetchExecutorHistory()
-            if hData then
-                cachedHistoryData = hData
-                for _, h in ipairs(hData) do
-                    if h.username and h.executor then trackUserExecutor(h.username, h.executor) end
-                end
-                saveLocalExecHistory()
-            end
-            if WindowFrame.Visible and currentTab == "history" then
-                refreshHistoryUI(cachedHistoryData, cachedUsersData)
-            else
-                pendingHistoryRedraw = true
+        if Net.visible() then
+            if Net.channel() then fetchChat(false)
+            elseif currentTab=="users" and os.clock()>=(Net.nextUsers or 0) then
+                fetchUsers(false)
             end
         end
+        task.wait(4)
     end
 end)
 
@@ -4458,7 +4397,7 @@ local function syncWithWasorTheme()
         end
     end
     if ScreenGui then
-        for _, d in ipairs(ScreenGui:GetDescendants()) do CUI.applyOutline(d) end
+        CUI.refreshOutlines(curS)
     end
 
     -- 2. Keep Send button green
@@ -4488,13 +4427,9 @@ local function syncWithWasorTheme()
         if st then st.Color = c1 end
     end
 
-    -- 6. Active Tab Lines
-    if TabChatLine and TabChatLine.Parent and currentView == "chat" then
-        TabChatLine.BackgroundColor3 = c1
-    end
-    if TabHistoryLine and TabHistoryLine.Parent and currentView == "history" then
-        TabHistoryLine.BackgroundColor3 = c1
-    end
+    local current=({users=ChannelUsers,global=ChannelGlobalChat,server=ChannelServerChat,history=ChannelHistory,exec=ChannelExecPanel})[currentTab]
+    local accent=current and current:FindFirstChild("TabAccent")
+    if accent then accent.BackgroundColor3=c1 end
 
     return true
 end
@@ -4502,13 +4437,15 @@ end
 pcall(function()
     local currentVH = _G.VoidHub
     if currentVH and currentVH.UI and type(currentVH.UI.themeToggles) == "table" then
-        table.insert(currentVH.UI.themeToggles, function()
-            pcall(syncWithWasorTheme)
-        end)
+        Net.themeList=currentVH.UI.themeToggles
+        Net.themeHandler=function()
+            if running then pcall(syncWithWasorTheme) end
+        end
+        table.insert(Net.themeList,Net.themeHandler)
     end
 end)
 
-task.spawn(function()
+Net.spawn(function()
     local lastSig = ""
     while running do
         task.wait(0.25)

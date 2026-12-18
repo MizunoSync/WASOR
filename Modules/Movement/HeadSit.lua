@@ -22,35 +22,36 @@ local headSitSteppedConn = nil
 local headSitRenderConn = nil
 local headSitCharAddedConn = nil
 
-local function setLocalCharCollisions(enable)
-    local char = Utils.getChar()
-    if not char then return end
-    for _, part in ipairs(char:GetDescendants()) do
-        if part:IsA("BasePart") then
-            if not enable then
-                part.CanCollide = false
-                part.AssemblyLinearVelocity = Vector3.zero
-                part.AssemblyAngularVelocity = Vector3.zero
-            else
-                local isTorsoOrHead = (part.Name == "Torso" or part.Name == "UpperTorso" or part.Name == "LowerTorso" or part.Name == "Head")
-                part.CanCollide = isTorsoOrHead
-            end
-        end
+local savedParts = setmetatable({}, {__mode="k"})
+local sitting, wasSeated, generation = nil, false, 0
+local states = {}
+local function restoreBody()
+    for part, collidable in pairs(savedParts) do
+        if part.Parent then part.CanCollide = collidable end
     end
+    table.clear(savedParts)
+    if sitting and sitting.Parent then
+        sitting.Sit = wasSeated
+        for state, enabled in pairs(states) do sitting:SetStateEnabled(state, enabled) end
+    end
+    table.clear(states)
+    sitting = nil
 end
 
 local function applySitStates(hum)
-    if hum then
-        pcall(function()
-            hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
-            hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
-            hum:SetStateEnabled(Enum.HumanoidStateType.Freefall, false)
-            hum.Sit = true
-        end)
+    restoreBody()
+    if not hum then return end
+    sitting, wasSeated = hum, hum.Sit
+    local kind = Enum.HumanoidStateType
+    for _, state in ipairs({kind.FallingDown, kind.Ragdoll, kind.Freefall}) do
+        states[state] = hum:GetStateEnabled(state)
+        hum:SetStateEnabled(state, false)
     end
+    hum.Sit = true
 end
 
 local function stopHeadSit()
+    generation += 1
     if headSitSteppedConn then
         headSitSteppedConn:Disconnect()
         headSitSteppedConn = nil
@@ -64,23 +65,9 @@ local function stopHeadSit()
         headSitCharAddedConn = nil
     end
 
-    setLocalCharCollisions(true)
-
-    local hum = getHum()
-    local hrp = getHRP()
-    if hum then
-        pcall(function()
-            hum.Sit = false
-            hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
-            hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
-            hum:SetStateEnabled(Enum.HumanoidStateType.Freefall, true)
-        end)
-    end
-    if hrp then
-        hrp.AssemblyLinearVelocity = Vector3.zero
-        hrp.AssemblyAngularVelocity = Vector3.zero
-    end
+    restoreBody()
 end
+Utils.registerCleanup("HeadSit", stopHeadSit)
 
 local function startHeadSit()
     stopHeadSit()
@@ -96,10 +83,11 @@ local function startHeadSit()
 
     applySitStates(getHum())
 
+    local token = generation
     headSitCharAddedConn = LP.CharacterAdded:Connect(function(newChar)
         if not S.HeadSitActive or not State.uiRunning then return end
         local newHum = newChar:WaitForChild("Humanoid", 5) or newChar:FindFirstChildOfClass("Humanoid")
-        if newHum then
+        if newHum and token == generation and S.HeadSitActive and LP.Character == newChar then
             applySitStates(newHum)
         end
     end)
@@ -114,6 +102,7 @@ local function startHeadSit()
         if myChar then
             for _, part in ipairs(myChar:GetDescendants()) do
                 if part:IsA("BasePart") then
+                    if savedParts[part] == nil then savedParts[part] = part.CanCollide end
                     part.CanCollide = false
                     part.AssemblyLinearVelocity = Vector3.zero
                     part.AssemblyAngularVelocity = Vector3.zero
@@ -191,7 +180,7 @@ end, function(drawer)
     end)
 
     if addSliderOption then
-        addSliderOption(drawer, "Height Offset", -1, 3, math.floor((S.HeadSitHeightOffset or 0) + 0.5), function(val)
+        addSliderOption(drawer, "Height (half studs)", -1, 3, math.round((S.HeadSitHeightOffset or 0) * 2), function(val)
             S.HeadSitHeightOffset = val * 0.5
             saveConfig()
         end)

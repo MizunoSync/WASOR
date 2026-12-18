@@ -18,6 +18,13 @@ local coverText = S.ChatEditCover or "."
 local editedText = ""
 local statusRow = nil
 
+local disposed, pending = false, {}
+Utils.registerCleanup("ChatEdit", function()
+    disposed, activeHook, statusRow = true, nil, nil
+    for conn in pairs(pending) do conn:Disconnect() end
+    table.clear(pending)
+end)
+
 local function cloneRef(obj)
     if not obj then return nil end
     if type(cloneref) == "function" then
@@ -82,6 +89,7 @@ local function fireChatEdit(tcs, text, messageId, source, channel)
 end
 
 local function hookCoverMessage(cover)
+    if disposed then return false end
     if type(replicatesignal) ~= "function" then
         if statusRow then statusRow:SetValue("No replicatesignal") end
         notify("ChatEdit: Executor lacks replicatesignal — a stronger executor is required!", Color3.fromRGB(218, 38, 38))
@@ -112,10 +120,13 @@ local function hookCoverMessage(cover)
         end
     end)
 
+    pending[conn] = true
     local okSend = pcall(function()
         channel:SendAsync(msgText)
     end)
+    if disposed then return false end
     if not okSend then
+        pending[conn] = nil
         conn:Disconnect()
         if statusRow then statusRow:SetValue("Send Failed") end
         notify("ChatEdit: Failed to send cover message!", Color3.fromRGB(218, 38, 38))
@@ -123,13 +134,15 @@ local function hookCoverMessage(cover)
     end
 
     local t0 = os.clock()
-    while os.clock() - t0 < 4 do
+    while not disposed and os.clock() - t0 < 4 do
         if captured and captured.MessageId and captured.MessageId ~= "" and captured.Status ~= Enum.TextChatMessageStatus.Sending then
             break
         end
         task.wait(0.05)
     end
     conn:Disconnect()
+    pending[conn] = nil
+    if disposed then return false end
 
     if not captured or not captured.MessageId or captured.MessageId == "" then
         if statusRow then statusRow:SetValue("No MessageId") end
@@ -150,12 +163,14 @@ local function hookCoverMessage(cover)
     }
 
     task.wait(0.6)
+    if disposed then return false end
     if statusRow then statusRow:SetValue("Hooked!") end
     notify("ChatEdit hooked cover message! Now press Apply.", Color3.fromRGB(50, 195, 75))
     return true
 end
 
 local function applyChatEdit(payload)
+    if disposed then return end
     if type(payload) ~= "string" or payload == "" then
         notify("ChatEdit: Enter edited text first!", Color3.fromRGB(241, 196, 15))
         return false

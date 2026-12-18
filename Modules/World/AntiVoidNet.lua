@@ -10,8 +10,12 @@ local saveConfig = VH.Config.saveConfig
 
 registerModule("World", "Anti Void", 580, 50, true, S.AntiVoid, function(v)
     S.AntiVoid = v
+    S.LastSafePosition, S.LastAntiVoidTime = nil, nil
     saveConfig()
 end, function(drawer)
+    UI.addSectionHeader(drawer, "Recovery height")
+    local floor = VH.Services.Workspace.FallenPartsDestroyHeight
+    UI.addInfoRowOption(drawer, "Map threshold", tostring(math.round(floor)))
     local slider = addSliderOption(drawer, "Anti-Void Height Y", -2000, 200, S.AntiVoidY or -500, function(v)
         S.AntiVoidY = v
         saveConfig()

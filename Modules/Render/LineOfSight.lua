@@ -36,7 +36,8 @@ end, false)
 if ESPSync then
     ESPSync:Register("LineOfSight", function(val, source)
         if source ~= "LineOfSightModule" and UI.moduleButtons and UI.moduleButtons["Line of Sight"] and UI.moduleButtons["Line of Sight"].SetActive then
-            UI.moduleButtons["Line of Sight"].SetActive(val)
+            local item = UI.moduleButtons["Line of Sight"]
+            if item.SyncActive then item.SyncActive(val) else item.SetActive(val) end
         end
     end)
 end

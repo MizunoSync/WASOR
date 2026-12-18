@@ -7,4 +7,8 @@ local registerModule = UI.registerModule
 
 local saveConfig = VH.Config.saveConfig
 
-registerModule("Player", "Auto-Rejoin", 160, 50, true, S.AutoRejoin, function(v) S.AutoRejoin = v; saveConfig() end)
+registerModule("Player", "Auto-Rejoin", 160, 50, true, S.AutoRejoin, function(v)
+    S.AutoRejoin = v
+    if not v then VH.Utils.cancelRejoin() end
+    saveConfig()
+end)

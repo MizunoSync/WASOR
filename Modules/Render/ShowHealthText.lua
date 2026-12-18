@@ -20,7 +20,8 @@ end)
 if ESPSync then
     ESPSync:Register("ESPHealth", function(val, source)
         if source ~= "ShowHealthTextModule" and UI.moduleButtons and UI.moduleButtons["Show Health Text"] and UI.moduleButtons["Show Health Text"].SetActive then
-            UI.moduleButtons["Show Health Text"].SetActive(val)
+            local item = UI.moduleButtons["Show Health Text"]
+            if item.SyncActive then item.SyncActive(val) else item.SetActive(val) end
         end
     end)
 end

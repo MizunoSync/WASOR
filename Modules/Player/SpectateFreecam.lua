@@ -21,15 +21,93 @@ local addCustomFrameOption = UI.addCustomFrameOption
 
 local saveConfig = VH.Config.saveConfig
 
-local teleportToHRP = Utils.teleportToHRP
 local teleportToCFrame = Utils.teleportToCFrame
-local tweenTeleport = Utils.tweenTeleport
 local spectatePlayer = Utils.spectatePlayer
 local resetCameraToSelf = Utils.resetCameraToSelf
 local enableFreecam = Utils.enableFreecam
 local disableFreecam = Utils.disableFreecam
 
 local spectateStatsLabels = State.spectateStatsLabels
+
+local pending
+local function cancelPending()
+    local job = pending
+    pending = nil
+    if job and job.thread then pcall(task.cancel, job.thread) end
+end
+Utils.registerCleanup("SpectateTeleport", cancelPending)
+
+local function loadedRoot(char)
+    if not char or not char:IsDescendantOf(workspace) then return end
+    local root = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso") or char.PrimaryPart
+    if root and root:IsA("BasePart") and root:IsDescendantOf(char) then return root end
+end
+
+local function readPivot(char)
+    if not char then return end
+    local ok, cf = pcall(char.GetPivot, char)
+    if ok and cf and cf.Position.Magnitude > 0.01 and cf.Position.Magnitude < math.huge then
+        return cf
+    end
+end
+
+local function requestTeleport(player, label, suffix)
+    if pending and pending.target == player then return end
+    cancelPending()
+    local source = LP.Character
+    if not source or not getHRP() then
+        notify("Self root part not found!", Color3.fromRGB(218, 38, 38))
+        return
+    end
+    local function move(cf)
+        if player.Parent ~= Players or LP.Character ~= source or not getHRP() then return end
+        local method = S.SpectateTPMethod or "Normal TP"
+        if teleportToCFrame(cf + Vector3.new(0, 3, 0), method, S.SpectateTweenSpeed or 100) then
+            local action = method == "Tween TP" and "Tweening to " or "Teleported to "
+            notify(action .. label .. player.DisplayName .. (suffix or ""), Color3.fromRGB(50, 195, 75))
+        end
+    end
+    local root = loadedRoot(player.Character)
+    if root then return move(root.CFrame) end
+
+    local job = {target = player}
+    pending = job
+    job.thread = task.defer(function()
+        local deadline = os.clock() + 3
+        local requested = false
+        while pending == job do
+            if not State.uiRunning or player.Parent ~= Players or LP.Character ~= source then
+                pending = nil
+                return
+            end
+            local char = player.Character
+            local part = loadedRoot(char)
+            if part then
+                pending = nil
+                return move(part.CFrame)
+            end
+            local remaining = deadline - os.clock()
+            if remaining <= 0 then
+                pending = nil
+                local pivot = readPivot(char)
+                if pivot and char:IsDescendantOf(workspace) and char:FindFirstChildWhichIsA("BasePart") then
+                    return move(pivot)
+                end
+                notify("Target character not loaded", Color3.fromRGB(218, 38, 38))
+                return
+            end
+            local pivot = not requested and workspace.StreamingEnabled and readPivot(char)
+            if pivot then
+                requested = true
+                pcall(function()
+                    LP:RequestStreamAroundAsync(pivot.Position, math.min(1, remaining))
+                end)
+            else
+                task.wait(math.min(0.15, remaining))
+            end
+        end
+    end)
+end
 
 registerModule("Player", "Spectate & Freecam", 160, 50, false, false, nil, function(drawer)
     local rName = addInfoRowOption(drawer, "Viewing Target Name", State.currentSpectateTarget and State.currentSpectateTarget.DisplayName or "--")
@@ -38,12 +116,6 @@ registerModule("Player", "Spectate & Freecam", 160, 50, false, false, nil, funct
     spectateStatsLabels.name = rName.Label
     spectateStatsLabels.hp = rHp.Label
     spectateStatsLabels.team = rTeam.Label
-
-    local function doTeleport(targetCF, callback)
-        local method = S.SpectateTPMethod or "Normal TP"
-        local speed = S.SpectateTweenSpeed or 100
-        return teleportToCFrame(targetCF, method, speed, callback)
-    end
 
     addDropdownOption(drawer, "Teleport Method", { "Normal TP", "Tween TP" }, (S.SpectateTPMethod == "Tween TP") and 2 or 1, function(idx, opt)
         S.SpectateTPMethod = opt
@@ -74,6 +146,7 @@ registerModule("Player", "Spectate & Freecam", 160, 50, false, false, nil, funct
     end)
 
     addButtonOption(drawer, "Teleport Character to Freecam", function()
+        cancelPending()
         local hrp = getHRP()
         if hrp and Services.Camera then
             hrp.CFrame = Services.Camera.CFrame
@@ -82,19 +155,21 @@ registerModule("Player", "Spectate & Freecam", 160, 50, false, false, nil, funct
     end)
 
     addButtonOption(drawer, "Reset Camera to Character", function()
+        cancelPending()
         resetCameraToSelf()
         notify("Camera reset to local character", Color3.fromRGB(50, 195, 75))
     end)
 
     addButtonOption(drawer, "Teleport to Nearest Player", function()
+        cancelPending()
         local myHRP = getHRP()
         if not myHRP then notify("Self root part not found!", Color3.fromRGB(218, 38, 38)); return end
         local nearest, shortestDist = nil, math.huge
         for _, p in ipairs(Players:GetPlayers()) do
             if p ~= LP and p.Character then
-                local root = p.Character:FindFirstChild("HumanoidRootPart") or p.Character:FindFirstChild("Torso") or p.Character.PrimaryPart
-                if root then
-                    local dist = (root.Position - myHRP.Position).Magnitude
+                local target = loadedRoot(p.Character) or readPivot(p.Character)
+                if target then
+                    local dist = (target.Position - myHRP.Position).Magnitude
                     if dist < shortestDist then
                         shortestDist = dist
                         nearest = p
@@ -103,34 +178,22 @@ registerModule("Player", "Spectate & Freecam", 160, 50, false, false, nil, funct
             end
         end
         if nearest then
-            local targetHRP = nearest.Character:FindFirstChild("HumanoidRootPart") or nearest.Character:FindFirstChild("Torso") or nearest.Character.PrimaryPart
-            local targetCF = targetHRP.CFrame + Vector3.new(0, 3, 0)
-            if doTeleport(targetCF) then
-                local actionWord = (S.SpectateTPMethod == "Tween TP") and "Tweening to nearest: " or "Teleported to nearest: "
-                notify(actionWord .. nearest.DisplayName .. string.format(" (%.1f studs)", shortestDist), Color3.fromRGB(50, 195, 75))
-            end
+            requestTeleport(nearest, "nearest: ", string.format(" (%.1f studs)", shortestDist))
         else
             notify("No other players found nearby", Color3.fromRGB(218, 38, 38))
         end
     end)
 
     addButtonOption(drawer, "Teleport to Random Player", function()
-        local list = {}
+        local ready, other = {}, {}
         for _, p in ipairs(Players:GetPlayers()) do
-            if p ~= LP and p.Character then
-                local root = p.Character:FindFirstChild("HumanoidRootPart") or p.Character:FindFirstChild("Torso") or p.Character.PrimaryPart
-                if root then table.insert(list, p) end
-            end
+            if p ~= LP then table.insert(loadedRoot(p.Character) and ready or other, p) end
         end
+        local list = #ready > 0 and ready or other
         if #list > 0 then
-            local chosen = list[math.random(1, #list)]
-            local targetHRP = chosen.Character:FindFirstChild("HumanoidRootPart") or chosen.Character:FindFirstChild("Torso") or chosen.Character.PrimaryPart
-            local targetCF = targetHRP.CFrame + Vector3.new(0, 3, 0)
-            if doTeleport(targetCF) then
-                local actionWord = (S.SpectateTPMethod == "Tween TP") and "Tweening to random: " or "Teleported to random: "
-                notify(actionWord .. chosen.DisplayName, Color3.fromRGB(50, 195, 75))
-            end
+            requestTeleport(list[math.random(1, #list)], "random: ")
         else
+            cancelPending()
             notify("No alternative player found to teleport to", Color3.fromRGB(218, 38, 38))
         end
     end)
@@ -155,6 +218,8 @@ registerModule("Player", "Spectate & Freecam", 160, 50, false, false, nil, funct
     box.PlaceholderColor3 = Color3.fromRGB(120, 120, 130)
     box.Text = ""
     box.ClearTextOnFocus = false
+    box.TextXAlignment = Enum.TextXAlignment.Left
+    box.ZIndex = frame.ZIndex + 2
     box.Parent = frame
     Instance.new("UICorner", box).CornerRadius = UDim.new(0, 4)
     local bStroke = Instance.new("UIStroke")
@@ -175,6 +240,8 @@ registerModule("Player", "Spectate & Freecam", 160, 50, false, false, nil, funct
     scroll.ScrollBarImageColor3 = Color3.fromRGB(60, 60, 70)
     scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
     scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    scroll.ClipsDescendants = true
+    scroll.ScrollingDirection = Enum.ScrollingDirection.Y
     scroll.Parent = frame
 
     local layout = Instance.new("UIListLayout")
@@ -260,17 +327,8 @@ registerModule("Player", "Spectate & Freecam", 160, 50, false, false, nil, funct
                     tp.Parent = card
                     Instance.new("UICorner", tp).CornerRadius = UDim.new(0, 4)
 
-                    tp.MouseButton1Click:Connect(function()
-                        local targetHRP = p.Character and (p.Character:FindFirstChild("HumanoidRootPart") or p.Character:FindFirstChild("Torso"))
-                        if targetHRP then
-                            local targetCF = targetHRP.CFrame + Vector3.new(0, 3, 0)
-                            if doTeleport(targetCF) then
-                                local actionWord = (S.SpectateTPMethod == "Tween TP") and "Tweening to " or "Teleported to "
-                                notify(actionWord .. p.DisplayName, Color3.fromRGB(50, 195, 75))
-                            end
-                        else
-                            notify("Target character not loaded", Color3.fromRGB(218, 38, 38))
-                        end
+                    tp.Activated:Connect(function()
+                        requestTeleport(p, "")
                     end)
 
                     local view = Instance.new("TextButton")
@@ -285,7 +343,7 @@ registerModule("Player", "Spectate & Freecam", 160, 50, false, false, nil, funct
                     view.Parent = card
                     Instance.new("UICorner", view).CornerRadius = UDim.new(0, 4)
 
-                    view.MouseButton1Click:Connect(function()
+                    view.Activated:Connect(function()
                         if State.currentSpectateTarget == p then
                             spectatePlayer(nil)
                         else
@@ -299,16 +357,29 @@ registerModule("Player", "Spectate & Freecam", 160, 50, false, false, nil, funct
     end
 
     UI.refreshSpectateSelector = renderPlayers
-    box:GetPropertyChangedSignal("Text"):Connect(renderPlayers)
+    local revision = 0
+    box:GetPropertyChangedSignal("Text"):Connect(function()
+        revision = revision + 1
+        local current = revision
+        task.delay(0.12, function()
+            if current == revision and box.Parent then renderPlayers() end
+        end)
+    end)
 
     local addedCon = Players.PlayerAdded:Connect(renderPlayers)
     local removedCon = Players.PlayerRemoving:Connect(function(p)
+        if pending and pending.target == p then cancelPending() end
         if State.currentSpectateTarget == p then
             spectatePlayer(nil)
         end
         renderPlayers()
     end)
 
+    box.Destroying:Connect(function()
+        cancelPending()
+        addedCon:Disconnect(); removedCon:Disconnect()
+        if UI.refreshSpectateSelector == renderPlayers then UI.refreshSpectateSelector = nil end
+    end)
     table.insert(S.Connections, addedCon)
     table.insert(S.Connections, removedCon)
     renderPlayers()

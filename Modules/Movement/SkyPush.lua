@@ -47,7 +47,7 @@ local flyGyro = nil
 local skypushConns = {}
 local originalProps = setmetatable({}, { __mode = "k" })
 local statusRow = nil
-local hudGui = nil
+local hudGui, postureButton, pose, liftThread
 
 local function getTargetSoleY(targetHum, targetHRP)
     local legOffset = 3.0
@@ -84,25 +84,34 @@ local function getTargetProximity(hrp, targetHRP, targetHum)
     return dist3D, horizDist, verticalGap, soleY
 end
 
-local function applyPlatformPhysics(enable)
-    local char = Utils.getChar()
-    if not char then return end
-    for _, desc in ipairs(char:GetDescendants()) do
-        if desc:IsA("BasePart") then
-            if enable then
-                if originalProps[desc] == nil then
-                    originalProps[desc] = desc.CustomPhysicalProperties or PhysicalProperties.new(desc.Material)
-                end
-                desc.CustomPhysicalProperties = PLATFORM_PROPS
-            else
-                local saved = originalProps[desc]
-                if saved then
-                    desc.CustomPhysicalProperties = saved
-                end
-            end
+local function rememberPart(part)
+    if not originalProps[part] then
+        originalProps[part] = {physical = part.CustomPhysicalProperties, collide = part.CanCollide}
+    end
+end
+
+local function restorePose()
+    for part, saved in pairs(originalProps) do
+        if part.Parent then
+            part.CanCollide = saved.collide
+            part.CustomPhysicalProperties = saved.physical
         end
     end
-    if not enable then table.clear(originalProps) end
+    table.clear(originalProps)
+    if not pose then return end
+    local prev = pose
+    pose = nil
+    if prev.animate and prev.animate.Parent then prev.animate.Enabled = prev.enabled end
+    if prev.root.Parent then prev.root.Anchored = prev.anchored end
+    local hum = prev.hum
+    if hum.Parent then
+        for state, value in pairs(prev.states) do hum:SetStateEnabled(state, value) end
+        hum.PlatformStand = prev.stand
+        hum.AutoRotate = prev.rotate
+        if hum.Health > 0 and not prev.stand then
+            hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+        end
+    end
 end
 
 local function setAnimateEnabled(enabled)
@@ -111,6 +120,7 @@ local function setAnimateEnabled(enabled)
     if not char or not hum then return end
     local animateScript = char:FindFirstChild("Animate")
     if animateScript and animateScript:IsA("LocalScript") then
+        pose.animate, pose.enabled = animateScript, animateScript.Enabled
         animateScript.Enabled = enabled
     end
     local animator = hum:FindFirstChildOfClass("Animator")
@@ -121,7 +131,7 @@ local function setAnimateEnabled(enabled)
     end
 end
 
-local function setProneHumanoidStates(active)
+local function setProneHumanoidStates()
     local hum = getHum()
     if not hum then return end
     local disabledStates = {
@@ -132,17 +142,12 @@ local function setProneHumanoidStates(active)
         Enum.HumanoidStateType.Swimming
     }
     for _, st in ipairs(disabledStates) do
-        pcall(function() hum:SetStateEnabled(st, not active) end)
+        pose.states[st] = hum:GetStateEnabled(st)
+        hum:SetStateEnabled(st, false)
     end
-    if active then
-        hum.PlatformStand = true
-        hum.AutoRotate = false
-        pcall(function() hum:ChangeState(Enum.HumanoidStateType.Physics) end)
-    else
-        hum.PlatformStand = false
-        hum.AutoRotate = true
-        pcall(function() hum:ChangeState(Enum.HumanoidStateType.GettingUp) end)
-    end
+    hum.PlatformStand = true
+    hum.AutoRotate = false
+    hum:ChangeState(Enum.HumanoidStateType.Physics)
 end
 
 local function detachFlyControllers()
@@ -201,49 +206,40 @@ local function getTargetPlayer()
 end
 
 local function setLayProne(enable)
-    local char, hum, hrp = Utils.getChar(), getHum(), getHRP()
-    if not char or not hum or not hrp then
-        isLaidDown = false
-        isBusy = false
+    if not enable then
+        if liftThread and coroutine.status(liftThread) == "suspended" then
+            pcall(task.cancel, liftThread)
+        end
+        liftThread = nil
+        isLaidDown, isBusy, isHoldingLift, isSolidPlatform = false, false, false, false
+        lockedTargetPlayer = nil
         detachFlyControllers()
+        restorePose()
+        if postureButton then postureButton.Text = "Lay Prone" end
         return
     end
-
-    if enable then
-        isLaidDown = true
-        isSolidPlatform = true
-        smoothGoalPos = hrp.Position
-        hrp.Anchored = false
-        setProneHumanoidStates(true)
-        setAnimateEnabled(false)
-        applyPlatformPhysics(true)
-        attachFlyControllers()
-        local _, yaw, _ = hrp.CFrame:ToOrientation()
-        local proneRot = CFrame.Angles(0, yaw, 0) * CFrame.Angles(math.rad(-90), 0, 0)
-        if flyGyro then flyGyro.CFrame = proneRot end
-        if flyPosition then flyPosition.Position = smoothGoalPos end
-    else
-        isLaidDown = false
-        isBusy = false
-        isHoldingLift = false
-        isSolidPlatform = false
-        detachFlyControllers()
-        applyPlatformPhysics(false)
-        for _, desc in ipairs(char:GetDescendants()) do
-            if desc:IsA("BasePart") then desc.CanCollide = true end
-        end
-        hrp.Anchored = false
-        hrp.AssemblyLinearVelocity = Vector3.zero
-        hrp.AssemblyAngularVelocity = Vector3.zero
-        local _, yaw, _ = hrp.CFrame:ToOrientation()
-        hrp.CFrame = CFrame.new(hrp.Position) * CFrame.Angles(0, yaw, 0)
-        setProneHumanoidStates(false)
-        setAnimateEnabled(true)
-        lockedTargetPlayer = nil
-        if statusRow then
-            statusRow:SetValue((S.SkyPushTargetName and S.SkyPushTargetName ~= "") and ("@" .. S.SkyPushTargetName) or "Closest")
+    local char, hum, hrp = Utils.getChar(), getHum(), getHRP()
+    if not char or not hum or not hrp or pose then return end
+    pose = {hum = hum, root = hrp, stand = hum.PlatformStand, rotate = hum.AutoRotate,
+        anchored = hrp.Anchored, states = {}}
+    if postureButton then postureButton.Text = "Stand Up" end
+    isLaidDown = true
+    isSolidPlatform = true
+    smoothGoalPos = hrp.Position
+    hrp.Anchored = false
+    setProneHumanoidStates()
+    setAnimateEnabled(false)
+    for _, part in ipairs(char:GetDescendants()) do
+        if part:IsA("BasePart") then
+            rememberPart(part)
+            part.CustomPhysicalProperties = PLATFORM_PROPS
         end
     end
+    attachFlyControllers()
+    local _, yaw, _ = hrp.CFrame:ToOrientation()
+    local proneRot = CFrame.Angles(0, yaw, 0) * CFrame.Angles(math.rad(-90), 0, 0)
+    if flyGyro then flyGyro.CFrame = proneRot end
+    if flyPosition then flyPosition.Position = smoothGoalPos end
 end
 
 local function runFlyLift()
@@ -276,7 +272,7 @@ local function runFlyLift()
     local alreadyCarryingAbove = (horizDist <= CLOSE_RANGE_STUDS) and (verticalGap >= -1.8 and verticalGap <= 4.2)
     smoothGoalPos = hrp.Position
 
-    task.spawn(function()
+    liftThread = task.spawn(function()
         if not alreadyCarryingAbove then
             isSolidPlatform = false
             while S.SkyPushActive and isBusy and isLaidDown and Utils.getChar() == char and hum.Health > 0 do
@@ -323,7 +319,12 @@ local function runFlyLift()
         end
 
         isSolidPlatform = true
-        applyPlatformPhysics(true)
+        for _, part in ipairs(char:GetDescendants()) do
+            if part:IsA("BasePart") then
+                rememberPart(part)
+                part.CustomPhysicalProperties = PLATFORM_PROPS
+            end
+        end
 
         local liftSpeed = S.SkyPushSpeed or 34.0
         local cycleHeight = S.SkyPushHeight or 36.0
@@ -374,7 +375,8 @@ local function destroyMiniHUD()
     if hudGui and hudGui.Parent then
         pcall(function() hudGui:Destroy() end)
     end
-    hudGui = nil
+    hudGui, postureButton = nil, nil
+    isHoldingLift = false
 end
 
 local function ensureMiniHUD()
@@ -393,15 +395,17 @@ local function ensureMiniHUD()
     gui.Parent = parentGui
 
     local frame = Instance.new("Frame")
-    frame.Size = UDim2.new(0, 224, 0, 40)
-    frame.Position = UDim2.new(0.5, -112, 0.82, -20)
+    local touch = UserInputService.TouchEnabled
+    frame.Size = UDim2.fromOffset(224, touch and 50 or 40)
+    frame.AnchorPoint = Vector2.new(0.5, 1)
+    frame.Position = UDim2.new(0.5, 0, 0.94, touch and -90 or -80)
     frame.BackgroundColor3 = Color3.fromRGB(16, 17, 23)
     frame.BackgroundTransparency = 0.08
     frame.BorderSizePixel = 0
     frame.Parent = gui
 
-    local fc = Instance.new("UICorner"); fc.CornerRadius = UDim.new(0, 8); fc.Parent = frame
-    local fs = Instance.new("UIStroke"); fs.Color = State.currentThemeColor or Color3.fromRGB(130, 80, 255); fs.Thickness = 1.2; fs.Parent = frame
+    local fc = Instance.new("UICorner"); fc.CornerRadius = UDim.new(0, 4); fc.Parent = frame
+    local fs = Instance.new("UIStroke"); fs.Color = UI.PALETTE.Border; fs.Thickness = 1; fs.Parent = frame
 
     local liftBtn = Instance.new("TextButton")
     liftBtn.Size = UDim2.new(0, 114, 0, 28)
@@ -413,7 +417,7 @@ local function ensureMiniHUD()
     liftBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
     liftBtn.Text = "Hold: Push Up"
     liftBtn.Parent = frame
-    local lc = Instance.new("UICorner"); lc.CornerRadius = UDim.new(0, 6); lc.Parent = liftBtn
+    local lc = Instance.new("UICorner"); lc.CornerRadius = UDim.new(0, 3); lc.Parent = liftBtn
 
     local proneBtn = Instance.new("TextButton")
     proneBtn.Size = UDim2.new(0, 92, 0, 28)
@@ -423,18 +427,24 @@ local function ensureMiniHUD()
     proneBtn.Font = Enum.Font.GothamBold
     proneBtn.TextSize = 10
     proneBtn.TextColor3 = Color3.fromRGB(240, 240, 245)
-    proneBtn.Text = "Lay Prone"
+    postureButton = proneBtn
+    proneBtn.Text = isLaidDown and "Stand Up" or "Lay Prone"
     proneBtn.Parent = frame
-    local pc = Instance.new("UICorner"); pc.CornerRadius = UDim.new(0, 6); pc.Parent = proneBtn
+    local pc = Instance.new("UICorner"); pc.CornerRadius = UDim.new(0, 3); pc.Parent = proneBtn
 
-    liftBtn.MouseButton1Down:Connect(function()
+    if touch then
+        liftBtn.Size, proneBtn.Size = UDim2.fromOffset(114, 38), UDim2.fromOffset(92, 38)
+        liftBtn.Position, proneBtn.Position = UDim2.fromOffset(6, 6), UDim2.new(1, -98, 0, 6)
+    end
+    UI.bindPointer(liftBtn, UserInputService, function()
+        liftBtn.Text = "Holding..."
         isHoldingLift = true
         runFlyLift()
-    end)
-    liftBtn.MouseButton1Up:Connect(function()
+    end, function() end, function()
         isHoldingLift = false
+        if liftBtn.Parent then liftBtn.Text = "Hold: Push Up" end
     end)
-    proneBtn.MouseButton1Click:Connect(function()
+    proneBtn.Activated:Connect(function()
         setLayProne(not isLaidDown)
         proneBtn.Text = isLaidDown and "Stand Up" or "Lay Prone"
     end)
@@ -459,7 +469,7 @@ local function startSkyPush()
         local char = Utils.getChar()
         if not S.SkyPushActive or not char or not isLaidDown then return end
         for _, desc in ipairs(char:GetDescendants()) do
-            if desc:IsA("BasePart") then desc.CanCollide = isSolidPlatform end
+            if desc:IsA("BasePart") then rememberPart(desc); desc.CanCollide = isSolidPlatform end
         end
     end))
 
@@ -518,13 +528,13 @@ local function startSkyPush()
     end))
 
     if LP then
-        table.insert(skypushConns, LP.CharacterAdded:Connect(function()
+        table.insert(skypushConns, LP.CharacterRemoving:Connect(function()
             setLayProne(false)
         end))
     end
 
     table.insert(skypushConns, UserInputService.InputBegan:Connect(function(inp, gpe)
-        if gpe or not S.SkyPushActive or not State.uiRunning then return end
+        if State.isBindingKey or gpe or not S.SkyPushActive or not State.uiRunning then return end
         if UserInputService:GetFocusedTextBox() then return end
         if S.SkyPushLiftKey and S.SkyPushLiftKey ~= Enum.KeyCode.Unknown and inp.KeyCode == S.SkyPushLiftKey then
             isHoldingLift = true
@@ -534,7 +544,11 @@ local function startSkyPush()
         end
     end))
 
+    table.insert(skypushConns, UserInputService.WindowFocusReleased:Connect(function()
+        isHoldingLift = false
+    end))
     table.insert(skypushConns, UserInputService.InputEnded:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 then isHoldingLift = false end
         if S.SkyPushLiftKey and inp.KeyCode == S.SkyPushLiftKey then
             isHoldingLift = false
         end
@@ -575,6 +589,7 @@ registerModule("Movement", "Sky Push", 300, 50, true, S.SkyPushActive, function(
     end
     saveConfig()
 end, function(drawer)
+    UI.addSectionHeader(drawer, "Player")
     local initLabel = (S.SkyPushTargetName and S.SkyPushTargetName ~= "") and ("@" .. S.SkyPushTargetName) or "Closest"
     statusRow = addInfoRowOption(drawer, "Target", initLabel)
 
@@ -669,7 +684,8 @@ end, function(drawer)
     end
     table.insert(S.Connections, Players.PlayerAdded:Connect(syncPlayerDropdown))
     table.insert(S.Connections, Players.PlayerRemoving:Connect(function() task.defer(syncPlayerDropdown) end))
-    addButtonOption(drawer, "Pull Below & Lift Once", function()
+    UI.addSectionHeader(drawer, "Actions")
+    addButtonOption(drawer, "Lift once", function()
         if not S.SkyPushActive then
             local mod = UI.moduleButtons["Sky Push"]
             if mod then mod.SetActive(true) end
@@ -693,15 +709,25 @@ end, function(drawer)
         saveConfig()
     end)
     local modeNames = {}
-    for _, m in ipairs(SPEED_MODES) do table.insert(modeNames, m.label) end
-    addDropdownOption(drawer, "Lift Speed Preset", modeNames, 1, function(idx)
-        local m = SPEED_MODES[idx]
+    local selected
+    local savedMode = {speed = S.SkyPushSpeed, height = S.SkyPushHeight}
+    for i, m in ipairs(SPEED_MODES) do
+        modeNames[i] = m.label
+        if S.SkyPushSpeed == m.speed and S.SkyPushHeight == m.height then selected = i end
+    end
+    if not selected then
+        selected = #modeNames + 1
+        modeNames[selected] = "Custom"
+    end
+    addDropdownOption(drawer, "Lift Speed Preset", modeNames, selected, function(idx)
+        local m = SPEED_MODES[idx] or savedMode
         if m then
             S.SkyPushSpeed = m.speed
             S.SkyPushHeight = m.height
             saveConfig()
         end
     end)
+    UI.addSectionHeader(drawer, "Controls")
     addKeybindOption(drawer, "Lift Target Key", S.SkyPushLiftKey or Enum.KeyCode.E, function(k)
         S.SkyPushLiftKey = k
         saveConfig()

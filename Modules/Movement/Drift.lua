@@ -75,11 +75,6 @@ local function restoreDriftCollisions(char)
             pcall(function() part.CanCollide = wasCollide end)
         end
     end
-    if Utils.restoreCharacterCollisions then
-        Utils.restoreCharacterCollisions(char)
-    else
-        enforceCoreCollisions(char)
-    end
 end
 
 local function destroyDriftMovers(targetRoot, targetChar)
@@ -151,9 +146,9 @@ local function stopDrift(silent, skipButtonSync)
     driftState.stopping = true
 
     local wasOn = driftState.on
-    local trackedChar = driftState.char or (getChar and getChar())
-    local trackedHum = driftState.hum or getHum()
-    local trackedRoot = driftState.root or getHRP()
+    local trackedChar = driftState.char
+    local trackedHum = driftState.hum
+    local trackedRoot = driftState.root
     local savedSpeed = driftState.walkSpeed
 
     driftState.on = false
@@ -175,33 +170,16 @@ local function stopDrift(silent, skipButtonSync)
             if not trackedHum.SeatPart then
                 trackedHum.Sit = false
             end
-            trackedHum.PlatformStand = false
-            trackedHum.AutoRotate = true
-            local restoreSpeed = (savedSpeed and savedSpeed > 0 and savedSpeed)
-                or (S.ForceWalkSpeed and S.WalkSpeed)
-                or State.gameDefaultSpeed
-                or 16
-            trackedHum.WalkSpeed = restoreSpeed
-            trackedHum:SetStateEnabled(Enum.HumanoidStateType.Running, true)
-            trackedHum:SetStateEnabled(Enum.HumanoidStateType.GettingUp, true)
-            trackedHum:SetStateEnabled(Enum.HumanoidStateType.Freefall, true)
-            trackedHum:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
-            if trackedHum.Health > 0 and not trackedHum.SeatPart then
+            trackedHum.PlatformStand = driftState.platformStand == true
+            trackedHum.AutoRotate = driftState.autoRotate ~= false
+            if savedSpeed ~= nil then trackedHum.WalkSpeed = savedSpeed end
+            if trackedHum.Health > 0 and not trackedHum.SeatPart and not trackedHum.PlatformStand then
                 trackedHum:ChangeState(Enum.HumanoidStateType.GettingUp)
-                task.defer(function()
-                    if not driftState.on and trackedHum and trackedHum.Parent and trackedHum.Health > 0 and not trackedHum.SeatPart then
-                        pcall(function() trackedHum:ChangeState(Enum.HumanoidStateType.Running) end)
-                    end
-                end)
             end
         end)
     end
 
     restoreDriftCollisions(trackedChar)
-    if trackedChar ~= (getChar and getChar()) then
-        restoreDriftCollisions(getChar and getChar())
-    end
-
     driftState.origCanCollide = {}
     driftState.walkSpeed = nil
     driftState.char = nil
@@ -279,7 +257,8 @@ local function startDrift()
     driftState.char = char
     driftState.hum = hum
     driftState.root = root
-    driftState.walkSpeed = (hum.WalkSpeed > 0 and hum.WalkSpeed) or (S.ForceWalkSpeed and S.WalkSpeed) or State.gameDefaultSpeed or 16
+    driftState.walkSpeed = hum.WalkSpeed
+    driftState.autoRotate, driftState.platformStand = hum.AutoRotate, hum.PlatformStand
     driftState.on = true
     S.DriftActive = true
     driftState.max = 78 * spdMul

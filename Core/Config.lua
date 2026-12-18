@@ -97,13 +97,13 @@ local RESET_TOGGLE_KEYS = {
     "GraphicsReducer", "ForceWalkSpeed", "ForceJumpPower", "Climb",
     "AimbotActive", "AimlockActive", "SilentAim", "TriggerbotActive", "AutoplayBot", "NoBlur",
     "WallRun", "WallWalk", "FlyBypass", "PathfindingWalk",
-    "MinimapActive", "OutOfViewIndicators", "ESPPreviewActive",
+    "RadarActive", "MinimapActive", "OutOfViewIndicators", "ESPPreviewActive",
     "ClickDelete", "CameraMaxZoomEnabled",
     "RewindActive", "UltraShadersActive", "SkyPushActive",
     "AnnoyActive", "AntiKnockbackActive", "AntiTripActive",
     "BackpackCarryActive", "BlackholeActive",
     "DashActive", "DriftActive", "NilCharActive",
-    "NPCESPActive", "ShoulderSit2Active", "VCBoosterActive"
+    "NPCESPActive", "MapXray", "ShoulderSit2Active", "VCBoosterActive"
 }
 local RESET_TOGGLE_KEY_SET = {}
 for _, k in ipairs(RESET_TOGGLE_KEYS) do
@@ -227,7 +227,7 @@ Config.saveTeleportSession = function(reason, isTeleportEvent)
         if UI and UI.moduleButtons then
             for modName, itemObj in pairs(UI.moduleButtons) do
                 if type(itemObj) == "table" and itemObj.IsToggle == true and not TEMP_SESSION_EXCLUDED_MODULES[modName] then
-                    if itemObj.IsActive and itemObj.IsActive() == true then
+                    if itemObj.IsActive and itemObj.IsActive() == true and not (State.sprintTemporary and modName == "Sprint Speed Boost") then
                         table.insert(activeModules, modName)
                     end
                 end
@@ -238,6 +238,7 @@ Config.saveTeleportSession = function(reason, isTeleportEvent)
         local stateValues = {}
         for k, v in pairs(State.S) do
             if not TEMP_SESSION_EXCLUDED_STATE_KEYS[k] then
+                if k == "SprintEnabled" and State.sprintTemporary then v = false end
                 local encoded = encodeEnumOrPrimitive(v)
                 if encoded ~= nil then
                     stateValues[k] = encoded
@@ -412,8 +413,18 @@ Config.restoreTeleportSession = function()
     return restoredCount
 end
 
+local function verifiedConfig(path)
+    if not readfile or not isfile then return end
+    local ok, data, raw = pcall(function()
+        if not isfile(path) then return end
+        local bytes = readfile(path)
+        return Services.HttpService:JSONDecode(bytes), bytes
+    end)
+    if ok and type(data) == "table" and next(data) and type(next(data)) == "string" then return data, raw end
+end
+
 Config.saveConfig = function()
-    pcall(function()
+    local ok, saved = pcall(function()
         if writefile and State.S then
             local configData = {}
             for k, v in pairs(State.S) do
@@ -425,9 +436,17 @@ Config.saveConfig = function()
                     configData[k] = {__type = "EnumItem", Value = tostring(v)}
                 end
             end
-            writefile("utility_hub_config.json", Services.HttpService:JSONEncode(configData))
+            if State.sprintTemporary then configData.SprintEnabled = false end
+            local encoded = Services.HttpService:JSONEncode(configData)
+            if readfile and isfile then
+                local _, last = verifiedConfig("utility_hub_config.json")
+                if last == encoded then return true end
+                if last then pcall(writefile, "utility_hub_config.backup.json", last) end
+            end
+            return writefile("utility_hub_config.json", encoded) ~= false
         end
     end)
+    return ok and saved == true
 end
 
 Config.resetTogglesForTeleport = function()
@@ -524,16 +543,23 @@ local function migrateLegacyConfig(rawConfig)
         S.UIScale = 1.0
     end
     local okFont, validFont = pcall(function() return Enum.Font[tostring(S.UIFont or "")] end)
-    if not okFont or not validFont then
-        S.UIFont = "Gotham"
+    if S.UIFont ~= "RobotoBold" and (not okFont or not validFont or S.UIFont == "Unknown") then
+        S.UIFont = "RobotoBold"
     end
 end
 
 Config.loadConfig = function(isStartupLoad)
     pcall(function()
-        if readfile and isfile and isfile("utility_hub_config.json") then
-            local data = readfile("utility_hub_config.json")
-            local configData = Services.HttpService:JSONDecode(data)
+        if readfile and isfile then
+            local configData = verifiedConfig("utility_hub_config.json")
+            if not configData then
+                local backup, raw = verifiedConfig("utility_hub_config.backup.json")
+                if backup then
+                    configData = backup
+                    if writefile then pcall(writefile,"utility_hub_config.json",raw) end
+                    warn("[WASOR] Recovered settings from backup.")
+                end
+            end
             if type(configData) == "table" and State.S then
                 for k, v in pairs(configData) do
                     if type(v) == "table" and v.__type == "EnumItem" then
@@ -545,10 +571,20 @@ Config.loadConfig = function(isStartupLoad)
                         State.S[k] = v
                     end
                 end
+                if configData.WatermarkLabel == "WASOR v5.2" then State.S.WatermarkLabel = "WASOR v5.5" end
+                if configData.UIFont == "Gotham" and not configData.UIFontChosen then State.S.UIFont = "RobotoBold" end
                 migrateLegacyConfig(configData)
+                for _, field in ipairs({"ModuleBinds", "DisabledModules"}) do
+                    local map = State.S[field]
+                    if type(map) == "table" and map["Optifine Zoom"] ~= nil then
+                        if map["Scroll Zooming"] == nil then map["Scroll Zooming"] = map["Optifine Zoom"] end
+                        map["Optifine Zoom"] = nil
+                    end
+                end
                 if isStartupLoad == true then
                     Config.resetTogglesForTeleport()
                 end
+                if VH.UI and VH.UI.syncArrayListCarbon then VH.UI.syncArrayListCarbon() end
                 if VH.UI and VH.UI.updateAllModuleVisuals then
                     pcall(VH.UI.updateAllModuleVisuals)
                 end
@@ -557,11 +593,17 @@ Config.loadConfig = function(isStartupLoad)
     end)
 
     local S = State.S or {}
-    pcall(function()
-        if setfpscap and S.FPSCap then
-            setfpscap(S.FPSCap)
+    if State.networkPaused then S.NetworkChat, S.NetworkTags = false, false end
+    local oldSprint = S.ModuleBinds and S.ModuleBinds["Sprint Speed Boost"]
+    if oldSprint then
+        if not S.SprintKeyConfigured and (not S.SprintKey or S.SprintKey == Enum.KeyCode.Unknown or S.SprintKey == Enum.KeyCode.LeftShift) then
+            pcall(function() S.SprintKey = Enum.KeyCode[oldSprint] end)
         end
-    end)
+        S.ModuleBinds["Sprint Speed Boost"] = nil
+    end
+    if not S.SprintKey or (S.SprintKey == Enum.KeyCode.Unknown and not S.SprintKeyConfigured) then
+        S.SprintKey = Enum.KeyCode.LeftShift
+    end
 end
 
 Config.loadConfig(true)

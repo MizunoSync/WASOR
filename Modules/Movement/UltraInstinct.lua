@@ -20,6 +20,19 @@ local addToggleOption = UI.addToggleOption
 local saveConfig = VH.Config.saveConfig
 
 local ultraInstinctConn = nil
+local pulseId = 0
+local function pulseCircle()
+    local circle = State.UI_CirclePart
+    if not circle or S.UIAnimations == false or S.InstinctCircleHidden then return end
+    pulseId += 1
+    local id = pulseId
+    circle.Color = Color3.fromRGB(92, 220, 151)
+    task.delay(0.2, function()
+        if State.uiRunning and id == pulseId and State.UI_CirclePart == circle and circle.Parent and S.UltraInstinct then
+            circle.Color = State.currentThemeColor or Color3.fromRGB(165, 173, 189)
+        end
+    end)
+end
 local lastDodge = 0
 local lastNotifyTime = 0
 local threatCooldowns = {}
@@ -116,8 +129,9 @@ local function startUltraInstinct()
                 p.Name = "UltraInstinctCircle"
                 p.Shape = Enum.PartType.Cylinder
                 p.Material = Enum.Material.Neon
-                p.Color = Color3.fromRGB(255, 0, 0)
-                p.Transparency = 0.85
+                p.Color = State.currentThemeColor or Color3.fromRGB(165, 173, 189)
+                p.Transparency = 1
+                p.CastShadow, p.CanTouch, p.CanQuery = false, false, false
                 p.CanCollide = false
                 p.Anchored = true
                 p.Parent = Workspace
@@ -125,7 +139,9 @@ local function startUltraInstinct()
             end)
         end
 
-        if State.UI_CirclePart then
+        if State.UI_CirclePart and S.InstinctCircleHidden then
+            State.UI_CirclePart.Transparency = 1
+        elseif State.UI_CirclePart then
             local groundY = myHRP.Position.Y - 3.2
             local safeCircleY = findSafeCollidableGround(myHRP.Position, 25, {myChar, State.UI_CirclePart})
             if safeCircleY then
@@ -134,7 +150,7 @@ local function startUltraInstinct()
             pcall(function()
                 State.UI_CirclePart.Size = Vector3.new(0.05, radius * 2, radius * 2)
                 State.UI_CirclePart.CFrame = CFrame.new(myHRP.Position.X, groundY + 0.05, myHRP.Position.Z) * CFrame.Angles(0, 0, math.rad(90))
-                State.UI_CirclePart.Transparency = 0.85
+                State.UI_CirclePart.Transparency = 0.9
             end)
         end
 
@@ -345,14 +361,7 @@ local function startUltraInstinct()
                         if hasGround then
                             myHum:Move(walkDir, false)
                             myHum:MoveTo(Vector3.new(targetPos.X, finalGroundY, targetPos.Z))
-                            if State.UI_CirclePart then
-                                State.UI_CirclePart.Color = Color3.fromRGB(0, 255, 120)
-                                task.delay(0.2, function()
-                                    if State.UI_CirclePart and S.UltraInstinct then
-                                        State.UI_CirclePart.Color = Color3.fromRGB(255, 0, 0)
-                                    end
-                                end)
-                            end
+                            pulseCircle()
                             if now - lastNotifyTime > 1.5 then
                                 lastNotifyTime = now
                                 notify("Ultra Instinct Evaded: " .. primaryThreat.name, Color3.fromRGB(50, 195, 75))
@@ -409,14 +418,7 @@ local function startUltraInstinct()
                             myHRP.AssemblyLinearVelocity = Vector3.zero
                             myHRP.AssemblyAngularVelocity = Vector3.zero
 
-                            if State.UI_CirclePart then
-                                State.UI_CirclePart.Color = Color3.fromRGB(0, 255, 120)
-                                task.delay(0.2, function()
-                                    if State.UI_CirclePart and S.UltraInstinct then
-                                        State.UI_CirclePart.Color = Color3.fromRGB(255, 0, 0)
-                                    end
-                                end)
-                            end
+                            pulseCircle()
                             if now - lastNotifyTime > 1.5 then
                                 lastNotifyTime = now
                                 notify("Ultra Instinct Dodged: " .. primaryThreat.name, Color3.fromRGB(50, 195, 75))
@@ -427,21 +429,29 @@ local function startUltraInstinct()
             end
         end
     end)
-    table.insert(S.Connections, ultraInstinctConn)
 end
+
+local function stopInstinct()
+    pulseId += 1
+    if ultraInstinctConn then ultraInstinctConn:Disconnect(); ultraInstinctConn = nil end
+    if State.UI_CirclePart then State.UI_CirclePart:Destroy(); State.UI_CirclePart = nil end
+end
+Utils.registerCleanup("UltraInstinct", stopInstinct)
 
 registerModule("Movement", "Ultra Instinct", 300, 50, true, S.UltraInstinct, function(v)
     S.UltraInstinct = v
     if v then
         startUltraInstinct()
     else
-        if State.UI_CirclePart then
-            pcall(function() State.UI_CirclePart:Destroy() end)
-            State.UI_CirclePart = nil
-        end
+        stopInstinct()
     end
     saveConfig()
 end, function(drawer)
+    addToggleOption(drawer, "Show radius", not S.InstinctCircleHidden, function(v)
+        S.InstinctCircleHidden = not v
+        saveConfig()
+    end)
+    UI.addSectionHeader(drawer, "Movement")
     addToggleOption(drawer, "Walk Backward (No Teleport)", S.UltraInstinctWalkBackward == true, function(v)
         S.UltraInstinctWalkBackward = v
         saveConfig()
@@ -458,6 +468,7 @@ end, function(drawer)
         S.UltraInstinctSolidGround = v
         saveConfig()
     end)
+    UI.addSectionHeader(drawer, "Detection")
     addToggleOption(drawer, "Team Check", S.UltraInstinctTeamCheck, function(v)
         S.UltraInstinctTeamCheck = v
         saveConfig()

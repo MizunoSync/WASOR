@@ -13,7 +13,17 @@ local addSliderOption = UI.addSliderOption
 local addToggleOption = UI.addToggleOption
 local saveConfig = VH.Config.saveConfig
 
-local antifling = nil
+local antifling
+local changed = setmetatable({}, {__mode = "k"})
+local frame = 0
+local function restoreOutside(current)
+    for part, seen in pairs(changed) do
+        if current ~= seen then
+            if part.Parent and not part.CanCollide then part.CanCollide = true end
+            changed[part] = nil
+        end
+    end
+end
 
 local function startAntiFling()
     if antifling then
@@ -21,13 +31,14 @@ local function startAntiFling()
         antifling = nil
     end
     antifling = RunService.Stepped:Connect(function()
-        if not S.AntiFling then return end
+        if not S.AntiFling or not State.uiRunning then restoreOutside(); return end
         local isFlinging = S.FlingActive or S.FlingAllActive or S.WalkFling
-        if isFlinging then return end
+        if isFlinging then restoreOutside(); return end
 
         local myChar = LP.Character
         local myHRP = myChar and (myChar.PrimaryPart or myChar:FindFirstChild("HumanoidRootPart") or myChar:FindFirstChild("Torso"))
-        if not myChar or not myHRP then return end
+        if not myChar or not myHRP then restoreOutside(); return end
+        frame += 1
 
         local myPos = myHRP.Position
         local maxDist = S.AntiFlingDistance or 35
@@ -44,6 +55,7 @@ local function startAntiFling()
                             -- Disabling collision on nearby characters completely prevents impulse transfer.
                             for _, child in ipairs(char:GetChildren()) do
                                 if child:IsA("BasePart") then
+                                    if child.CanCollide or changed[child] then changed[child] = frame end
                                     if child.CanCollide then
                                         child.CanCollide = false
                                     end
@@ -68,6 +80,7 @@ local function startAntiFling()
             end
         end
 
+        restoreOutside(frame)
         if S.AntiFlingAbsorb ~= false then
             local vel = myHRP.AssemblyLinearVelocity
             local angVel = myHRP.AssemblyAngularVelocity
@@ -81,6 +94,7 @@ local function startAntiFling()
 end
 
 local function stopAntiFling()
+    restoreOutside()
     if antifling then
         antifling:Disconnect()
         antifling = nil

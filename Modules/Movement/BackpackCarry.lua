@@ -45,7 +45,7 @@ local function startBackpack()
         onStop = function()
             S.BackpackCarryActive = false
             local mod = UI.moduleButtons and UI.moduleButtons["Backpack Ride"]
-            if mod and mod.IsActive() then mod.SetActive(false) end
+            if mod and mod.IsActive() then mod.SyncActive(false) end
             if targetRow then targetRow:SetValue("None") end
             saveConfig()
         end

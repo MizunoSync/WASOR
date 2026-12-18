@@ -17,9 +17,13 @@ local activeScroll = nil
 local currentFilter = ""
 local countHeaderLabel = nil
 
-local function rebuildFriends(scroll, filter)
+local cached, fetched = nil, 0
+local pending, version = false, 0
+local function rebuildFriends(scroll, filter, force)
     if not scroll then return end
     currentFilter = filter or currentFilter or ""
+    if pending then return end
+    if force then cached = nil end
     local filterLower = currentFilter:lower()
 
     for _, child in ipairs(scroll:GetChildren()) do
@@ -37,16 +41,28 @@ local function rebuildFriends(scroll, filter)
     loadingLabel.Text = "Querying online friends..."
     loadingLabel.Parent = scroll
 
+    pending = true
     task.spawn(function()
-        local ok, onlineFriends = pcall(function()
-            return LP:GetFriendsOnline(200)
-        end)
+        local ok, onlineFriends = true, cached
+        if not cached or os.clock() - fetched > 30 then
+            ok, onlineFriends = pcall(function() return LP:GetFriendsOnline(200) end)
+            if ok and type(onlineFriends) == "table" then
+                cached, fetched = onlineFriends, os.clock()
+            else
+                ok = false
+            end
+        end
+        pending = false
+        if not State.uiRunning or not activeScroll or not activeScroll.Parent then return end
+        if activeScroll ~= scroll then rebuildFriends(activeScroll, currentFilter); return end
+        if not loadingLabel.Parent then return end
+        filterLower = currentFilter:lower()
 
         if not ok or not onlineFriends then
             loadingLabel.Text = "Failed to query friends."
             loadingLabel.TextColor3 = Color3.fromRGB(218, 38, 38)
             if countHeaderLabel then
-                countHeaderLabel.Text = "ONLINE FRIENDS (0)"
+                countHeaderLabel.Text = "Online friends (0)"
             end
             return
         end
@@ -61,7 +77,7 @@ local function rebuildFriends(scroll, filter)
         end
 
         if countHeaderLabel then
-            countHeaderLabel.Text = string.format("ONLINE FRIENDS (%d)", #onlineFriends)
+            countHeaderLabel.Text = string.format("Online friends (%d)", #onlineFriends)
         end
 
         loadingLabel:Destroy()
@@ -179,7 +195,7 @@ local function rebuildFriends(scroll, filter)
                 joinBtn.Parent = card
                 Instance.new("UICorner", joinBtn).CornerRadius = UDim.new(0, 4)
 
-                joinBtn.MouseButton1Click:Connect(function()
+                joinBtn.Activated:Connect(function()
                     if item.GameId and item.GameId ~= "" then
                         if Utils.teleportToPlaceInstance then
                             Utils.teleportToPlaceInstance(item.PlaceId, item.GameId, {
@@ -227,7 +243,7 @@ local function rebuildFriends(scroll, filter)
             cpStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
             cpStroke.Parent = copyBtn
 
-            copyBtn.MouseButton1Click:Connect(function()
+            copyBtn.Activated:Connect(function()
                 if type(setclipboard) == "function" then
                     setclipboard(tostring(item.VisitorId))
                     notify("Copied friend ID: " .. tostring(item.VisitorId), Color3.fromRGB(46, 204, 113))
@@ -292,7 +308,7 @@ registerModule("Misc", "Online Friends", 720, 50, false, false, nil, function(dr
     countLabel.TextSize = 10
     countLabel.TextColor3 = Color3.fromRGB(150, 150, 160)
     countLabel.TextXAlignment = Enum.TextXAlignment.Left
-    countLabel.Text = "ONLINE FRIENDS (0)"
+    countLabel.Text = "Online friends (0)"
     countLabel.Parent = frame
     countHeaderLabel = countLabel
 
@@ -320,11 +336,18 @@ registerModule("Misc", "Online Friends", 720, 50, false, false, nil, function(dr
     layout.Parent = scroll
 
     searchBox:GetPropertyChangedSignal("Text"):Connect(function()
-        rebuildFriends(scroll, searchBox.Text)
+        version += 1
+        local this = version
+        task.delay(0.14, function()
+            if this == version and scroll.Parent and activeScroll == scroll then
+                rebuildFriends(scroll, searchBox.Text)
+            end
+        end)
     end)
 
-    refreshBtn.MouseButton1Click:Connect(function()
-        rebuildFriends(scroll, searchBox.Text)
+    refreshBtn.Activated:Connect(function()
+        version += 1
+        rebuildFriends(scroll, searchBox.Text, true)
         notify("Refreshing online friends...", Color3.fromRGB(141, 47, 196))
     end)
 

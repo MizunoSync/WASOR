@@ -18,6 +18,18 @@ local UserInputService = Services.UserInputService
 local walkConn, touchWalkConn
 local currentWalkSession = 0
 
+local function stopWalk()
+    currentWalkSession += 1
+    local active = walkConn or touchWalkConn
+    if walkConn then walkConn:Disconnect(); walkConn = nil end
+    if touchWalkConn then touchWalkConn:Disconnect(); touchWalkConn = nil end
+    if active then
+        local hum, root = getHum(), getHRP()
+        if hum and root then hum:MoveTo(root.Position) end
+    end
+end
+Utils.registerCleanup("AutoWalk", stopWalk)
+
 local function walkToWorldPos(targetPos)
     if not targetPos then return end
     currentWalkSession = currentWalkSession + 1
@@ -26,6 +38,7 @@ local function walkToWorldPos(targetPos)
         local hum = getHum(); local hrp = getHRP(); if not hum or not hrp then return end
         local path = PathfindingService:CreatePath({ AgentRadius = 2, AgentHeight = 5, AgentCanJump = true })
         local ok = pcall(function() path:ComputeAsync(hrp.Position, targetPos) end)
+        if currentWalkSession ~= session or not State.uiRunning or not S.PathfindingWalk or hum ~= getHum() then return end
         if ok and path.Status == Enum.PathStatus.Success then
             local waypoints = path:GetWaypoints()
             for _, wp in ipairs(waypoints) do
@@ -41,6 +54,7 @@ local function walkToWorldPos(targetPos)
 end
 
 registerModule("Movement", "Auto-Walk to Mouse", 300, 50, true, S.PathfindingWalk, function(v)
+    stopWalk()
     S.PathfindingWalk = v
     if v then
         walkConn = UserInputService.InputBegan:Connect(function(input, gpe)
@@ -49,11 +63,10 @@ registerModule("Movement", "Auto-Walk to Mouse", 300, 50, true, S.PathfindingWal
                 walkToWorldPos(Mouse.Hit.Position)
             end
         end)
-        table.insert(S.Connections, walkConn)
         if UserInputService.TouchTapInWorld then
             touchWalkConn = UserInputService.TouchTapInWorld:Connect(function(touchPosList, processedByUI)
                 if processedByUI or not S.PathfindingWalk then return end
-                local tapPos = touchPosList and touchPosList[1]
+                local tapPos = typeof(touchPosList) == "Vector2" and touchPosList or (touchPosList and touchPosList[1])
                 local cam = Services.Workspace and Services.Workspace.CurrentCamera
                 if not tapPos or not cam then return end
                 local ray = cam:ViewportPointToRay(tapPos.X, tapPos.Y)
@@ -63,14 +76,7 @@ registerModule("Movement", "Auto-Walk to Mouse", 300, 50, true, S.PathfindingWal
                 local res = Services.Workspace:Raycast(ray.Origin, ray.Direction * 1200, rp)
                 if res then walkToWorldPos(res.Position) end
             end)
-            table.insert(S.Connections, touchWalkConn)
         end
-    else
-        currentWalkSession = currentWalkSession + 1
-        if walkConn then pcall(function() walkConn:Disconnect() end) walkConn = nil end
-        if touchWalkConn then pcall(function() touchWalkConn:Disconnect() end) touchWalkConn = nil end
-        local hum = getHum(); local hrp = getHRP()
-        if hum and hrp then hum:MoveTo(hrp.Position) end
     end
     saveConfig()
 end)

@@ -11,4 +11,8 @@ registerModule("Player", "Click-Teleport", 160, 50, true, S.ClickTeleport, funct
     S.ClickTeleport = v
     if not v then State.mobileClickTpMode = false end
     saveConfig()
-end)
+end, function(drawer)
+    UI.addInfoRowOption(drawer, "Desktop", "Left Ctrl + Click")
+    UI.addInfoRowOption(drawer, "Touch", "Tap the map")
+    UI.addInfoRowOption(drawer, "Click-Delete", "Takes priority")
+end, false)

@@ -29,7 +29,6 @@ local worldModel = nil
 local trackedRigs = {}
 local playerConnections = {}
 local characterGeneration = {}
-local inputConnections = {}
 local lifecycleConnections = {}
 local renderStepBound = false
 
@@ -512,7 +511,7 @@ local function startViewportESP()
 end
 
 local inputConn = UserInputService.InputBegan:Connect(function(input, gameProcessed)
-    if gameProcessed then return end
+    if gameProcessed or not State.uiRunning or State.isBindingKey or UserInputService:GetFocusedTextBox() then return end
     local triggerKey = S.ViewportESPKey or Enum.KeyCode.P
     if triggerKey ~= Enum.KeyCode.Unknown and input.KeyCode == triggerKey then
         local newState = not S.ViewportESP
@@ -529,7 +528,7 @@ local inputConn = UserInputService.InputBegan:Connect(function(input, gameProces
         end
     end
 end)
-table.insert(inputConnections, inputConn)
+table.insert(S.Connections, inputConn)
 
 registerModule("Render", "Viewport ESP", 440, 50, true, S.ViewportESP, function(v)
     S.ViewportESP = v

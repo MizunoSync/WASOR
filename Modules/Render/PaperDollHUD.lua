@@ -29,7 +29,21 @@ local worldModel = nil
 local dollCamera = nil
 local dollCharClone = nil
 local dollInitialized = false
-local viewToggleBtn = nil
+local viewToggleBtn, viewPicker
+local lightingNames = {"Classic", "Studio", "Sunset", "Moonlight"}
+local function lightDoll()
+    if not viewport then return end
+    local presets = {
+        Classic = {255,255,255, 200,200,200, -1,-1,-1},
+        Studio = {255,248,235, 154,166,192, -1,-0.8,-0.6},
+        Sunset = {255,196,145, 168,125,138, 1,-0.6,-0.4},
+        Moonlight = {186,213,255, 108,117,154, -1,-0.45,0.1}
+    }
+    local c = presets[S.PaperDollLight] or presets.Classic
+    viewport.LightColor = Color3.fromRGB(c[1],c[2],c[3])
+    viewport.Ambient = Color3.fromRGB(c[4],c[5],c[6])
+    viewport.LightDirection = Vector3.new(c[7],c[8],c[9])
+end
 
 local isDraggingHUD = false
 local dragStartPos = Vector2.zero
@@ -55,12 +69,31 @@ local function getGuiParent()
     return localPlayer:WaitForChild("PlayerGui")
 end
 
-local function makeModelArchivable(model)
-    if not model then return end
-    pcall(function() model.Archivable = true end)
-    for _, desc in ipairs(model:GetDescendants()) do
-        pcall(function() desc.Archivable = true end)
+local function cloneForDoll(model, skipIds)
+    local changed, tags = {}, {}
+    local function include(item)
+        if not item.Archivable then
+            item.Archivable = true
+            table.insert(changed, item)
+        end
     end
+    local originals = model:GetDescendants()
+    local ok, clone = pcall(function()
+        include(model)
+        for i, part in ipairs(originals) do
+            include(part)
+            if not skipIds then
+                tags[i] = part:GetAttribute("WasorDollId")
+                part:SetAttribute("WasorDollId", i)
+            end
+        end
+        return model:Clone()
+    end)
+    for _, item in ipairs(changed) do item.Archivable = false end
+    for i, part in ipairs(originals) do
+        if not skipIds and part:GetAttribute("WasorDollId") == i then part:SetAttribute("WasorDollId", tags[i]) end
+    end
+    if ok then return clone, originals end
 end
 
 local dollPartMap = {}
@@ -75,7 +108,6 @@ local lastDollScanTime = 0
 
 local function sanitizeCharacterForDoll(char)
     if not char then return nil end
-    makeModelArchivable(char)
 
     dollPartMap = {}
     dollBoneMap = {}
@@ -86,20 +118,8 @@ local function sanitizeCharacterForDoll(char)
     dollTrackedDirty = true
     lastDollScanTime = 0
 
-    local id = 0
-    for _, desc in ipairs(char:GetDescendants()) do
-        id = id + 1
-        desc:SetAttribute("WasorDollId", id)
-    end
-
-    local clone = char:Clone()
-    if not clone then
-        for _, desc in ipairs(char:GetDescendants()) do
-            desc:SetAttribute("WasorDollId", nil)
-        end
-        return nil
-    end
-    clone.Name = "PaperDollAvatar"
+    local clone, originals = cloneForDoll(char)
+    if not clone then return nil end
 
     local cloneMap = {}
     for _, desc in ipairs(clone:GetDescendants()) do
@@ -118,9 +138,8 @@ local function sanitizeCharacterForDoll(char)
         end
     end
 
-    for _, desc in ipairs(char:GetDescendants()) do
-        local cid = desc:GetAttribute("WasorDollId")
-        if cid and cloneMap[cid] then
+    for cid, desc in ipairs(originals) do
+        if cloneMap[cid] then
             local clonedObj = cloneMap[cid]
             if desc:IsA("BasePart") then
                 dollPartMap[desc] = clonedObj
@@ -130,7 +149,6 @@ local function sanitizeCharacterForDoll(char)
                 dollMotorMap[desc] = clonedObj
             end
         end
-        desc:SetAttribute("WasorDollId", nil)
     end
 
     local hrp = clone:FindFirstChild("HumanoidRootPart") or clone:FindFirstChild("Torso") or clone.PrimaryPart
@@ -151,7 +169,16 @@ local function sanitizeCharacterForDoll(char)
     return clone
 end
 
+-- Cover the horizontal diagonal while rotating and leave space for the nearest edge.
+local function portraitDistance(size, aspect, fov, padding)
+    local radius = math.sqrt(size.X * size.X + size.Z * size.Z) / 2
+    local span = math.max(size.Y / 2, radius / math.max(0.1, aspect))
+    return math.max(1, radius + span * (1 + padding / 100) / math.tan(math.rad(fov / 2)))
+end
+
+local fitDistance, fitCenter, fitDelay, fitTarget, centerTarget
 local function setupDollModel()
+    fitDistance, fitCenter, fitDelay = nil, nil, 0
     if dollCharClone then
         pcall(function() dollCharClone:Destroy() end)
         dollCharClone = nil
@@ -188,7 +215,13 @@ local function setupDollModel()
     end
 end
 
+local avatarGeneration = 0
 local function connectCharListeners(char)
+    avatarGeneration += 1
+    local version = avatarGeneration
+    local function current()
+        return version == avatarGeneration and State.uiRunning and char == localPlayer.Character and S.PaperDollActive and hudFrame and hudFrame.Visible
+    end
     if appearanceConnection then appearanceConnection:Disconnect(); appearanceConnection = nil end
     if descendantConnection then descendantConnection:Disconnect(); descendantConnection = nil end
     if descendantRemovingConnection then descendantRemovingConnection:Disconnect(); descendantRemovingConnection = nil end
@@ -198,8 +231,10 @@ local function connectCharListeners(char)
     if camChildConnection then camChildConnection:Disconnect(); camChildConnection = nil end
     if not char then return end
 
-    appearanceConnection = localPlayer.CharacterAppearanceLoaded:Connect(function()
+    appearanceConnection = localPlayer.CharacterAppearanceLoaded:Connect(function(loaded)
+        if loaded ~= char then return end
         task.wait(0.2)
+        if not current() then return end
         dollTrackedDirty = true
         if S.PaperDollActive and hudFrame and hudFrame.Visible then
             setupDollModel()
@@ -207,11 +242,10 @@ local function connectCharListeners(char)
     end)
 
     descendantConnection = char.DescendantAdded:Connect(function(desc)
-        pcall(function() desc.Archivable = true end)
         dollTrackedDirty = true
         if desc:IsA("Humanoid") then
             task.delay(0.1, function()
-                if S.PaperDollActive and hudFrame and hudFrame.Visible then
+                if current() then
                     setupDollModel()
                 end
             end)
@@ -256,12 +290,6 @@ local function connectCharListeners(char)
     toolAddedConnection = char.ChildAdded:Connect(function(child)
         if child:IsA("Tool") then
             dollTrackedDirty = true
-            pcall(function()
-                child.Archivable = true
-                for _, d in ipairs(child:GetDescendants()) do
-                    d.Archivable = true
-                end
-            end)
         end
     end)
 
@@ -428,17 +456,7 @@ local function getOrCreateMatchingPartInClone(realPart, cloneChar)
         return existing
     end
 
-    pcall(function()
-        realPart.Archivable = true
-        for _, desc in ipairs(realPart:GetDescendants()) do
-            desc.Archivable = true
-        end
-    end)
-
-    local clonePart = nil
-    pcall(function()
-        clonePart = realPart:Clone()
-    end)
+    local clonePart = cloneForDoll(realPart, true)
 
     if not clonePart then
         pcall(function()
@@ -466,8 +484,7 @@ local function getOrCreateMatchingPartInClone(realPart, cloneChar)
             for _, child in ipairs(realPart:GetChildren()) do
                 if child:IsA("SpecialMesh") then
                     pcall(function()
-                        child.Archivable = true
-                        local sm = child:Clone()
+                        local sm = cloneForDoll(child, true)
                         if not sm then
                             sm = Instance.new("SpecialMesh")
                             sm.MeshType = child.MeshType
@@ -481,8 +498,7 @@ local function getOrCreateMatchingPartInClone(realPart, cloneChar)
                     end)
                 elseif child:IsA("Decal") or child:IsA("Texture") or child:IsA("SurfaceAppearance") or child:IsA("Bone") then
                     pcall(function()
-                        child.Archivable = true
-                        local clonedChild = child:Clone()
+                        local clonedChild = cloneForDoll(child, true)
                         if clonedChild then clonedChild.Parent = clonePart end
                     end)
                 end
@@ -577,8 +593,7 @@ local function syncClothingAndColors(realChar, cloneChar)
     if realShirt then
         if not cloneShirt then
             pcall(function()
-                realShirt.Archivable = true
-                local s = realShirt:Clone()
+                local s = cloneForDoll(realShirt, true)
                 if s then s.Parent = cloneChar end
             end)
         elseif cloneShirt.ShirtTemplate ~= realShirt.ShirtTemplate then
@@ -593,8 +608,7 @@ local function syncClothingAndColors(realChar, cloneChar)
     if realPants then
         if not clonePants then
             pcall(function()
-                realPants.Archivable = true
-                local p = realPants:Clone()
+                local p = cloneForDoll(realPants, true)
                 if p then p.Parent = cloneChar end
             end)
         elseif clonePants.PantsTemplate ~= realPants.PantsTemplate then
@@ -609,8 +623,7 @@ local function syncClothingAndColors(realChar, cloneChar)
     if realGraphic then
         if not cloneGraphic then
             pcall(function()
-                realGraphic.Archivable = true
-                local g = realGraphic:Clone()
+                local g = cloneForDoll(realGraphic, true)
                 if g then g.Parent = cloneChar end
             end)
         elseif cloneGraphic.Graphic ~= realGraphic.Graphic then
@@ -625,8 +638,7 @@ local function syncClothingAndColors(realChar, cloneChar)
     if realBC then
         if not cloneBC then
             pcall(function()
-                realBC.Archivable = true
-                local b = realBC:Clone()
+                local b = cloneForDoll(realBC, true)
                 if b then b.Parent = cloneChar end
             end)
         else
@@ -700,8 +712,7 @@ local function refreshDollTrackedInstances(realChar, cloneChar)
                 local cloneMesh = cloneDesc:FindFirstChildOfClass("SpecialMesh")
                 if realMesh and not cloneMesh then
                     pcall(function()
-                        realMesh.Archivable = true
-                        local newMesh = realMesh:Clone()
+                        local newMesh = cloneForDoll(realMesh, true)
                         if not newMesh then
                             newMesh = Instance.new("SpecialMesh")
                             newMesh.MeshType = realMesh.MeshType
@@ -719,8 +730,7 @@ local function refreshDollTrackedInstances(realChar, cloneChar)
                 local cloneSA = cloneDesc:FindFirstChildOfClass("SurfaceAppearance")
                 if realSA and not cloneSA then
                     pcall(function()
-                        realSA.Archivable = true
-                        local newSA = realSA:Clone()
+                        local newSA = cloneForDoll(realSA, true)
                         if newSA then newSA.Parent = cloneDesc end
                     end)
                 elseif not realSA and cloneSA then
@@ -732,8 +742,7 @@ local function refreshDollTrackedInstances(realChar, cloneChar)
                         local cd = cloneDesc:FindFirstChild(d.Name)
                         if not cd or cd.ClassName ~= d.ClassName then
                             pcall(function()
-                                d.Archivable = true
-                                local newD = d:Clone()
+                                local newD = cloneForDoll(d, true)
                                 if newD then newD.Parent = cloneDesc end
                             end)
                         end
@@ -799,8 +808,7 @@ local function refreshDollTrackedInstances(realChar, cloneChar)
             local cloneCM = cloneChar:FindFirstChild(realCM.Name)
             if not cloneCM or not cloneCM:IsA("CharacterMesh") then
                 pcall(function()
-                    realCM.Archivable = true
-                    local newCM = realCM:Clone()
+                    local newCM = cloneForDoll(realCM, true)
                     if newCM then newCM.Parent = cloneChar end
                 end)
             else
@@ -924,6 +932,8 @@ local function syncDollPose(realChar, cloneChar, baseOffsetCF, velocitySwayCF)
     syncClothingAndColors(realChar, cloneChar)
 end
 
+local portraitOffset, portraitTarget = Vector3.zero, Vector3.zero
+local buttonH = UserInputService.TouchEnabled and 34 or 25
 local viewModes = {"Front", "Back", "Follow Camera", "Follow Movement", "Spin 360"}
 
 local function initPaperDollHUD()
@@ -957,7 +967,7 @@ local function initPaperDollHUD()
     hudFrame = Instance.new("Frame")
     hudFrame.Name = "PaperDollContainer"
     hudFrame.AnchorPoint = Vector2.new(0, 1)
-    hudFrame.Size = UDim2.new(0, math.round(baseW * scale), 0, math.round(baseH * scale))
+    hudFrame.Size = UDim2.new(0, math.round(baseW * scale), 0, math.round(baseH * scale) + buttonH + 4)
     hudFrame.Position = UDim2.new(0, S.PaperDollX or 16, 1, S.PaperDollY or -20)
     hudFrame.BackgroundTransparency = 1
     hudFrame.BorderSizePixel = 0
@@ -966,13 +976,11 @@ local function initPaperDollHUD()
     hudFrame.Parent = hudScreenGui
 
     viewport = Instance.new("ViewportFrame")
-    viewport.Size = UDim2.new(1, 0, 1, 0)
+    viewport.Size = UDim2.new(1, 0, 1, -buttonH - 4)
     viewport.BackgroundTransparency = 1
     viewport.BorderSizePixel = 0
     viewport.ClipsDescendants = false
-    viewport.LightColor = Color3.fromRGB(255, 255, 255)
-    viewport.Ambient = Color3.fromRGB(200, 200, 200)
-    viewport.LightDirection = Vector3.new(-1, -1, -1)
+    lightDoll()
     viewport.Parent = hudFrame
 
     worldModel = Instance.new("WorldModel")
@@ -985,15 +993,17 @@ local function initPaperDollHUD()
 
     viewToggleBtn = Instance.new("TextButton")
     viewToggleBtn.Name = "ViewToggleBtn"
-    viewToggleBtn.Size = UDim2.new(0, 68, 0, 18)
-    viewToggleBtn.Position = UDim2.new(0.5, -34, 1, -20)
+    viewToggleBtn.AnchorPoint = Vector2.new(0.5, 1)
+    viewToggleBtn.Size = UDim2.fromOffset(UserInputService.TouchEnabled and 130 or 114, buttonH)
+    viewToggleBtn.Position = UDim2.fromScale(0.5, 1)
+    viewToggleBtn.AutoButtonColor = false
     viewToggleBtn.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
-    viewToggleBtn.BackgroundTransparency = 0.45
+    viewToggleBtn.BackgroundTransparency = 0.08
     viewToggleBtn.BorderSizePixel = 0
     viewToggleBtn.Font = Enum.Font.GothamBold
-    viewToggleBtn.TextSize = 8
+    viewToggleBtn.TextSize = UserInputService.TouchEnabled and 12 or 11
     viewToggleBtn.TextColor3 = Color3.fromRGB(230, 230, 245)
-    viewToggleBtn.Text = "⟲ " .. (S.PaperDollViewMode or "Front")
+    viewToggleBtn.Text = (S.PaperDollViewMode or "Front")
     viewToggleBtn.ZIndex = 15
     viewToggleBtn.Parent = hudFrame
 
@@ -1005,22 +1015,25 @@ local function initPaperDollHUD()
     btnStroke.Color = Color3.fromRGB(60, 60, 80)
     btnStroke.Thickness = 1
     btnStroke.Transparency = 0.5
+    btnStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     btnStroke.Parent = viewToggleBtn
+    UI.Design.button(viewToggleBtn, UI.PALETTE.BgElevated, UI.PALETTE.BgHover)
 
     viewToggleBtn.MouseEnter:Connect(function()
-        viewToggleBtn.BackgroundTransparency = 0.2
+        viewToggleBtn.BackgroundTransparency = 0
         btnStroke.Transparency = 0.2
     end)
     viewToggleBtn.MouseLeave:Connect(function()
-        viewToggleBtn.BackgroundTransparency = 0.45
+        viewToggleBtn.BackgroundTransparency = 0.08
         btnStroke.Transparency = 0.5
     end)
 
-    viewToggleBtn.MouseButton1Click:Connect(function()
+    viewToggleBtn.Activated:Connect(function()
         local cur = table.find(viewModes, S.PaperDollViewMode or "Front") or 1
         local nxt = (cur % #viewModes) + 1
         S.PaperDollViewMode = viewModes[nxt]
-        viewToggleBtn.Text = "⟲ " .. S.PaperDollViewMode
+        if viewPicker then viewPicker.Set(S.PaperDollViewMode) end
+        viewToggleBtn.Text = S.PaperDollViewMode
         saveConfig()
     end)
 
@@ -1036,35 +1049,16 @@ local function initPaperDollHUD()
         saveConfig()
     end
 
-    viewport.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            isDraggingHUD = true
-            dragStartPos = input.Position
-            frameStartPos = hudFrame.Position
-            input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End then
-                    finishPaperDollDrag()
-                end
-            end)
-        end
+    UI.bindPointer(viewport, UserInputService, function()
+        isDraggingHUD = true
+        frameStartPos = hudFrame.Position
+    end, function(_, delta)
+        if not hudFrame or not hudFrame.Visible then return end
+        hudFrame.Position = frameStartPos + UDim2.fromOffset(delta.X, delta.Y)
+        if UI.clampFrameToViewport then UI.clampFrameToViewport(hudFrame, false, 1, 12) end
+    end, function(cancelled)
+        if cancelled then isDraggingHUD = false else finishPaperDollDrag() end
     end)
-    UserInputService.InputEnded:Connect(function(input)
-        if isDraggingHUD and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
-            finishPaperDollDrag()
-        end
-    end)
-    UserInputService.InputChanged:Connect(function(input)
-        if isDraggingHUD and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-            local delta = input.Position - dragStartPos
-            hudFrame.Position = UDim2.new(frameStartPos.X.Scale, frameStartPos.X.Offset + delta.X, frameStartPos.Y.Scale, frameStartPos.Y.Offset + delta.Y)
-            if UI and UI.clampFrameToViewport then UI.clampFrameToViewport(hudFrame, false, 1, 12) end
-        end
-    end)
-
-    setupDollModel()
-    if localPlayer.Character then
-        connectCharListeners(localPlayer.Character)
-    end
 end
 
 local spinYaw = 0
@@ -1168,11 +1162,31 @@ local function updateDollStep(dt)
         end
     end
 
-    local dist = 7.2
-    local camHeight = 0.0
+    fitDelay -= dt
+    if fitDelay <= 0 then
+        fitDelay = 0.25
+        fitTarget, centerTarget = 7.2, 0
+        portraitTarget = Vector3.zero
+        if S.PaperDollFit ~= false and #dollTrackedParts > 0 then
+            local bounds, size = dollCharClone:GetBoundingBox()
+            local aspect = viewport.AbsoluteSize.X / math.max(1, viewport.AbsoluteSize.Y)
+            fitTarget = portraitDistance(size, aspect, dollCamera.FieldOfView, S.PaperDollMargin or 7)
+            centerTarget = bounds.Position.Y
+            portraitTarget = Vector3.new(bounds.Position.X,0,bounds.Position.Z)
+        end
+    end
+    local alpha = S.UIAnimations == false and 1 or 1 - math.exp(-5 * dt)
+    if not fitDistance or fitTarget > fitDistance then
+        fitDistance = fitTarget
+    elseif fitDistance - fitTarget > 0.04 then
+        fitDistance += (fitTarget - fitDistance) * alpha
+    end
+    fitCenter = (fitCenter or centerTarget) + (centerTarget - (fitCenter or centerTarget)) * alpha
+    local dist, camHeight = fitDistance, fitCenter
     local camX = math.sin(yawAngle) * dist
     local camZ = math.cos(yawAngle) * dist
-    dollCamera.CFrame = CFrame.new(Vector3.new(camX, camHeight, camZ), Vector3.new(0, 0.0, 0))
+    portraitOffset = portraitOffset:Lerp(portraitTarget, alpha)
+    dollCamera.CFrame = CFrame.new(portraitOffset + Vector3.new(camX, camHeight, camZ), portraitOffset + Vector3.new(0, camHeight, 0))
 end
 
 local function togglePaperDollHUD(v)
@@ -1180,6 +1194,7 @@ local function togglePaperDollHUD(v)
     saveConfig()
     if v then
         initPaperDollHUD()
+        connectCharListeners(localPlayer.Character)
         setupDollModel()
         if hudFrame then
             hudFrame.Visible = true
@@ -1189,6 +1204,7 @@ local function togglePaperDollHUD(v)
             RunService:BindToRenderStep("VoidPaperDollUpdate", Enum.RenderPriority.Camera.Value + 1, updateDollStep)
         end)
     else
+        connectCharListeners(nil)
         if hudFrame then hudFrame.Visible = false end
         pcall(function()
             RunService:UnbindFromRenderStep("VoidPaperDollUpdate")
@@ -1196,26 +1212,49 @@ local function togglePaperDollHUD(v)
     end
 end
 
-if localPlayer then
-    localPlayer.CharacterAdded:Connect(function(newChar)
-        connectCharListeners(newChar)
-        if S.PaperDollActive and hudFrame and hudFrame.Visible then
-            task.wait(0.5)
-            setupDollModel()
-        end
+local respawn = localPlayer.CharacterAdded:Connect(function(newChar)
+    if not S.PaperDollActive then return end
+    connectCharListeners(newChar)
+    local version = avatarGeneration
+    task.delay(0.5, function()
+        if version ~= avatarGeneration or not State.uiRunning then return end
+        if S.PaperDollActive and hudFrame and hudFrame.Parent and hudFrame.Visible and newChar == localPlayer.Character then setupDollModel() end
     end)
-end
+end)
+Utils.registerCleanup("PaperDollHUD", function()
+    respawn:Disconnect()
+    connectCharListeners(nil)
+    RunService:UnbindFromRenderStep("VoidPaperDollUpdate")
+    if hudFrame and hudFrame.Parent and hudFrame.Parent.Name == "WASOR_PaperDollHUD" then hudFrame.Parent:Destroy() end
+    hudFrame = nil
+end)
 
 local viewModeOptions = {"Front", "Back", "Follow Camera", "Follow Movement", "Spin 360"}
 
 registerModule("Render", "Paper DollView", 440, 50, true, S.PaperDollActive, function(v)
     togglePaperDollHUD(v)
 end, function(drawer)
-    addDropdownOption(drawer, "Doll View Mode", viewModeOptions, table.find(viewModeOptions, S.PaperDollViewMode or "Front") or 1, function(_, opt)
-        S.PaperDollViewMode = opt
-        if viewToggleBtn then viewToggleBtn.Text = "⟲ " .. opt end
+    UI.addSectionHeader(drawer, "Portrait")
+    addDropdownOption(drawer, "Lighting", lightingNames, table.find(lightingNames, S.PaperDollLight) or 1, function(_, opt)
+        S.PaperDollLight = opt
+        lightDoll()
         saveConfig()
     end)
+    viewPicker = addDropdownOption(drawer, "Doll View Mode", viewModeOptions, table.find(viewModeOptions, S.PaperDollViewMode or "Front") or 1, function(_, opt)
+        S.PaperDollViewMode = opt
+        if viewToggleBtn then viewToggleBtn.Text = opt end
+        saveConfig()
+    end)
+    addToggleOption(drawer, "Fit full avatar", S.PaperDollFit ~= false, function(v)
+        S.PaperDollFit = v
+        fitDelay = 0
+        saveConfig()
+    end)
+    addSliderOption(drawer, "Portrait margin (%)", 0, 25, S.PaperDollMargin or 7, function(v)
+        S.PaperDollMargin = v
+        fitDelay = 0
+        saveConfig()
+    end, 7)
     addToggleOption(drawer, "Only on Movement (MCPE)", S.PaperDollOnlyMoving, function(v)
         S.PaperDollOnlyMoving = v
         saveConfig()
@@ -1223,7 +1262,7 @@ end, function(drawer)
     addSliderOption(drawer, "Doll HUD Scale (%)", 50, 200, math.round((S.PaperDollScale or 1.0) * 100), function(v)
         S.PaperDollScale = v / 100
         if hudFrame then
-            hudFrame.Size = UDim2.new(0, math.round(120 * S.PaperDollScale), 0, math.round(160 * S.PaperDollScale))
+            hudFrame.Size = UDim2.new(0, math.round(120 * S.PaperDollScale), 0, math.round(160 * S.PaperDollScale) + buttonH + 4)
         end
         saveConfig()
     end)
@@ -1233,7 +1272,8 @@ end, function(drawer)
         else
             S.PaperDollViewMode = "Front"
         end
-        if viewToggleBtn then viewToggleBtn.Text = "⟲ " .. S.PaperDollViewMode end
+        if viewPicker then viewPicker.Set(S.PaperDollViewMode) end
+        if viewToggleBtn then viewToggleBtn.Text = S.PaperDollViewMode end
         saveConfig()
     end)
     addButtonOption(drawer, "Reset HUD Position (Bottom-Left)", function()
@@ -1250,14 +1290,10 @@ end, function(drawer)
     end)
 end, false)
 
-if UI.moduleButtons and UI.moduleButtons["Paper DollView"] then
-    UI.moduleButtons["Minecraft Paper Doll"] = UI.moduleButtons["Paper DollView"]
-end
-
 if S.PaperDollActive then
     task.spawn(function()
         task.wait(0.2)
-        if S.PaperDollActive then
+        if State.uiRunning and S.PaperDollActive then
             togglePaperDollHUD(true)
         end
     end)

@@ -18,14 +18,29 @@ local addButtonOption = UI.addButtonOption
 
 local saveConfig = VH.Config.saveConfig
 
-registerModule("Player", "Custom Idle Animation", 160, 50, true, S.CustomIdleAnim, function(v) S.CustomIdleAnim = v; if LP.Character then applyCustomIdle(LP.Character) end; saveConfig() end, function(drawer)
-    local idBox = addTextboxOption(drawer, "Animation ID", "rbxassetid://507766666", function(txt)
+registerModule("Player", "Custom Idle Animation", 160, 50, true, S.CustomIdleAnim, function(v) S.CustomIdleAnim = v; applyCustomIdle(LP.Character); saveConfig() end, function(drawer)
+    UI.addSectionHeader(drawer, "Idle animation")
+    local idBox
+    idBox = addTextboxOption(drawer, "Animation ID", "rbxassetid://507766666", function(txt)
         local cleaned = tostring(txt or ""):gsub("%s+", "")
         if cleaned:match("^%d+$") then cleaned = "rbxassetid://" .. cleaned end
+        if cleaned ~= "" and not cleaned:match("^rbxassetid://%d+$") then
+            idBox.Set(S.CustomIdleID or "")
+            notify("Enter an animation ID", Color3.fromRGB(235, 170, 90))
+            return
+        end
         S.CustomIdleID = cleaned
         if S.CustomIdleAnim and LP.Character then applyCustomIdle(LP.Character) end
         saveConfig()
     end, S.CustomIdleID or "")
+    local options = {}
+    for i, id in ipairs(animPresets) do options[i] = "Preset " .. i .. "  /  " .. id:match("%d+") end
+    UI.addDropdownOption(drawer, "Built-in animations", options, table.find(animPresets, S.CustomIdleID), function(i)
+        S.CustomIdleID = animPresets[i]
+        idBox.Set(S.CustomIdleID)
+        if S.CustomIdleAnim then applyCustomIdle(LP.Character) end
+        saveConfig()
+    end)
     addButtonOption(drawer, "Load Random Preset", function()
         S.CustomIdleID = animPresets[math.random(1, #animPresets)]
         if idBox and idBox.Set then idBox.Set(S.CustomIdleID) end

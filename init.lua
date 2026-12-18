@@ -1,6 +1,6 @@
 local _loaderNow = tick()
 if _G.WASOR_Loading == true and _G.WASOR_LoadingTime and (_loaderNow - _G.WASOR_LoadingTime) < 15 then
-    warn("[WASOR 5.2] Injection already in progress. Aborting duplicate execution.")
+    warn("[WASOR 5.5] Injection already in progress. Aborting duplicate execution.")
     return
 end
 
@@ -60,7 +60,7 @@ if isReloadingSession then
     _G.WASOR_Loaded = nil
     _G.WASOR_Reloading = nil
     _G.WASOR_IsReloading = nil
-    print("[WASOR 5.2] Existing instance detected. Cleaned up and reloading...")
+    print("[WASOR 5.5] Existing instance detected. Cleaned up and reloading...")
 end
 
 if _G.VoidHub and type(_G.VoidHub) == "table" and _G.VoidHub.Cleanup and _G.VoidHub.Cleanup.cleanupAll then
@@ -171,6 +171,10 @@ local function logInitCrash(context, err, stack)
             end
         end)
     end
+end
+
+_G.VoidHub.readMusicPlayer = function()
+    return readfile("WASOR/musicplayer.lua")
 end
 
 local function runFile(path)
@@ -299,6 +303,7 @@ local Modules = {
     "Modules/Render/OptifineZoom",
     "Modules/Render/OutOfViewIndicators",
     "Modules/Render/Minimap",
+    "Modules/Render/Radar",
     "Modules/Render/SkyboxChanger",
     "Modules/Render/AudioVisualizer",
     "Modules/Render/ViewportESP",

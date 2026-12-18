@@ -37,7 +37,7 @@ local function stopInstantPrompts()
     conns = {}
 
     for prompt, origHold in pairs(origHoldDurations) do
-        if prompt and prompt.Parent then
+        if prompt and prompt.HoldDuration == 0 then
             pcall(function() prompt.HoldDuration = origHold end)
         end
     end

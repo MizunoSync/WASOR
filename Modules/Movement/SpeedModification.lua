@@ -12,14 +12,18 @@ local addSliderOption = UI.addSliderOption
 
 local saveConfig = VH.Config.saveConfig
 
-registerModule("Movement", "WalkSpeed", 300, 50, true, S.ForceWalkSpeed, function(v) S.ForceWalkSpeed = v; local hum = getHum(); if hum then hum.WalkSpeed = v and S.WalkSpeed or (State.gameDefaultSpeed or hum.WalkSpeed or 16) end; saveConfig() end, function(drawer)
+local enforce
+registerModule("Movement", "WalkSpeed", 300, 50, true, S.ForceWalkSpeed, function(v)
+    S.ForceWalkSpeed = v
+    if enforce then enforce.Set(v) end
+    local hum = getHum(); if hum then hum.WalkSpeed = v and S.WalkSpeed or (State.gameDefaultSpeed or hum.WalkSpeed or 16) end; saveConfig() end, function(drawer)
     if State.updateGameDefaults then State.updateGameDefaults() end
     local hum = getHum()
     local baseSpeed = math.floor(State.gameDefaultSpeed or (hum and hum.WalkSpeed) or 16)
     local minSpeed = 1
     local maxSpeed = math.max(250, baseSpeed + 200)
 
-    if not S.ForceWalkSpeed or not S.WalkSpeed then
+    if not S.WalkSpeed then
         S.WalkSpeed = baseSpeed
     end
 
@@ -37,5 +41,8 @@ registerModule("Movement", "WalkSpeed", 300, 50, true, S.ForceWalkSpeed, functio
         end
     end
 
-    addToggleOption(drawer, "Always Enforce WalkSpeed", S.ForceWalkSpeed, function(v) S.ForceWalkSpeed = v; saveConfig(); local hum = getHum(); if hum then hum.WalkSpeed = v and S.WalkSpeed or (State.gameDefaultSpeed or hum.WalkSpeed or 16) end end)
+    enforce = addToggleOption(drawer, "Always Enforce WalkSpeed", S.ForceWalkSpeed, function(v)
+        UI.moduleButtons["WalkSpeed"].SetActive(v)
+        enforce.Set(S.ForceWalkSpeed)
+    end)
 end, false)

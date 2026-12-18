@@ -20,7 +20,8 @@ end)
 if ESPSync then
     ESPSync:Register("ESPDistances", function(val, source)
         if source ~= "ShowDistanceTextModule" and UI.moduleButtons and UI.moduleButtons["Show Distance Text"] and UI.moduleButtons["Show Distance Text"].SetActive then
-            UI.moduleButtons["Show Distance Text"].SetActive(val)
+            local item = UI.moduleButtons["Show Distance Text"]
+            if item.SyncActive then item.SyncActive(val) else item.SetActive(val) end
         end
     end)
 end

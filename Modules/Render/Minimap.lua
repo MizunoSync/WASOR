@@ -59,6 +59,31 @@ local perspectiveBtn = nil
 
 local activeCharacterClones = {}
 local minimapInitialized = false
+local mapGui
+local session, connections, mirrors, localPose = 0, {}, {}, {}
+local function watch(signal, fn)
+    local token = session
+    local conn = signal:Connect(function(...)
+        if token == session then fn(...) end
+    end)
+    table.insert(connections, conn)
+    return conn
+end
+
+local function stopMap()
+    session = session + 1
+    minimapInitialized, isDraggingAxis = false, false
+    for _, conn in ipairs(connections) do conn:Disconnect() end
+    table.clear(connections)
+    table.clear(mirrors)
+    table.clear(localPose)
+    table.clear(activeCharacterClones)
+    if mapFrame then mapFrame:Destroy() end
+    if mapGui then mapGui:Destroy() end
+    mapGui = nil
+    mapFrame, viewport, mapWorld, entitiesFolder = nil, nil, nil, nil
+end
+Utils.registerCleanup("Minimap", stopMap)
 
 local materialColors = {
     [Enum.Material.Grass] = Color3.fromRGB(75, 145, 90),
@@ -72,10 +97,16 @@ local materialColors = {
 local function deepSanitizeAndClone(object)
     if object:IsA("BasePart") then
         if object.Transparency >= 1 or object.Name == "Terrain" then return end
+        if object:FindFirstAncestorOfClass("Accessory") or object:FindFirstAncestorOfClass("Tool")
+            or object:FindFirstAncestorOfClass("Camera") then return end
         if object:IsDescendantOf(Workspace) and object:FindFirstAncestorOfClass("Model") and Players:GetPlayerFromCharacter(object:FindFirstAncestorOfClass("Model")) then return end
 
+        if not object.Archivable or mirrors[object] then return end
         local shadowCopy = object:Clone()
+        if not shadowCopy then return end
+        mirrors[object] = shadowCopy
         shadowCopy:ClearAllChildren()
+        shadowCopy.LocalTransparencyModifier = 0
         shadowCopy.Anchored = true
         shadowCopy.CanCollide = false
         shadowCopy.CanTouch = false
@@ -88,7 +119,7 @@ local function deepSanitizeAndClone(object)
         end
 
         shadowCopy.Parent = mapWorld
-        object.AncestryChanged:Connect(function(_, p) if not p then shadowCopy:Destroy() end end)
+
 
     elseif object:IsA("Model") or object:IsA("Folder") or object == CONFIG.ScanFolder then
         for _, node in ipairs(object:GetChildren()) do
@@ -98,10 +129,17 @@ local function deepSanitizeAndClone(object)
 end
 
 local function cleanAndMirrorCharacter(player, character)
-    if activeCharacterClones[player] then activeCharacterClones[player]:Destroy() end
+    if activeCharacterClones[player] then activeCharacterClones[player]:Destroy(); activeCharacterClones[player] = nil end
+    if player == localPlayer then table.clear(localPose) end
 
+    local wasArchivable = character.Archivable
     character.Archivable = true
-    local charClone = character:Clone()
+    local ok, charClone = pcall(function() return character:Clone() end)
+    character.Archivable = wasArchivable
+    if not ok or not charClone then return end
+    if player == localPlayer then
+        Utils.linkAvatarParts(character, charClone, localPose)
+    end
     charClone.Name = "RenderEntity_" .. player.Name
 
     for _, desc in ipairs(charClone:GetDescendants()) do
@@ -132,8 +170,14 @@ local function updateLayoutVisuals()
         toggleBtn.Text = "[+]"; maxBtn.Text = "[X]"
     end
 
-    mapFrame.AnchorPoint = targetAnchor
-    TweenService:Create(mapFrame, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = targetSize, Position = targetPos}):Play()
+    if not mapFrame then return end
+    local camera = Workspace.CurrentCamera
+    if camera then
+        local size = camera.ViewportSize
+        local side = math.max(80, math.min(targetSize.X.Offset, size.X - (currentMapState == "Full" and 136 or 104), size.Y - 60))
+        targetSize = UDim2.fromOffset(side, side)
+    end
+    UI.Design.motion(mapFrame, 0.2, {Size = targetSize, Position = targetPos, AnchorPoint = targetAnchor})
 end
 
 local function styleButton(btn, text, order)
@@ -145,8 +189,12 @@ local function styleButton(btn, text, order)
     btn.TextSize = 13
     btn.LayoutOrder = order
     btn.ZIndex = CONFIG.UI_ZIndex_Controls
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
-    Instance.new("UIStroke", btn).Color = CONFIG.UI_StrokeColor
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 4)
+    local line = Instance.new("UIStroke", btn)
+    line.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    line.Color = UI.PALETTE.Border
+    btn.AutoButtonColor = false
+    UI.Design.button(btn, btn.BackgroundColor3, UI.PALETTE.BgHover)
     btn.Parent = controlFrame
 end
 
@@ -154,9 +202,13 @@ local function initMinimap()
     if minimapInitialized then return end
     minimapInitialized = true
 
+    local token = session
     local playerGui = localPlayer:WaitForChild("PlayerGui", 10)
-    local parentGui = playerGui:FindFirstChild("MinimapGui") or Instance.new("ScreenGui", playerGui)
-    parentGui.Name = "MinimapGui"
+    if session ~= token then return end
+    if not playerGui then minimapInitialized = false; return end
+    local parentGui = Instance.new("ScreenGui", playerGui)
+    mapGui = parentGui
+    parentGui.Name = "WASOR_MinimapGui"
     parentGui.ResetOnSpawn = false
 
     mapFrame = Instance.new("Frame")
@@ -169,8 +221,8 @@ local function initMinimap()
     mapFrame.Visible = false
     mapFrame.Parent = parentGui
 
-    Instance.new("UICorner", mapFrame).CornerRadius = UDim.new(0, 16)
-    local mainStroke = Instance.new("UIStroke", mapFrame); mainStroke.Color = CONFIG.UI_StrokeColor; mainStroke.Thickness = 3
+    Instance.new("UICorner", mapFrame).CornerRadius = UDim.new(0, 6)
+    local mainStroke = Instance.new("UIStroke", mapFrame); mainStroke.Color = CONFIG.UI_StrokeColor; mainStroke.Thickness = 1
 
     viewport = Instance.new("ViewportFrame")
     viewport.Size = UDim2.new(1, -12, 1, -12)
@@ -180,7 +232,7 @@ local function initMinimap()
     viewport.ClipsDescendants = true
     viewport.ZIndex = CONFIG.UI_ZIndex_Map
     viewport.Parent = mapFrame
-    Instance.new("UICorner", viewport).CornerRadius = UDim.new(0, 12)
+    Instance.new("UICorner", viewport).CornerRadius = UDim.new(0, 4)
 
     mapWorld = Instance.new("Folder", viewport)
     mapWorld.Name = "MapWorld"
@@ -214,29 +266,39 @@ local function initMinimap()
     controlFrame.Parent = mapFrame
 
     local controlLayout = Instance.new("UIListLayout", controlFrame)
-    controlLayout.Padding = UDim.new(0, 8)
+    controlLayout.Padding = UDim.new(0, 4)
     controlLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 
     toggleBtn = Instance.new("TextButton"); styleButton(toggleBtn, "[+]", 1)
     maxBtn = Instance.new("TextButton"); styleButton(maxBtn, "[M]", 2)
     perspectiveBtn = Instance.new("TextButton"); styleButton(perspectiveBtn, "2D", 3)
 
-    task.spawn(function()
-        deepSanitizeAndClone(CONFIG.ScanFolder)
+    updateLayoutVisuals()
+    if Workspace.CurrentCamera then watch(Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"), updateLayoutVisuals) end
+    watch(CONFIG.ScanFolder.DescendantRemoving, function(obj)
+        if mirrors[obj] then mirrors[obj]:Destroy(); mirrors[obj] = nil end
     end)
-    CONFIG.ScanFolder.ChildAdded:Connect(function(c) task.wait(0.1); deepSanitizeAndClone(c) end)
+    watch(CONFIG.ScanFolder.DescendantAdded, function(obj)
+        if obj:IsA("BasePart") then deepSanitizeAndClone(obj) end
+    end)
+    Utils.visitScene(CONFIG.ScanFolder, function()
+        return session == token and State.uiRunning and S.MinimapActive
+    end, function(obj)
+        if obj:IsA("Camera") or obj:IsA("Accessory") or obj:IsA("Tool") then return false end
+        if obj:IsA("BasePart") then deepSanitizeAndClone(obj) end
+    end)
 
-    toggleBtn.MouseButton1Click:Connect(function()
+    toggleBtn.Activated:Connect(function()
         currentMapState = (currentMapState == "Large") and "Small" or "Large"
         updateLayoutVisuals()
     end)
 
-    maxBtn.MouseButton1Click:Connect(function()
+    maxBtn.Activated:Connect(function()
         currentMapState = (currentMapState == "Full") and "Small" or "Full"
         updateLayoutVisuals()
     end)
 
-    perspectiveBtn.MouseButton1Click:Connect(function()
+    perspectiveBtn.Activated:Connect(function()
         mapPerspectiveMode = (mapPerspectiveMode == "2D") and "3D" or "2D"
         perspectiveBtn.Text = mapPerspectiveMode
         orbitAngleX = 0
@@ -263,30 +325,44 @@ local function initMinimap()
         end
     end)
 
-    UserInputService.InputEnded:Connect(function(input)
+    watch(UserInputService.InputEnded, function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton2 or input.UserInputType == Enum.UserInputType.Touch then
             isDraggingAxis = false
         end
     end)
 
     local function onPlayerAdded(player)
-        player.CharacterAdded:Connect(function(char)
-            player.CharacterAppearanceLoaded:Wait()
-            cleanAndMirrorCharacter(player, char)
-        end)
-        if player.Character and player:HasAppearanceLoaded() then
-            cleanAndMirrorCharacter(player, player.Character)
+        local function refresh(char)
+            if char and char == player.Character and player.Parent then cleanAndMirrorCharacter(player, char) end
         end
+        watch(player.CharacterRemoving, function()
+            if player == localPlayer then table.clear(localPose) end
+            if activeCharacterClones[player] then
+                activeCharacterClones[player]:Destroy()
+                activeCharacterClones[player] = nil
+            end
+        end)
+        watch(player.CharacterAdded, refresh)
+        watch(player.CharacterAppearanceLoaded, refresh)
+        refresh(player.Character)
     end
 
     for _, p in ipairs(Players:GetPlayers()) do onPlayerAdded(p) end
-    Players.PlayerAdded:Connect(onPlayerAdded)
-    Players.PlayerRemoving:Connect(function(p)
+    watch(Players.PlayerAdded, onPlayerAdded)
+    watch(Players.PlayerRemoving, function(p)
         if activeCharacterClones[p] then activeCharacterClones[p]:Destroy(); activeCharacterClones[p] = nil end
     end)
 
-    table.insert(S.Connections, RunService.RenderStepped:Connect(function(deltaTime)
-        if not S.MinimapActive then return end
+    local elapsed, budget = 0, 0
+    watch(RunService.RenderStepped, function(deltaTime)
+        if not S.MinimapActive or not mapFrame or not mapFrame.Visible then return end
+        elapsed += deltaTime
+        budget += deltaTime
+        local interval = 1 / math.clamp(tonumber(S.MinimapFPS) or 60, 15, 60)
+        if budget + 0.000001 < interval then return end
+        budget = math.clamp(budget - interval, 0, interval)
+        deltaTime = elapsed
+        elapsed = 0
 
         local localCharacter = localPlayer.Character
         local localRootPart = localCharacter and localCharacter:FindFirstChild("HumanoidRootPart")
@@ -296,7 +372,7 @@ local function initMinimap()
         local mainCamera = Workspace.CurrentCamera
         if not mainCamera then return end
 
-        actualLerpedScale = actualLerpedScale + (targetScale - actualLerpedScale) * math.clamp(deltaTime * 12, 0, 1)
+        actualLerpedScale = actualLerpedScale + (targetScale - actualLerpedScale) * (S.UIAnimations == false and 1 or 1 - math.exp(-12 * deltaTime))
 
         if mapPerspectiveMode == "2D" then
             local cameraHeight = (actualLerpedScale / 2) / math.tan(math.rad(mapCamera.FieldOfView / 2))
@@ -321,7 +397,16 @@ local function initMinimap()
             local realRoot = realCharacter and realCharacter:FindFirstChild("HumanoidRootPart")
             local realHumanoid = realCharacter and realCharacter:FindFirstChildOfClass("Humanoid")
 
-            if realRoot and realHumanoid and realHumanoid.Health > 0 then
+            if player == localPlayer then
+                for part, copy in pairs(localPose) do
+                    if part.Parent and copy.Parent then
+                        copy.CFrame = part.CFrame
+                        copy.Transparency = part.Transparency
+                    else
+                        localPose[part] = nil
+                    end
+                end
+            elseif realRoot and realHumanoid and realHumanoid.Health > 0 then
                 clonedModel.PrimaryPart = clonedModel:FindFirstChild("HumanoidRootPart")
 
                 if clonedModel.PrimaryPart then
@@ -336,7 +421,7 @@ local function initMinimap()
                 end
             end
         end
-    end))
+    end)
 end
 
 registerModule("Render", "Minimap", 440, 50, true, S.MinimapActive, function(v)
@@ -346,8 +431,12 @@ registerModule("Render", "Minimap", 440, 50, true, S.MinimapActive, function(v)
         initMinimap()
         if mapFrame then mapFrame.Visible = true end
     else
-        if mapFrame then mapFrame.Visible = false end
+        stopMap()
     end
 end, function(drawer)
+    UI.addSliderOption(drawer, "Refresh limit (FPS)", 15, 60, S.MinimapFPS or 60, function(v)
+        S.MinimapFPS = v
+        saveConfig()
+    end)
     addKeybindOption(drawer, "Minimap Bind", S.MinimapKey or Enum.KeyCode.Unknown, function(k) S.MinimapKey = k; saveConfig() end)
 end, false)

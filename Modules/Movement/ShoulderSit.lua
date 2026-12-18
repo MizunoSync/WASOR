@@ -85,7 +85,7 @@ local function startShoulderSit()
             if restarting then return end
             S.ShoulderSit2Active = false
             local mod = UI.moduleButtons and UI.moduleButtons["Shoulder Sit"]
-            if mod and mod.IsActive() then mod.SetActive(false) end
+            if mod and mod.IsActive() then mod.SyncActive(false) end
             if targetRow then targetRow:SetValue("None") end
             saveConfig()
         end

@@ -6,7 +6,6 @@ local UI = VH.UI
 
 local notify = Utils.notify
 local registerModule = UI.registerModule
-local addToggleOption = UI.addToggleOption
 local addDropdownOption = UI.addDropdownOption
 local saveConfig = VH.Config.saveConfig
 
@@ -19,9 +18,10 @@ local MODES = {
 
 local function saveLoadingMode(mode)
     S.LoadingScreenMode = mode
+    S.HideLoadingScreen = mode == "Fully Hidden"
     pcall(function()
         if writefile then
-            if makefolder and not isfolder("WASOR_Cache") then
+            if makefolder and (not isfolder or not isfolder("WASOR_Cache")) then
                 pcall(makefolder, "WASOR_Cache")
             end
             writefile("WASOR_Cache/loading_mode.txt", mode)
@@ -30,60 +30,26 @@ local function saveLoadingMode(mode)
     saveConfig()
 end
 
-local isHidden = (S.LoadingScreenMode == "Fully Hidden" or S.HideLoadingScreen == true)
+local mode = S.LoadingScreenMode or "Normal"
+if S.HideLoadingScreen then mode = "Fully Hidden" end
+local previous = mode ~= "Fully Hidden" and mode or "Normal"
+local picker, summary
+local function selectMode(value)
+    mode = value
+    if mode ~= "Fully Hidden" then previous = mode end
+    saveLoadingMode(mode)
+    if summary then summary:SetValue(mode) end
+    if picker then picker.Set(mode) end
+    local button = UI.moduleButtons["Hide Loading Screen"]
+    if button and button.IsActive() ~= S.HideLoadingScreen then button.SetActive(S.HideLoadingScreen) end
+end
 
-registerModule("Misc", "Hide Loading Screen", 720, 50, true, isHidden, function(v)
-    if v then
-        saveLoadingMode("Fully Hidden")
-        notify("Loading Screen: Fully Hidden (Silent Load on next inject)", Color3.fromRGB(50, 195, 75))
-    else
-        saveLoadingMode("Normal")
-        notify("Loading Screen: Normal (Wallpaper)", Color3.fromRGB(218, 170, 42))
-    end
+registerModule("Misc", "Hide Loading Screen", 720, 50, true, mode == "Fully Hidden", function(v)
+    if v ~= (mode == "Fully Hidden") then selectMode(v and "Fully Hidden" or previous) end
 end, function(drawer)
-    if addDropdownOption then
-        local currentIdx = 1
-        for i, m in ipairs(MODES) do
-            if m == (S.LoadingScreenMode or "Normal") then
-                currentIdx = i
-                break
-            end
-        end
-
-        addDropdownOption(drawer, "Loading Screen Style", MODES, currentIdx, function(idx, opt)
-            saveLoadingMode(opt)
-            local mod = UI.moduleButtons and UI.moduleButtons["Hide Loading Screen"]
-            if mod then
-                mod.SetActive(opt == "Fully Hidden")
-            end
-            notify("Loading style set to: " .. opt, Color3.fromRGB(50, 195, 75))
-        end)
-    end
-
-    addToggleOption(drawer, "Transparent (See-Through Game)", S.LoadingScreenMode == "Transparent", function(v)
-        if v then
-            saveLoadingMode("Transparent")
-            notify("Loading Screen: Transparent", Color3.fromRGB(50, 195, 75))
-        else
-            saveLoadingMode("Normal")
-        end
+    UI.addSectionHeader(drawer, "Startup")
+    picker = addDropdownOption(drawer, "Loading Screen Style", MODES, table.find(MODES, mode) or 1, function(_, opt)
+        selectMode(opt)
     end)
-
-    addToggleOption(drawer, "No Image (Fast Bandwidth Saver)", S.LoadingScreenMode == "No Image", function(v)
-        if v then
-            saveLoadingMode("No Image")
-            notify("Loading Screen: No Image (Fast)", Color3.fromRGB(50, 195, 75))
-        else
-            saveLoadingMode("Normal")
-        end
-    end)
-
-    addToggleOption(drawer, "Fully Hidden (100% Silent)", S.LoadingScreenMode == "Fully Hidden", function(v)
-        if v then
-            saveLoadingMode("Fully Hidden")
-            notify("Loading Screen: Fully Hidden", Color3.fromRGB(50, 195, 75))
-        else
-            saveLoadingMode("Normal")
-        end
-    end)
+    summary = UI.addInfoRowOption(drawer, "Next launch", mode)
 end, false)

@@ -33,11 +33,11 @@ local function makeGet(url)
                 }
             })
         end)
-        if ok and type(res) == "table" and res.Body then
-            return res.Body
+        if ok and type(res) == "table" and tonumber(res.StatusCode or res.status_code or 200) == 200 and (res.Body or res.body) then
+            return res.Body or res.body
         end
     end
-    if game and game.HttpGet then
+    if game then
         local ok, body = pcall(function()
             return game:HttpGet(url, true)
         end)
@@ -52,7 +52,7 @@ local cachedData = {
     current = nil,
     future = nil,
     past = nil,
-    clientVersion = (version and version()) or "Unknown",
+    clientVersion = "Unknown",
     placeVersion = tostring(game.PlaceVersion or 0),
     isFetching = false
 }
@@ -64,7 +64,13 @@ local function fetchEndpoint(endpoint)
             return HttpService:JSONDecode(body)
         end)
         if decodeOk and type(decoded) == "table" then
-            return decoded
+            local entry = decoded.data or decoded
+            if type(entry) == "table" then
+                local windows = entry.Windows or entry.windows
+                if type(windows) == "string" and windows:match("%S") then
+                    return {Windows=windows, WindowsDate=entry.WindowsDate or entry.windowsDate}
+                end
+            end
         end
     end
     return nil
@@ -113,14 +119,8 @@ local textLabel = nil
 local drawerRows = {}
 
 local function generateDisplayText()
-    if cachedData.isFetching and not cachedData.current then
-        return table.concat({
-            "=== ROBLOX WINDOWS VERSIONS ===",
-            "Fetching Windows versions..."
-        }, "\n")
-    end
     return table.concat({
-        "=== ROBLOX WINDOWS VERSIONS ===",
+        "Client  : " .. cachedData.clientVersion .. (cachedData.isFetching and "   /   Refreshing" or ""),
         formatWindowsLine("Current", cachedData.current),
         formatWindowsLine("Future", cachedData.future),
         formatWindowsLine("Past", cachedData.past)
@@ -133,45 +133,67 @@ local function updateAllDisplays()
         textLabel.Text = text
     end
 
-    local curStr = formatVersionShort(cachedData.current)
-    local futStr = formatVersionShort(cachedData.future)
-    local pstStr = formatVersionShort(cachedData.past)
-
-    if drawerRows["WEAO Current"] then drawerRows["WEAO Current"].Text = curStr end
-    if drawerRows["WEAO Future"] then drawerRows["WEAO Future"].Text = futStr end
-    if drawerRows["WEAO Past"] then drawerRows["WEAO Past"].Text = pstStr end
+    for label, field in pairs({["WEAO Current"]="current", ["WEAO Future"]="future", ["WEAO Past"]="past"}) do
+        if drawerRows[label] then drawerRows[label]:SetValue(formatVersionShort(cachedData[field])) end
+    end
+    if drawerRows.client then drawerRows.client:SetValue(cachedData.clientVersion) end
+    if drawerRows.place then drawerRows.place:SetValue(cachedData.placeVersion) end
 end
 
+local generation = 0
+local function readClient()
+    local ok, value = pcall(function() return version() end)
+    if ok and type(value) == "string" and value:match("%d") then cachedData.clientVersion = value end
+    cachedData.placeVersion = tostring(game.PlaceVersion or cachedData.placeVersion)
+end
+readClient()
+local function cancelRefresh()
+    generation += 1
+    cachedData.isFetching = false
+end
+Utils.registerCleanup("VersionMonitor", function()
+    cancelRefresh()
+    if overlayGui then overlayGui:Destroy() end
+end)
+
 local function refreshVersions(force)
-    if cachedData.isFetching then return end
+    if cachedData.isFetching and not force then return end
+    cancelRefresh()
+    local ticket, finished = generation, 0
+    local function active() return ticket == generation and State.uiRunning end
+    readClient()
     cachedData.isFetching = true
-
-    if textLabel and not cachedData.current then
-        textLabel.Text = table.concat({
-            "=== ROBLOX WINDOWS VERSIONS ===",
-            "Fetching Windows versions..."
-        }, "\n")
-    end
-
-    task.spawn(function()
-        local cur = fetchEndpoint("current")
-        if cur then cachedData.current = cur end
-        task.wait(0.35)
-
-        local fut = fetchEndpoint("future")
-        if fut then cachedData.future = fut end
-        task.wait(0.35)
-
-        local pst = fetchEndpoint("past")
-        if pst then cachedData.past = pst end
-
-        cachedData.isFetching = false
+    updateAllDisplays()
+    local function finish()
+        if not active() then return end
+        cancelRefresh()
+        readClient()
         updateAllDisplays()
-
         if force then
-            notify("Roblox versions refreshed!", Color3.fromRGB(50, 195, 75))
+            notify(finished == 3 and "Versions refreshed" or "Partial refresh. Previous values kept.",
+                finished == 3 and Color3.fromRGB(50,195,75) or Color3.fromRGB(230,176,72))
         end
-    end)
+    end
+    task.delay(10, finish)
+    local complete = 0
+    for _, endpoint in ipairs({"current", "future", "past"}) do
+        task.spawn(function()
+            for attempt = 1, 2 do
+                if not active() then return end
+                local ok, data = pcall(fetchEndpoint, endpoint)
+                if not active() then return end
+                if ok and data then
+                    cachedData[endpoint] = data
+                    finished += 1
+                    break
+                end
+                if attempt == 1 then task.wait(0.9) end
+            end
+            if not active() then return end
+            complete += 1
+            if complete == 3 then finish() else updateAllDisplays() end
+        end)
+    end
 end
 
 local function createOverlay()
@@ -197,7 +219,10 @@ local function createOverlay()
     local ofY = (S and S.RobloxVersionOffsetY) or -18
 
     textLabel.Position = UDim2.new(scX, ofX, scY, ofY)
-    textLabel.Size = UDim2.new(0, 750, 0, 120)
+    textLabel.Size = UDim2.new(1, -36, 0, 100)
+    local limit=Instance.new("UISizeConstraint",textLabel)
+    limit.MaxSize=Vector2.new(540,100)
+    textLabel.TextWrapped=true
     textLabel.BackgroundTransparency = 1
     textLabel.BorderSizePixel = 0
     textLabel.Font = Enum.Font.Code
@@ -213,60 +238,29 @@ local function createOverlay()
     if UI and UI.registerClampTarget then UI.registerClampTarget(textLabel) end
     if UI and UI.clampFrameToViewport then UI.clampFrameToViewport(textLabel, false, 1, 0) end
 
-    local isDragging = false
-    local dragStartMouse = Vector2.zero
-    local dragStartPos = UDim2.new()
-
-    textLabel.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            isDragging = true
-            dragStartMouse = Vector2.new(input.Position.X, input.Position.Y)
-            dragStartPos = textLabel.Position
+    local origin
+    UI.bindPointer(textLabel, UserInputService, function()
+        origin = textLabel.Position
+    end, function(_, delta)
+        textLabel.Position = origin + UDim2.fromOffset(delta.X, delta.Y)
+        UI.clampFrameToViewport(textLabel, false, 1, 12)
+    end, function(cancelled)
+        if cancelled then textLabel.Position = origin; return end
+        UI.clampFrameToViewport(textLabel, false, 1, 0)
+        S.RobloxVersionScaleX = textLabel.Position.X.Scale
+        S.RobloxVersionOffsetX = textLabel.Position.X.Offset
+        S.RobloxVersionScaleY = textLabel.Position.Y.Scale
+        S.RobloxVersionOffsetY = textLabel.Position.Y.Offset
+        if saveConfig then saveConfig() end
+    end)
+    local shortcut = UserInputService.InputBegan:Connect(function(input, processed)
+        if processed or State.isBindingKey or not State.uiRunning or UserInputService:GetFocusedTextBox() then return end
+        if input.KeyCode == Enum.KeyCode.RightShift then
+            local mod = UI.moduleButtons["Roblox Version"]
+            if mod then mod.SetActive(not overlayGui.Enabled) end
         end
     end)
-
-    UserInputService.InputChanged:Connect(function(input)
-        if isDragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-            local delta = Vector2.new(input.Position.X, input.Position.Y) - dragStartMouse
-            textLabel.Position = UDim2.new(
-                dragStartPos.X.Scale,
-                dragStartPos.X.Offset + delta.X,
-                dragStartPos.Y.Scale,
-                dragStartPos.Y.Offset + delta.Y
-            )
-            if UI and UI.clampFrameToViewport then UI.clampFrameToViewport(textLabel, false, 1, 12) end
-        end
-    end)
-
-    UserInputService.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            if isDragging then
-                isDragging = false
-                if UI and UI.clampFrameToViewport then UI.clampFrameToViewport(textLabel, false, 1, 0) end
-                if S then
-                    S.RobloxVersionScaleX = textLabel.Position.X.Scale
-                    S.RobloxVersionOffsetX = textLabel.Position.X.Offset
-                    S.RobloxVersionScaleY = textLabel.Position.Y.Scale
-                    S.RobloxVersionOffsetY = textLabel.Position.Y.Offset
-                    if saveConfig then pcall(saveConfig) end
-                end
-            end
-        end
-    end)
-
-    UserInputService.InputBegan:Connect(function(input, gameProcessed)
-        if not gameProcessed and input.KeyCode == Enum.KeyCode.RightShift then
-            if overlayGui then
-                overlayGui.Enabled = not overlayGui.Enabled
-                if overlayGui.Enabled and textLabel and UI and UI.clampFrameToViewport then
-                    UI.clampFrameToViewport(textLabel, false, 1, 0)
-                end
-                S.RobloxVersion = overlayGui.Enabled
-                if saveConfig then pcall(saveConfig) end
-                if UI.updateAllModuleVisuals then pcall(UI.updateAllModuleVisuals) end
-            end
-        end
-    end)
+    overlayGui.Destroying:Connect(function() shortcut:Disconnect() end)
 
     return overlayGui
 end
@@ -281,6 +275,7 @@ registerModule("Misc", "Roblox Version", 720, 50, true, S.RobloxVersion or false
         refreshVersions(false)
         notify("Roblox Version Monitor displayed", Color3.fromRGB(50, 195, 75))
     else
+        cancelRefresh()
         if overlayGui then
             overlayGui.Enabled = false
         end
@@ -292,18 +287,8 @@ end, function(drawer)
     end)
 
     addButtonOption(drawer, "Toggle Overlay", function()
-        local gui = createOverlay()
-        gui.Enabled = not gui.Enabled
-        S.RobloxVersion = gui.Enabled
-        if saveConfig then pcall(saveConfig) end
-        if UI.updateAllModuleVisuals then pcall(UI.updateAllModuleVisuals) end
-        if gui.Enabled then
-            if textLabel and UI and UI.clampFrameToViewport then UI.clampFrameToViewport(textLabel, false, 1, 0) end
-            refreshVersions(false)
-            notify("Roblox Version Monitor displayed", Color3.fromRGB(50, 195, 75))
-        else
-            notify("Roblox Version Monitor hidden", Color3.fromRGB(218, 170, 42))
-        end
+        local mod = UI.moduleButtons["Roblox Version"]
+        if mod then mod.SetActive(not S.RobloxVersion) end
     end)
 
     addButtonOption(drawer, "Reset Text Position (Bottom-Left)", function()
@@ -336,8 +321,9 @@ end, function(drawer)
         notify("Version info copied to clipboard!", Color3.fromRGB(50, 195, 75))
     end)
 
-    addInfoRowOption(drawer, "Client Version", cachedData.clientVersion)
-    addInfoRowOption(drawer, "Place Version", cachedData.placeVersion)
+    refreshVersions(false)
+    drawerRows.client = addInfoRowOption(drawer, "Client Version", cachedData.clientVersion)
+    drawerRows.place = addInfoRowOption(drawer, "Place Version", cachedData.placeVersion)
     drawerRows["WEAO Current"] = addInfoRowOption(drawer, "WEAO Current", formatVersionShort(cachedData.current))
     drawerRows["WEAO Future"] = addInfoRowOption(drawer, "WEAO Future", formatVersionShort(cachedData.future))
     drawerRows["WEAO Past"] = addInfoRowOption(drawer, "WEAO Past", formatVersionShort(cachedData.past))

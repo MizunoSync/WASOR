@@ -150,6 +150,9 @@ else
         Bulk           = Color3.fromRGB(230, 180, 50),
     }
 end
+local Design = VH and VH.UI and VH.UI.Design
+if Design then Design.palette(StudioTheme) end
+
 local ThemeFont = StudioTheme.font or Enum.Font.Gotham
 local ThemeFontSemibold = StudioTheme.fontSemibold or Enum.Font.GothamMedium
 local ThemeFontBold = StudioTheme.fontBold or Enum.Font.GothamBold
@@ -317,13 +320,17 @@ local function makeStudioButton(parent, text, w, h, bg, fg)
 		or (bg == StudioTheme.green and StudioTheme.greenHover)
 		or StudioTheme.btnHover
 
-	b.MouseEnter:Connect(function()
-		b.BackgroundColor3 = hoverBg
-	end)
-	b.MouseLeave:Connect(function()
-		b.BackgroundColor3 = defaultBg
-	end)
-
+	if Design and StudioTheme.isModern then
+		Design.button(b, defaultBg, hoverBg)
+	else
+		b.MouseEnter:Connect(function()
+			b.BackgroundColor3 = hoverBg
+		end)
+		b.MouseLeave:Connect(function()
+			b.BackgroundColor3 = defaultBg
+		end)
+	
+	end
 	return b
 end
 
@@ -357,7 +364,19 @@ function CTheme.getCarbonAsset()
 	end
 	return nil
 end
+-- Only update text when the outline style or its actual accent changes.
+CTheme.outlineLabels = setmetatable({}, { __mode = "k" })
+function CTheme.refreshOutlines(settings)
+    local mode = (settings and settings.UITextOutlineMode) or "Black Outline"
+    if mode == CTheme.lastOutline and mode ~= "Match Theme" and mode ~= "Match Menu Theme" then return end
+    CTheme.lastOutline = mode
+    for label in pairs(CTheme.outlineLabels) do
+        if label.Parent then CTheme.applyOutline(label) end
+    end
+end
+
 function CTheme.applyOutline(obj)
+    if obj and (obj:IsA("TextLabel") or obj:IsA("TextButton")) then CTheme.outlineLabels[obj] = true end
 	if not StudioTheme.isModern or not obj or (not obj:IsA("TextLabel") and not obj:IsA("TextButton")) then return end
 	local curS = VH and VH.State and VH.State.S
 	local mode = (curS and curS.UITextOutlineMode) or "Black Outline"
@@ -430,7 +449,7 @@ else
     MainFrame.BorderSizePixel = 1
     MainFrame.BorderColor3 = StudioTheme.border
 end
-MainFrame.Visible = false
+MainFrame.Visible = true
 MainFrame.Active = true
 MainFrame.ClipsDescendants = true
 MainFrame.Parent = ScreenGui
@@ -443,6 +462,7 @@ TopBar.BackgroundColor3 = StudioTheme.headerBg
 TopBar.BorderSizePixel = StudioTheme.isModern and 0 or 1
 TopBar.BorderColor3 = StudioTheme.border
 TopBar.Parent = MainFrame
+if Design then Design.companion(MainFrame, TopBar, StudioTheme, true) end
 if StudioTheme.isModern then
 	Instance.new("UICorner", TopBar).CornerRadius = UDim.new(0, 8)
 	local tbFill = Instance.new("Frame")
@@ -457,6 +477,7 @@ Title.BackgroundTransparency = 1
 Title.Text = "Toolbox - R15 Animation Pack Explorer"
 Title.TextColor3 = StudioTheme.text
 Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.TextTruncate = Enum.TextTruncate.AtEnd
 Title.Font = ThemeFontSemibold
 Title.TextSize = 13
 Title.ZIndex = 2
@@ -489,25 +510,48 @@ CloseBtn.Activated:Connect(function()
 	MainFrame.Visible = false
 end)
 
-local dragging, dragStart, startPos
-TopBar.InputBegan:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		dragging = true
-		dragStart = input.Position
-		startPos = MainFrame.Position
-	end
-end)
-TopBar.InputEnded:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		dragging = false
-	end
-end)
-UserInputService.InputChanged:Connect(function(input)
-	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-		local delta = input.Position - dragStart
-		MainFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
-	end
-end)
+-- Standalone copies can run without the WASOR UI module.
+local bindPointer = (VH and VH.UI and VH.UI.bindPointer) or function(handle, service, begin, move, finish)
+    local owner, motion, release, blur
+    local function stop(cancelled)
+        if not owner then return end
+        owner = nil
+        motion:Disconnect()
+        release:Disconnect()
+        blur:Disconnect()
+        if finish then finish(cancelled) end
+    end
+    handle.Destroying:Connect(function() stop(true) end)
+    handle.InputBegan:Connect(function(input)
+        local mouse = input.UserInputType == Enum.UserInputType.MouseButton1
+        if owner or (not mouse and input.UserInputType ~= Enum.UserInputType.Touch) then return end
+        owner = input
+        local origin = input.Position
+        motion = service.InputChanged:Connect(function(nextInput)
+            if owner ~= input then return end
+            if (mouse and nextInput.UserInputType == Enum.UserInputType.MouseMovement)
+                or (not mouse and nextInput == input) then
+                move(nextInput, nextInput.Position - origin)
+            end
+        end)
+        release = service.InputEnded:Connect(function(ended)
+            if owner == input and (ended == input or (mouse and ended.UserInputType == input.UserInputType)) then
+                stop(ended.UserInputState == Enum.UserInputState.Cancel)
+            end
+        end)
+        blur = service.WindowFocusReleased:Connect(function() stop(true) end)
+        begin(input)
+    end)
+end
+
+do
+    local startPosition
+    bindPointer(TopBar, UserInputService, function()
+        startPosition = MainFrame.Position
+    end, function(_, delta)
+        MainFrame.Position = startPosition + UDim2.fromOffset(delta.X, delta.Y)
+    end)
+end
 
 local TabStrip = Instance.new("Frame")
 TabStrip.Name = "TabStrip"
@@ -579,14 +623,19 @@ FavContainer.Parent = MainFrame
 local function selectTab(isCatalog)
 	CatalogContainer.Visible = isCatalog
 	FavContainer.Visible = not isCatalog
-	CatalogTabBtn.BackgroundColor3 = isCatalog and StudioTheme.tabActive or StudioTheme.tabInactive
-	CatalogTabBtn.TextColor3 = isCatalog and StudioTheme.text or StudioTheme.textMuted
-	CatalogTabAccent.Visible = isCatalog
-
-	FavTabBtn.BackgroundColor3 = (not isCatalog) and StudioTheme.tabActive or StudioTheme.tabInactive
-	FavTabBtn.TextColor3 = (not isCatalog) and StudioTheme.text or StudioTheme.textMuted
-	FavTabAccent.Visible = not isCatalog
-
+	if Design and StudioTheme.isModern then
+		Design.tab(CatalogTabBtn, CatalogTabAccent, isCatalog, StudioTheme)
+		Design.tab(FavTabBtn, FavTabAccent, not isCatalog, StudioTheme)
+	else
+		CatalogTabBtn.BackgroundColor3 = isCatalog and StudioTheme.tabActive or StudioTheme.tabInactive
+		CatalogTabBtn.TextColor3 = isCatalog and StudioTheme.text or StudioTheme.textMuted
+		CatalogTabAccent.Visible = isCatalog
+	
+		FavTabBtn.BackgroundColor3 = (not isCatalog) and StudioTheme.tabActive or StudioTheme.tabInactive
+		FavTabBtn.TextColor3 = (not isCatalog) and StudioTheme.text or StudioTheme.textMuted
+		FavTabAccent.Visible = not isCatalog
+	
+	end
 	if not isCatalog then
 		if RefreshFavorites then RefreshFavorites() end
 	else
@@ -1439,7 +1488,7 @@ if StudioTheme.isModern then
 					end
 				end
 				if ScreenGui then
-					for _, d in ipairs(ScreenGui:GetDescendants()) do CTheme.applyOutline(d) end
+					CTheme.refreshOutlines(curS)
 				end
 			end
 		end

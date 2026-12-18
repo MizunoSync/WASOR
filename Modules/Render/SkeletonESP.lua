@@ -29,7 +29,8 @@ if ESPSync then
             pcall(VH.Cleanup.hideModuleESP, "SkeletonESP")
         end
         if source ~= "SkeletonESPModule" and UI.moduleButtons and UI.moduleButtons["Skeleton ESP"] and UI.moduleButtons["Skeleton ESP"].SetActive then
-            UI.moduleButtons["Skeleton ESP"].SetActive(val)
+            local item = UI.moduleButtons["Skeleton ESP"]
+            if item.SyncActive then item.SyncActive(val) else item.SetActive(val) end
         end
     end)
 end

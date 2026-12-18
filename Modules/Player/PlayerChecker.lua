@@ -201,7 +201,8 @@ local ScreenGui = create("ScreenGui", {
 local MainFrame = create("Frame", {
 	Name = "MainFrame",
 	Size = UDim2.new(0, 660, 0, 440),
-	Position = UDim2.new(0.5, -330, 0.5, -220),
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
 	BackgroundColor3 = Palette.Bg,
 	BorderSizePixel = 0,
 	ClipsDescendants = true,
@@ -973,7 +974,7 @@ local function refreshRoster()
 			setupHover(item, Palette.Surface, Palette.Hover)
 		end
 
-		bind(item.MouseButton1Click, function()
+		bind(item.Activated, function()
 			inspectTarget(plr, plr.UserId)
 			refreshRoster()
 		end)
@@ -1041,7 +1042,7 @@ local function flashButton(btn, tempText)
 	end)
 end
 
-bind(CopyIdBtn.MouseButton1Click, function()
+bind(CopyIdBtn.Activated, function()
 	if type(setclipboard) == "function" then
 		setclipboard(tostring(SelectedUserId))
 		flashButton(CopyIdBtn, "COPIED")
@@ -1050,7 +1051,7 @@ bind(CopyIdBtn.MouseButton1Click, function()
 	end
 end)
 
-bind(CopyLinkBtn.MouseButton1Click, function()
+bind(CopyLinkBtn.Activated, function()
 	if type(setclipboard) == "function" then
 		setclipboard("https://www.roblox.com/users/" .. tostring(SelectedUserId) .. "/profile")
 		flashButton(CopyLinkBtn, "COPIED")
@@ -1059,7 +1060,7 @@ bind(CopyLinkBtn.MouseButton1Click, function()
 	end
 end)
 
-bind(CopyDumpBtn.MouseButton1Click, function()
+bind(CopyDumpBtn.Activated, function()
 	if type(setclipboard) == "function" then
 		setclipboard(LastExportText)
 		flashButton(CopyDumpBtn, "COPIED")
@@ -1106,6 +1107,9 @@ do
 	if uiMod and uiMod.registerClampTarget then uiMod.registerClampTarget(MainFrame) end
 end
 
+if VH and VH.UI and VH.UI.bindOverlayDrag then
+    VH.UI.bindOverlayDrag(MainFrame, TopBar)
+else
 local dragging = false
 local dragStart, startPos
 
@@ -1137,35 +1141,51 @@ bind(UserInputService.InputEnded, function(input)
 	end
 end)
 
-local checkerCam = workspace.CurrentCamera
-if checkerCam then
-	bind(checkerCam:GetPropertyChangedSignal("ViewportSize"), function()
-		clampMainFrameToViewport(false, 0)
-	end)
 end
-
+local requested = MainFrame.Visible
+local transition
+local fit = 1
+local function fitInspector()
+    local bounds = ScreenGui.AbsoluteSize
+    if bounds.X < 1 or bounds.Y < 1 then return end
+    fit = math.clamp(math.min((bounds.X - 16)/660, (bounds.Y - 16)/440), 0.35, 1)
+    if transition then transition:Cancel(); transition = nil end
+    MainFrame.Visible = requested
+    AnimScale.Scale = fit
+    if requested then clampMainFrameToViewport(false, 0) end
+end
+bind(ScreenGui:GetPropertyChangedSignal("AbsoluteSize"), fitInspector)
+fitInspector()
 local function toggleWindow(visible)
-	if visible == nil then
-		visible = not MainFrame.Visible
-	end
-	if visible then
-		MainFrame.Visible = true
-		clampMainFrameToViewport(false, 0)
-		AnimScale.Scale = 0.92
-		TweenService:Create(AnimScale, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 1 }):Play()
-	else
-		local tw = TweenService:Create(AnimScale, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = 0.92 })
-		tw:Play()
-		tw.Completed:Connect(function()
-			if not MainFrame.Visible or AnimScale.Scale < 0.95 then
-				MainFrame.Visible = false
-				AnimScale.Scale = 1
-			end
-		end)
-	end
+    if visible == nil then visible = not requested end
+    requested = visible
+    if transition then transition:Cancel(); transition = nil end
+    if visible then
+        if not MainFrame.Visible then AnimScale.Scale = fit * 0.96 end
+        MainFrame.Visible = true
+        clampMainFrameToViewport(false, 0)
+    end
+    local function finish()
+        if not requested then MainFrame.Visible = false end
+        AnimScale.Scale = fit
+    end
+    if VH and VH.State and VH.State.S.UIAnimations == false then finish(); return end
+    transition = TweenService:Create(AnimScale, TweenInfo.new(0.15, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {Scale = fit * (visible and 1 or 0.96)})
+    transition.Completed:Once(function(status)
+        if status == Enum.PlaybackState.Completed and requested == visible then finish() end
+    end)
+    transition:Play()
+end
+ScreenGui.Destroying:Connect(function()
+    if transition then transition:Cancel() end
+    for _, conn in ipairs(Connections) do conn:Disconnect() end
+    table.clear(Connections)
+end)
+if VH and VH.Utils and VH.Utils.registerCleanup then
+    VH.Utils.registerCleanup("PlayerChecker", function() ScreenGui:Destroy() end)
 end
 
-bind(MinBtn.MouseButton1Click, function()
+bind(MinBtn.Activated, function()
 	Minimized = not Minimized
 	local curMin = Minimized
 	if curMin then
@@ -1189,7 +1209,7 @@ bind(MinBtn.MouseButton1Click, function()
 	end
 end)
 
-bind(CloseBtn.MouseButton1Click, function()
+bind(CloseBtn.Activated, function()
 	toggleWindow(false)
 end)
 

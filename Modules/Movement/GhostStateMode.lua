@@ -23,6 +23,13 @@ registerModule("Movement", "Ghost Mode", 300, 50, true, S.GhostMode, function(v)
     end
     saveConfig()
 end, function(drawer)
+    UI.addSectionHeader(drawer, "Full-body avatar")
+    addSliderOption(drawer, "Opacity (%)", 10, 100, S.GhostOpacity or 55, function(v)
+        S.GhostOpacity = v
+        Utils.setGhostOpacity(v)
+        saveConfig()
+    end)
+    UI.addSectionHeader(drawer, "Movement")
     addToggleOption(drawer, "Teleport to Ghost End", S.GhostTeleportToEnd ~= false, function(v)
         S.GhostTeleportToEnd = v
         saveConfig()

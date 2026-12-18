@@ -246,6 +246,13 @@ table.insert(conns, UserInputService.InputEnded:Connect(function(inp)
     end
 end))
 
+table.insert(conns, UserInputService.WindowFocusReleased:Connect(function()
+    if isKeyDownZooming then
+        isKeyDownZooming = false
+        updateZoomDesired()
+    end
+end))
+
 Utils.registerCleanup("OptifineZoom", function()
     zoomWanted = false
     isKeyDownZooming = false
@@ -271,7 +278,7 @@ State.triggerOptifineZoomHold = function(active)
     updateZoomDesired()
 end
 
-registerModule("Render", "Optifine Zoom", 440, 50, true, S.OptifineZoomEnabled, function(v)
+registerModule("Render", "Scroll Zooming", 440, 50, true, S.OptifineZoomEnabled, function(v)
     S.OptifineZoomEnabled = v
     if not v then
         mobileHoldOverride = false
@@ -285,12 +292,12 @@ registerModule("Render", "Optifine Zoom", 440, 50, true, S.OptifineZoomEnabled, 
         if v then
             local kName = (S.OptifineZoomKey and S.OptifineZoomKey ~= Enum.KeyCode.Unknown) and S.OptifineZoomKey.Name or "C"
             if S.OptifineZoomMode == "Direct On/Off" then
-                notify("Optifine Zoom active!", Color3.fromRGB(50, 195, 75))
+                notify("Scroll Zooming active!", Color3.fromRGB(50, 195, 75))
             else
-                notify("Optifine Zoom ready! Hold [" .. kName .. "] to zoom.", Color3.fromRGB(50, 195, 75))
+                notify("Scroll Zooming ready! Hold [" .. kName .. "] to zoom.", Color3.fromRGB(50, 195, 75))
             end
         else
-            notify("Optifine Zoom disabled.", Color3.fromRGB(218, 170, 42))
+            notify("Scroll Zooming disabled.", Color3.fromRGB(218, 170, 42))
         end
     end
 end, function(drawer)

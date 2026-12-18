@@ -252,31 +252,7 @@ local searchBoxRef, listHostRef, metaBannerRef = nil, nil, nil
 local tabCurrentBtn, tabAllBtn, tabJsonBtn, headerTitleRef = nil, nil, nil, nil
 
 local function makeWinDraggable(win, handle)
-    local dragging, dragInput, startPos, dragStart = false, nil, UDim2.new(), Vector3.zero
-    handle.InputBegan:Connect(function(inp)
-        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-            dragging = true; dragInput = inp; startPos = win.Position; dragStart = inp.Position
-        end
-    end)
-    table.insert(guiConns, UserInputService.InputChanged:Connect(function(inp)
-        if not dragging then return end
-        local ok = (inp == dragInput) or (dragInput.UserInputType == Enum.UserInputType.MouseButton1 and inp.UserInputType == Enum.UserInputType.MouseMovement)
-        if ok then
-            local d = inp.Position - dragStart
-            win.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
-            if UI and UI.clampFrameToViewport then
-                UI.clampFrameToViewport(win, false, 1, 12)
-            end
-        end
-    end))
-    table.insert(guiConns, UserInputService.InputEnded:Connect(function(inp)
-        if dragging and (inp == dragInput or inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) then
-            dragging = false; dragInput = nil
-            if UI and UI.clampFrameToViewport then
-                UI.clampFrameToViewport(win, true, 1, 0)
-            end
-        end
-    end))
+    UI.bindOverlayDrag(win, handle)
     if UI and UI.registerClampTarget then UI.registerClampTarget(win) end
 end
 
@@ -319,7 +295,7 @@ local function buildViewerGui()
     regTrans(viewerWin, 0.01, 0.22)
     viewerWin.BorderSizePixel = 0; viewerWin.ClipsDescendants = true
     viewerWin.Visible = false; viewerWin.Active = true; viewerWin.Parent = viewerGui
-    viewerWin:SetAttribute("MinResizeW", 460); viewerWin:SetAttribute("MinResizeH", 340)
+    viewerWin:SetAttribute("MinResizeW", 288); viewerWin:SetAttribute("MinResizeH", 235)
     Instance.new("UICorner", viewerWin).CornerRadius = UDim.new(0, 7)
     local winStroke = Instance.new("UIStroke", viewerWin); winStroke.Color = Color3.fromRGB(38, 38, 46); winStroke.Thickness = 1
 
@@ -356,7 +332,7 @@ local function buildViewerGui()
     closeBtn.BackgroundTransparency = 1; closeBtn.AutoButtonColor = false
     closeBtn.Font = Enum.Font.GothamBold; closeBtn.TextSize = 11; closeBtn.TextColor3 = Color3.fromRGB(220, 224, 240)
     closeBtn.Text = "X"; closeBtn.ZIndex = 6; closeBtn.Parent = header
-    closeBtn.MouseButton1Click:Connect(function() viewerWin.Visible = false end)
+    closeBtn.Activated:Connect(function() viewerWin.Visible = false end)
 
     makeWinDraggable(viewerWin, header)
     if UI.createCornerResizeGrip then UI.createCornerResizeGrip(viewerWin, 14) end
@@ -444,8 +420,46 @@ local function buildViewerGui()
     local lpad = Instance.new("UIPadding", listHostRef)
     lpad.PaddingTop = UDim.new(0, 5); lpad.PaddingBottom = UDim.new(0, 5); lpad.PaddingLeft = UDim.new(0, 5); lpad.PaddingRight = UDim.new(0, 8)
 
+    local function fitViewer()
+        if not viewerWin or not viewerWin.Parent then return end
+        local bounds = viewerGui.AbsoluteSize
+        if bounds.X < 1 or bounds.Y < 1 then return end
+        local width = math.min(650, math.max(250, bounds.X - 16))
+        local height = math.min(475, math.max(185, bounds.Y - 18))
+        viewerWin.Size = UDim2.fromOffset(width, height)
+        if UI.clampFrameToViewport then UI.clampFrameToViewport(viewerWin, false, 1, 0) end
+    end
+    local function layoutToolbar()
+        local width = viewerWin.Size.X.Offset
+        local compact = width < 584
+        local h = compact and 31 or 24
+        toolbar.Size = UDim2.new(1, -16, 0, compact and 75 or 34)
+        local top = compact and 113 or 72
+        scrollPanel.Position = UDim2.fromOffset(8, top)
+        scrollPanel.Size = UDim2.new(1, -16, 1, -top-8)
+        local step = compact and 1/3 or 0
+        for i, tab in ipairs({tabCurrentBtn, tabAllBtn, tabJsonBtn}) do
+            tab.Size = UDim2.new(step, compact and -6 or 89, 0, h)
+            tab.Position = UDim2.new((i-1)*step, compact and 3 or 4+(i-1)*94, 0, 5)
+            tab.TextTruncate = Enum.TextTruncate.AtEnd
+        end
+        local y = compact and 40 or 5
+        local left = compact and 4 or 288
+        searchBoxRef.Size = UDim2.new(1, -left-163, 0, h)
+        searchBoxRef.Position = UDim2.fromOffset(left, y)
+        searchBoxRef.PlaceholderText = compact and "Search..." or "Name / ID / YYYY-MM-DD..YYYY-MM-DD"
+        for _, btn in ipairs({flushBtn,copyJsonBtn}) do
+            btn.Size = UDim2.fromOffset(btn.Size.X.Offset, h)
+            btn.Position = UDim2.new(1, btn.Position.X.Offset, 0, y)
+        end
+    end
+    viewerGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitViewer)
+    viewerWin:GetPropertyChangedSignal("Size"):Connect(layoutToolbar)
+    fitViewer()
+    layoutToolbar()
+
     local function syncTabVisuals()
-        local accent = getAccent()
+        local accent = PALETTE.BgElevated:Lerp(getAccent(), 0.2)
         headerTitleRef.Text = tr("Player Logs") .. "  •  JSON Server Logger"
         tabCurrentBtn.Text = tr("This Server")
         tabAllBtn.Text = tr("All Sessions")
@@ -454,6 +468,9 @@ local function buildViewerGui()
         tabJsonBtn.BackgroundColor3 = (activeViewTab == "JSON") and accent or PALETTE.BgElevated
     end
 
+    if UI.themeToggles then table.insert(UI.themeToggles, function()
+        if tabCurrentBtn.Parent and viewerWin and viewerWin.Visible then syncTabVisuals() end
+    end) end
     refreshViewerUI = function()
         if not viewerWin or not viewerWin.Parent or not listHostRef then return end
         syncTabVisuals()
@@ -484,7 +501,9 @@ local function buildViewerGui()
             return
         end
 
-        local q = (searchBoxRef and searchBoxRef.Text or ""):lower()
+        local q = (searchBoxRef and searchBoxRef.Text or ""):lower():match("^%s*(.-)%s*$")
+        local first, last = q:match("^(%d%d%d%d%-%d%d%-%d%d)%.%.(%d%d%d%d%-%d%d%-%d%d)$")
+        if first and first > last then first, last = last, first end
         local itemsToShow = {}
         for _, sess in ipairs(data.sessions or {}) do
             if activeViewTab == "All" or sess.sessionId == CURRENT_SESSION_ID then
@@ -494,13 +513,17 @@ local function buildViewerGui()
                         .. tostring(plr.userId or "") .. " " .. tostring(plr.jobId or sess.jobId or "") .. " "
                         .. tostring(plr.gameId or sess.gameId or "") .. " " .. tostring(plr.firstSeenAt or "")
                     ):lower()
-                    if q == "" or matchStr:find(q, 1, true) then
+                    local online = plr.status == "Online" and sess.sessionId == CURRENT_SESSION_ID
+                    local day = tostring(plr.firstSeenAt or ""):sub(1,10)
+                    if (first and day >= first and day <= last) or q == "" or (q == "online" and online) or (q == "left" and not online)
+                        or (q ~= "online" and q ~= "left" and matchStr:find(q, 1, true)) then
                         table.insert(itemsToShow, { plr = plr, sess = sess })
                     end
                 end
             end
         end
 
+        headerTitleRef.Text = tr("Player Logs") .. "   /   " .. tostring(#itemsToShow)
         if #itemsToShow == 0 then
             local empty = Instance.new("TextLabel")
             empty.Size = UDim2.new(1, 0, 0, 44); empty.BackgroundTransparency = 1
@@ -558,7 +581,7 @@ local function buildViewerGui()
             copyIdBtn.Font = Enum.Font.GothamBold; copyIdBtn.TextSize = 9.5; copyIdBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
             copyIdBtn.Text = "Copy ID"; copyIdBtn.ZIndex = 7; copyIdBtn.Parent = card
             Instance.new("UICorner", copyIdBtn).CornerRadius = UDim.new(0, 4)
-            copyIdBtn.MouseButton1Click:Connect(function() copyString(plr.userId, "Copied UserId: " .. tostring(plr.userId)) end)
+            copyIdBtn.Activated:Connect(function() copyString(plr.userId, "Copied UserId: " .. tostring(plr.userId)) end)
 
             local copyEntryBtn = Instance.new("TextButton")
             copyEntryBtn.Size = UDim2.new(0, 68, 0, 24); copyEntryBtn.Position = UDim2.new(1, -72, 0.5, -12)
@@ -566,22 +589,44 @@ local function buildViewerGui()
             copyEntryBtn.Font = Enum.Font.GothamBold; copyEntryBtn.TextSize = 9.5; copyEntryBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
             copyEntryBtn.Text = "Copy JSON"; copyEntryBtn.ZIndex = 7; copyEntryBtn.Parent = card
             Instance.new("UICorner", copyEntryBtn).CornerRadius = UDim.new(0, 4)
-            copyEntryBtn.MouseButton1Click:Connect(function()
+            local function fitCard()
+                local tight = viewerWin.Size.X.Offset < 485
+                card.Size = UDim2.new(1, 0, 0, tight and 94 or 60)
+                avatarImg.Position = UDim2.fromOffset(8, 8)
+                nameLbl.Size = UDim2.new(1, tight and -68 or -214, 0, 20)
+                metaLbl.Size = UDim2.new(1, tight and -68 or -214, 0, 28)
+                metaLbl.TextTruncate = Enum.TextTruncate.AtEnd
+                for i, btn in ipairs({copyIdBtn,copyEntryBtn}) do
+                    btn.Size = tight and UDim2.new(0.5, -10, 0, 30) or UDim2.fromOffset(68, 24)
+                    btn.Position = tight and UDim2.new((i-1)*0.5, i == 1 and 7 or 3, 1, -36)
+                        or UDim2.new(1, i == 1 and -144 or -72, 0.5, -12)
+                end
+            end
+            card:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitCard)
+            fitCard()
+            copyEntryBtn.Activated:Connect(function()
                 local ok, txt = pcall(function() return HttpService:JSONEncode(plr) end)
                 if ok then copyString(txt, "Copied player JSON!") end
             end)
         end
     end
 
-    tabCurrentBtn.MouseButton1Click:Connect(function() activeViewTab = "Current"; refreshViewerUI() end)
-    tabAllBtn.MouseButton1Click:Connect(function() activeViewTab = "All"; refreshViewerUI() end)
-    tabJsonBtn.MouseButton1Click:Connect(function() activeViewTab = "JSON"; refreshViewerUI() end)
-    searchBoxRef:GetPropertyChangedSignal("Text"):Connect(function() if activeViewTab ~= "JSON" then refreshViewerUI() end end)
-    flushBtn.MouseButton1Click:Connect(function()
+    tabCurrentBtn.Activated:Connect(function() activeViewTab = "Current"; refreshViewerUI() end)
+    tabAllBtn.Activated:Connect(function() activeViewTab = "All"; refreshViewerUI() end)
+    tabJsonBtn.Activated:Connect(function() activeViewTab = "JSON"; refreshViewerUI() end)
+    local searchVersion, search = 0, searchBoxRef
+    search:GetPropertyChangedSignal("Text"):Connect(function()
+        searchVersion = searchVersion + 1
+        local version = searchVersion
+        task.delay(0.1, function()
+            if version == searchVersion and search.Parent and search == searchBoxRef and activeViewTab ~= "JSON" then refreshViewerUI() end
+        end)
+    end)
+    flushBtn.Activated:Connect(function()
         isDirty = true; flushJsonToDisk(true)
         if notify then notify("Saved JSON to " .. LOG_FILE, Color3.fromRGB(46, 204, 113)) end
     end)
-    copyJsonBtn.MouseButton1Click:Connect(function()
+    copyJsonBtn.Activated:Connect(function()
         local data = loadStore()
         local ok, txt = pcall(function() return HttpService:JSONEncode(data) end)
         if ok then copyString(txt, "Copied full PlayerLogs JSON!") end
@@ -619,11 +664,6 @@ local function cleanupPlayerLogs()
 end
 
 Utils.registerCleanup("PlayerLogs", cleanupPlayerLogs)
-if UI.themeToggles then
-    table.insert(UI.themeToggles, function()
-        if viewerWin and viewerWin.Visible and refreshViewerUI then pcall(refreshViewerUI) end
-    end)
-end
 if VH.I18n and VH.I18n.onLanguageChanged then
     VH.I18n.onLanguageChanged(function()
         if viewerWin and viewerWin.Visible and refreshViewerUI then pcall(refreshViewerUI) end

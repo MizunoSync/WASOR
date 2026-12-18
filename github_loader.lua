@@ -1,6 +1,6 @@
 local _loaderNow = tick()
 if _G.WASOR_Loading == true and _G.WASOR_LoadingTime and (_loaderNow - _G.WASOR_LoadingTime) < 15 then
-    warn("[WASOR 5.2] Injection already in progress. Aborting duplicate execution.")
+    warn("[WASOR 5.5] Injection already in progress. Aborting duplicate execution.")
     return
 end
 
@@ -83,7 +83,7 @@ if isReloadingSession then
     _G.WASOR_Loaded = nil
     _G.WASOR_Reloading = nil
     _G.WASOR_IsReloading = nil
-    print("[WASOR 5.2] Existing instance detected. Cleaned up and reloading...")
+    print("[WASOR 5.5] Existing instance detected. Cleaned up and reloading...")
 end
 
 if _G.VoidHub and type(_G.VoidHub) == "table" and _G.VoidHub.Cleanup and _G.VoidHub.Cleanup.cleanupAll then
@@ -219,65 +219,67 @@ for _, child in ipairs(ScreenContainer:GetChildren()) do
 end
 
 local loadingScreenMode = "Normal"
+local loaderMotion = true
+local loaderAccent = Color3.fromRGB(161, 108, 255)
 pcall(function()
     if readfile and isfile then
         if isfile("WASOR_Cache/loading_mode.txt") then
             local mode = readfile("WASOR_Cache/loading_mode.txt")
             if mode and #mode > 0 then loadingScreenMode = mode end
-        elseif isfile("utility_hub_config.json") then
+        end
+        if isfile("utility_hub_config.json") then
             local HttpService = game:GetService("HttpService")
             local cfg = HttpService:JSONDecode(readfile("utility_hub_config.json"))
-            if cfg and cfg.LoadingScreenMode then
+            if type(cfg) ~= "table" then return end
+            loaderMotion = cfg.UIAnimations ~= false
+            local colors = {
+                Purple = Color3.fromRGB(171, 92, 226), Red = Color3.fromRGB(251, 86, 98),
+                Green = Color3.fromRGB(46, 204, 113), Blue = Color3.fromRGB(72, 157, 240),
+                Yellow = Color3.fromRGB(241, 196, 15), Cyan = Color3.fromRGB(26, 188, 156),
+                Pink = Color3.fromRGB(232, 80, 166), Orange = Color3.fromRGB(243, 144, 64),
+                Sunset = Color3.fromRGB(255, 116, 70), Emerald = Color3.fromRGB(19, 206, 139),
+                ["Gold Rush"] = Color3.fromRGB(255, 215, 0)
+            }
+            loaderAccent = colors[cfg.ThemeColor] or loaderAccent
+            if not isfile("WASOR_Cache/loading_mode.txt") and cfg.LoadingScreenMode then
                 loadingScreenMode = cfg.LoadingScreenMode
             end
         end
     end
 end)
 
-local function loadWallpaper(url)
-    local hasFs = (writefile and readfile and isfile)
-    local customAssetFn = getcustomasset or getsynasset or (syn and syn.cache_replace)
-    if not customAssetFn then return nil end
+local function validWallpaper(data)
+    return type(data) == "string" and #data > 256 and
+        (data:sub(1,3) == "\255\216\255" or data:sub(1,8) == "\137PNG\r\n\26\n")
+end
 
-    local folder = "WASOR_Assets"
-    if makefolder and isfolder and not isfolder(folder) then
-        pcall(makefolder, folder)
+local function loadWallpaper(url, cachedOnly)
+    local asset = getcustomasset or getsynasset
+    if not asset or not isfile or not readfile then return end
+    local path = "WASOR_Assets/wp_" .. url:match("([^/]+)%.jpg$") .. ".jpg"
+    local function cached(file)
+        local ok, result = pcall(function()
+            if isfile(file) and validWallpaper(readfile(file)) then return asset(file) end
+        end)
+        if ok and type(result) == "string" and result ~= "" then return result end
     end
-
-    local imageHash = url:match("([^/]+)%.jpg$") or tostring(math.random(1000, 9999))
-    local localPath = string.format("%s/wp_%s.jpg", folder, imageHash)
-
-    if hasFs and isfile(localPath) then
-        local ok, asset = pcall(customAssetFn, localPath)
-        if ok and asset then return asset end
-    end
-
-    local data = nil
+    local hit = cached(path)
+    if hit or cachedOnly or not writefile then return hit end
     local req = (syn and syn.request) or (http and http.request) or http_request or request
+    local data
     if req then
-        local ok, res = pcall(req, {
-            Url = url,
-            Method = "GET",
-            Headers = { ["User-Agent"] = "Mozilla/5.0" }
-        })
-        if ok and res and type(res) == "table" then
-            local body = res.Body or res.body or res.Data or res.data
-            if type(body) == "string" and #body > 0 then data = body end
+        local ok,res = pcall(req,{Url=url, Method="GET", Headers={["User-Agent"]="Mozilla/5.0"}})
+        if ok and type(res)=="table" and tonumber(res.StatusCode or res.status_code or 200)==200 then
+            data=res.Body or res.body or res.Data or res.data
         end
     end
-
-    if not data then
-        local ok, res = pcall(function() return game:HttpGet(url) end)
-        if ok and type(res) == "string" and #res > 0 then data = res end
+    if not validWallpaper(data) then
+        local ok,body = pcall(function() return game:HttpGet(url) end)
+        if not ok or not validWallpaper(body) then return end
+        data=body
     end
-
-    if data and hasFs then
-        pcall(writefile, localPath, data)
-        local ok, asset = pcall(customAssetFn, localPath)
-        if ok and asset then return asset end
-    end
-
-    return nil
+    if makefolder then pcall(makefolder,"WASOR_Assets") end
+    if pcall(writefile,path,data) then return cached(path) end
 end
 
 local LoadingScreenGui = nil
@@ -295,7 +297,7 @@ local displayedProgressAlpha = 0
 local loadingRenderConn = nil
 
 local function setLoaderTargetAlpha(alpha, statusMsg)
-    targetProgressAlpha = math.clamp(alpha or targetProgressAlpha, 0, 1)
+    targetProgressAlpha = math.clamp(alpha or targetProgressAlpha, targetProgressAlpha, 1)
     if StatusText and statusMsg then
         StatusText.Text = statusMsg
     end
@@ -308,6 +310,8 @@ local function stopLoadingRenderLoop()
     end
 end
 
+loadingScreenMode = tostring(loadingScreenMode):match("^%s*(.-)%s*$")
+if not table.find({"Fully Hidden", "No Image", "Transparent", "Normal"}, loadingScreenMode) then loadingScreenMode = "Normal" end
 if loadingScreenMode ~= "Fully Hidden" then
     local chosenUrl = nil
     if loadingScreenMode == "Normal" and #Wallpapers > 0 then
@@ -376,225 +380,181 @@ if loadingScreenMode ~= "Fully Hidden" then
         VigGrad.Parent = Vignette
     end
 
+    -- The loader runs before Core.UI. Keep its layout independent of the module cache.
+    local function reveal(object, seconds, properties)
+        if not loaderMotion then
+            for property, value in pairs(properties) do object[property] = value end
+            return
+        end
+        TweenService:Create(object, TweenInfo.new(seconds, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), properties):Play()
+    end
+
     RightContainer = Instance.new("Frame")
-    RightContainer.Name = "RightContainer"
+    RightContainer.Name = "LaunchCard"
     RightContainer.AnchorPoint = Vector2.new(1, 1)
-    RightContainer.Position = UDim2.new(1, -30, 1, -28)
-    RightContainer.Size = UDim2.new(0, 360, 0, 122)
+    RightContainer.Position = UDim2.new(1, -20, 1, -10)
+    RightContainer.Size = UDim2.new(1, -40, 0, 148)
+    RightContainer.BackgroundColor3 = Color3.fromRGB(13, 15, 22)
     RightContainer.BackgroundTransparency = 1
+    RightContainer.BorderSizePixel = 0
     RightContainer.ZIndex = 2147483644
     RightContainer.Parent = MainFrame
+    Instance.new("UISizeConstraint", RightContainer).MaxSize = Vector2.new(396, 148)
+    Instance.new("UICorner", RightContainer).CornerRadius = UDim.new(0, 6)
+    local edge = Instance.new("UIStroke", RightContainer)
+    edge.Color = Color3.fromRGB(66, 70, 84)
+    edge.Transparency = 1
+    local tint = Instance.new("UIGradient", RightContainer)
+    tint.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(175, 183, 216))
+    tint.Rotation = 48
 
-    local ContainerScale = Instance.new("UIScale")
-    ContainerScale.Scale = 0.94
-    ContainerScale.Parent = RightContainer
-
-    local SizeConstraint = Instance.new("UISizeConstraint")
-    SizeConstraint.MaxSize = Vector2.new(420, 135)
-    SizeConstraint.MinSize = Vector2.new(260, 105)
-    SizeConstraint.Parent = RightContainer
-
-    local TitleLabel = Instance.new("TextLabel")
-    TitleLabel.Name = "TitleLabel"
-    TitleLabel.Size = UDim2.new(1, 0, 0, 30)
-    TitleLabel.Position = UDim2.new(0, 0, 0, 0)
-    TitleLabel.BackgroundTransparency = 1
-    TitleLabel.Font = Enum.Font.GothamBold
-    TitleLabel.Text = "W - A - S - O - R"
-    TitleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-    TitleLabel.TextTransparency = 1
-    TitleLabel.TextSize = 24
-    TitleLabel.TextXAlignment = Enum.TextXAlignment.Right
-    TitleLabel.ZIndex = 2147483645
-    TitleLabel.Parent = RightContainer
-
-    local TitleStroke = Instance.new("UIStroke")
-    TitleStroke.Color = Color3.fromRGB(0, 0, 0)
-    TitleStroke.Thickness = 1.8
-    TitleStroke.Transparency = 1
-    TitleStroke.Parent = TitleLabel
-
-    local SubtitleLabel = Instance.new("TextLabel")
-    SubtitleLabel.Name = "SubtitleLabel"
-    SubtitleLabel.Size = UDim2.new(1, 0, 0, 18)
-    SubtitleLabel.Position = UDim2.new(0, 0, 0, 32)
-    SubtitleLabel.BackgroundTransparency = 1
-    SubtitleLabel.Font = Enum.Font.GothamMedium
-    SubtitleLabel.Text = "We Are Skidding On Roblox"
-    SubtitleLabel.TextColor3 = Color3.fromRGB(235, 235, 245)
-    SubtitleLabel.TextTransparency = 1
-    SubtitleLabel.TextSize = 13
-    SubtitleLabel.TextXAlignment = Enum.TextXAlignment.Right
-    SubtitleLabel.ZIndex = 2147483645
-    SubtitleLabel.Parent = RightContainer
-
-    local SubtitleStroke = Instance.new("UIStroke")
-    SubtitleStroke.Color = Color3.fromRGB(0, 0, 0)
-    SubtitleStroke.Thickness = 1.4
-    SubtitleStroke.Transparency = 1
-    SubtitleStroke.Parent = SubtitleLabel
-
-    local StatusRow = Instance.new("Frame")
-    StatusRow.Name = "StatusRow"
-    StatusRow.Size = UDim2.new(1, 0, 0, 16)
-    StatusRow.Position = UDim2.new(0, 0, 0, 60)
-    StatusRow.BackgroundTransparency = 1
-    StatusRow.ZIndex = 2147483645
-    StatusRow.Parent = RightContainer
-
-    StatusText = Instance.new("TextLabel")
-    StatusText.Name = "StatusText"
-    StatusText.Size = UDim2.new(0.8, 0, 1, 0)
-    StatusText.BackgroundTransparency = 1
-    StatusText.Font = Enum.Font.Gotham
-    StatusText.Text = "Initializing WASOR..."
-    StatusText.TextColor3 = Color3.fromRGB(210, 210, 225)
-    StatusText.TextTransparency = 1
-    StatusText.TextSize = 11
-    StatusText.TextTruncate = Enum.TextTruncate.AtEnd
-    StatusText.TextXAlignment = Enum.TextXAlignment.Left
-    StatusText.ZIndex = 2147483646
-    StatusText.Parent = StatusRow
-
-    local StatusStroke = Instance.new("UIStroke")
-    StatusStroke.Color = Color3.fromRGB(0, 0, 0)
-    StatusStroke.Thickness = 1.2
-    StatusStroke.Transparency = 1
-    StatusStroke.Parent = StatusText
-
-    PercentText = Instance.new("TextLabel")
-    PercentText.Name = "PercentText"
-    PercentText.Size = UDim2.new(0.2, 0, 1, 0)
-    PercentText.Position = UDim2.new(0.8, 0, 0, 0)
-    PercentText.BackgroundTransparency = 1
-    PercentText.Font = Enum.Font.GothamBold
-    PercentText.Text = "0%"
-    PercentText.TextColor3 = Color3.fromRGB(255, 255, 255)
-    PercentText.TextTransparency = 1
-    PercentText.TextSize = 12
+    local function label(name, text, x, y, width, height, size, color, bold)
+        local node = Instance.new("TextLabel")
+        node.Name = name
+        node.Position = UDim2.fromOffset(x, y)
+        node.Size = UDim2.new(1, -width, 0, height)
+        node.Font = bold and Enum.Font.GothamBold or Enum.Font.GothamMedium
+        pcall(function()
+            node.FontFace = Font.new("rbxasset://fonts/families/Roboto.json", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+        end)
+        node.TextSize = size
+        node.TextColor3 = color
+        node.TextXAlignment = Enum.TextXAlignment.Left
+        node.TextTruncate = Enum.TextTruncate.AtEnd
+        node.BackgroundTransparency = 1
+        node.TextTransparency = 1
+        node.Text = text
+        node.ZIndex = 2147483646
+        node.Parent = RightContainer
+        return node
+    end
+    local white = Color3.fromRGB(245, 247, 255)
+    local muted = Color3.fromRGB(175, 182, 202)
+    local title = label("TitleLabel", "WASOR", 20, 14, 106, 30, 24, white, true)
+    local version = label("Version", "v5.5", 0, 19, 0, 21, 11, white, true)
+    version.Position = UDim2.new(1, -66, 0, 19)
+    version.Size = UDim2.fromOffset(46, 21)
+    version.TextXAlignment = Enum.TextXAlignment.Center
+    version.BackgroundColor3 = Color3.fromRGB(80, 85, 102)
+    Instance.new("UICorner", version).CornerRadius = UDim.new(0, 7)
+    local subtitle = label("SubtitleLabel", "We Are Skidding On Roblox", 20, 44, 40, 17, 12, muted)
+    StatusText = label("StatusText", "Initializing WASOR…", 20, 74, 100, 19, 12, white)
+    PercentText = label("PercentText", "0%", 0, 74, 20, 19, 13, loaderAccent:Lerp(white, 0.42), true)
     PercentText.TextXAlignment = Enum.TextXAlignment.Right
-    PercentText.ZIndex = 2147483646
-    PercentText.Parent = StatusRow
+    UpdateLabel = label("UpdateLabel", "", 20, 115, 40, 18, 11, muted)
 
-    local PercentStroke = Instance.new("UIStroke")
-    PercentStroke.Color = Color3.fromRGB(0, 0, 0)
-    PercentStroke.Thickness = 1.2
-    PercentStroke.Transparency = 1
-    PercentStroke.Parent = PercentText
-
-    local BarTrack = Instance.new("Frame")
-    BarTrack.Name = "BarTrack"
-    BarTrack.Size = UDim2.new(1, 0, 0, 4)
-    BarTrack.Position = UDim2.new(0, 0, 0, 84)
-    BarTrack.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    BarTrack.BackgroundTransparency = 1
-    BarTrack.BorderSizePixel = 0
-    BarTrack.ZIndex = 2147483645
-    BarTrack.Parent = RightContainer
-
-    local TrackCorner = Instance.new("UICorner")
-    TrackCorner.CornerRadius = UDim.new(1, 0)
-    TrackCorner.Parent = BarTrack
-
+    local track = Instance.new("Frame")
+    track.Name = "Progress"
+    track.Size = UDim2.new(1, -40, 0, 5)
+    track.Position = UDim2.fromOffset(20, 101)
+    track.BackgroundColor3 = Color3.fromRGB(52, 56, 74)
+    track.BorderSizePixel = 0
+    track.ZIndex = 2147483645
+    track.Parent = RightContainer
+    Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
     BarFill = Instance.new("Frame")
-    BarFill.Name = "BarFill"
-    BarFill.Size = UDim2.new(0, 0, 1, 0)
-    BarFill.BackgroundColor3 = Color3.fromRGB(165, 115, 255)
-    BarFill.BackgroundTransparency = 0
+    BarFill.Size = UDim2.fromScale(0, 1)
+    BarFill.BackgroundColor3 = white
     BarFill.BorderSizePixel = 0
     BarFill.ZIndex = 2147483646
-    BarFill.Parent = BarTrack
-
-    local FillGrad = Instance.new("UIGradient")
-    FillGrad.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, Color3.fromRGB(141, 47, 196)),
-        ColorSequenceKeypoint.new(1, Color3.fromRGB(70, 210, 255))
-    })
-    FillGrad.Parent = BarFill
-
-    local FillCorner = Instance.new("UICorner")
-    FillCorner.CornerRadius = UDim.new(1, 0)
-    FillCorner.Parent = BarFill
-
+    BarFill.Parent = track
+    Instance.new("UICorner", BarFill).CornerRadius = UDim.new(1, 0)
+    local gradient = Instance.new("UIGradient", BarFill)
+    gradient.Color = ColorSequence.new(loaderAccent, PercentText.TextColor3)
     BarTip = Instance.new("Frame")
-    BarTip.Name = "BarTip"
-    BarTip.AnchorPoint = Vector2.new(1, 0.5)
-    BarTip.Size = UDim2.new(0, 10, 2.4, 0)
-    BarTip.Position = UDim2.new(1, 0, 0.5, 0)
-    BarTip.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    BarTip.BackgroundTransparency = 0.2
+    BarTip.AnchorPoint = Vector2.new(0.5, 0.5)
+    BarTip.Position = UDim2.fromScale(1, 0.5)
+    BarTip.Size = UDim2.fromOffset(7, 7)
+    BarTip.BackgroundColor3 = white
     BarTip.BorderSizePixel = 0
     BarTip.ZIndex = 2147483647
     BarTip.Parent = BarFill
-
-    local TipCorner = Instance.new("UICorner")
-    TipCorner.CornerRadius = UDim.new(1, 0)
-    TipCorner.Parent = BarTip
-
-    UpdateLabel = Instance.new("TextLabel")
-    UpdateLabel.Name = "UpdateLabel"
-    UpdateLabel.Size = UDim2.new(1, 0, 0, 16)
-    UpdateLabel.Position = UDim2.new(0, 0, 0, 94)
-    UpdateLabel.BackgroundTransparency = 1
-    UpdateLabel.Font = Enum.Font.GothamMedium
-    UpdateLabel.Text = ""
-    UpdateLabel.TextColor3 = Color3.fromRGB(140, 205, 255)
-    UpdateLabel.TextTransparency = 1
-    UpdateLabel.TextSize = 11
-    UpdateLabel.TextXAlignment = Enum.TextXAlignment.Right
-    UpdateLabel.ZIndex = 2147483646
-    UpdateLabel.Parent = RightContainer
-
-    local UpdateStroke = Instance.new("UIStroke")
-    UpdateStroke.Color = Color3.fromRGB(0, 0, 0)
-    UpdateStroke.Thickness = 1.2
-    UpdateStroke.Transparency = 1
-    UpdateStroke.Parent = UpdateLabel
+    Instance.new("UICorner", BarTip).CornerRadius = UDim.new(1, 0)
 
     LoadingScreenGui.Parent = ScreenContainer
-
-    -- Non-blocking smooth entrance tweens
-    if loadingScreenMode ~= "Transparent" then
-        TweenService:Create(MainFrame, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-            BackgroundTransparency = 0
-        }):Play()
-    end
-    TweenService:Create(RightContainer, TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
-        Position = UDim2.new(1, -44, 1, -40)
-    }):Play()
-    TweenService:Create(ContainerScale, TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
-        Scale = 1.0
-    }):Play()
-    TweenService:Create(BarTrack, TweenInfo.new(0.25, Enum.EasingStyle.Quad), { BackgroundTransparency = 0.78 }):Play()
-    for _, lbl in ipairs({TitleLabel, SubtitleLabel, StatusText, PercentText, UpdateLabel}) do
-        TweenService:Create(lbl, TweenInfo.new(0.24, Enum.EasingStyle.Quad), { TextTransparency = 0 }):Play()
-    end
-    TweenService:Create(TitleStroke, TweenInfo.new(0.24, Enum.EasingStyle.Quad), { Transparency = 0.3 }):Play()
-    TweenService:Create(SubtitleStroke, TweenInfo.new(0.24, Enum.EasingStyle.Quad), { Transparency = 0.4 }):Play()
-    for _, st in ipairs({StatusStroke, PercentStroke, UpdateStroke}) do
-        TweenService:Create(st, TweenInfo.new(0.24, Enum.EasingStyle.Quad), { Transparency = 0.5 }):Play()
+    if loadingScreenMode ~= "Transparent" then reveal(MainFrame, 0.22, {BackgroundTransparency = 0}) end
+    reveal(RightContainer, 0.32, {Position = UDim2.new(1, -20, 1, -24)})
+    reveal(RightContainer, 0.32, {
+        BackgroundTransparency = loadingScreenMode == "Transparent" and 0.21 or 0.05
+    })
+    reveal(edge, 0.28, {Transparency = 0.47})
+    reveal(version, 0.26, {BackgroundTransparency = 0.76})
+    for i, item in ipairs({title, version, subtitle, StatusText, PercentText, UpdateLabel}) do
+        reveal(item, 0.14 + i * 0.03, {TextTransparency = 0})
     end
 
     -- Non-blocking asynchronous wallpaper hydration & fade-in
     if BgImage and chosenUrl then
         task.spawn(function()
-            local wpAsset = loadWallpaper(chosenUrl)
-            if wpAsset and not loadingClosed and BgImage and BgImage.Parent then
-                BgImage.Image = wpAsset
-                TweenService:Create(BgImage, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-                    ImageTransparency = 0
-                }):Play()
+            local function active()
+                return not loadingClosed and BgImage.Parent
+            end
+            local start = table.find(Wallpapers, chosenUrl) or 1
+            -- Use bundled artwork while the selected wallpaper is in flight.
+            local asset = getcustomasset or getsynasset
+            if asset and isfile then
+                for _,base in ipairs({"WASOR_Assets/","WASOR/WASOR_Assets/","WASOR-main/WASOR_Assets/"}) do
+                    local ok,texture=pcall(function()
+                        local path=base.."carbon_bg.png"
+                        return isfile(path) and asset(path)
+                    end)
+                    if ok and texture and active() then
+                        local fallback=Instance.new("ImageLabel")
+                        fallback.Name="CarbonFallback"
+                        fallback.Size=UDim2.fromScale(1,1)
+                        fallback.BackgroundTransparency=1
+                        fallback.ScaleType=Enum.ScaleType.Crop
+                        fallback.ZIndex=BgImage.ZIndex-1
+                        fallback.Image=texture
+                        fallback.Parent=MainFrame
+                        break
+                    end
+                end
+            end
+            -- Try the actual draw first. A previous cache hit must not pin one wallpaper forever.
+            local function show(url, cachedOnly)
+                if not active() then return true end
+                local uri = loadWallpaper(url, cachedOnly)
+                if not active() then return true end
+                if not uri then return false end
+                BgImage.Image = uri
+                local deadline = os.clock() + 1.25
+                repeat task.wait(0.05) until not active() or BgImage.IsLoaded or os.clock() >= deadline
+                return not active() or BgImage.IsLoaded
+            end
+            if show(chosenUrl, false) then return end
+            for pass = 1, 2 do
+                for offset = 1, (pass == 1 and #Wallpapers - 1 or math.min(2, #Wallpapers - 1)) do
+                    if show(Wallpapers[(start + offset - 1) % #Wallpapers + 1], pass == 1) then return end
+                end
+            end
+            if active() and not BgImage.IsLoaded and UpdateLabel.Text == "" then
+                UpdateLabel.Text = "Wallpaper unavailable"
             end
         end)
     end
 
-    -- Frame-smooth progress & pulse loop (prevents blocking visual freezes)
+    -- Keep the dark fallback until the wallpaper can actually be drawn.
+    local waitingForImage = BgImage ~= nil and chosenUrl ~= nil
+    local function revealWallpaper()
+        if not BgImage.Parent or BgImage.Image == "" or not BgImage.IsLoaded then return end
+        waitingForImage = false
+        reveal(BgImage, 0.45, {ImageTransparency = 0.12})
+        reveal(RightContainer, 0.32, {BackgroundTransparency = 1})
+        reveal(edge, 0.24, {Transparency = 1})
+        for _, text in ipairs({title, version, subtitle, StatusText, PercentText, UpdateLabel}) do
+            reveal(text, 0.24, {TextStrokeTransparency = 0.62})
+        end
+    end
+
+    local lastPercent = -1
     loadingRenderConn = RunService.RenderStepped:Connect(function(dt)
         if loadingClosed or not LoadingScreenGui or not LoadingScreenGui.Parent then
             stopLoadingRenderLoop()
             return
         end
-        local step = math.min(1, math.max(dt or 0.016, 0.008) * 14)
+        local step = loaderMotion and (1 - math.exp(-15 * dt)) or 1
+        if waitingForImage then revealWallpaper() end
         displayedProgressAlpha = displayedProgressAlpha + (targetProgressAlpha - displayedProgressAlpha) * step
         if targetProgressAlpha >= 0.999 and displayedProgressAlpha > 0.992 then
             displayedProgressAlpha = 1
@@ -602,11 +562,15 @@ if loadingScreenMode ~= "Fully Hidden" then
         if BarFill and BarFill.Parent then
             BarFill.Size = UDim2.new(math.clamp(displayedProgressAlpha, 0, 1), 0, 1, 0)
         end
-        if BarTip and BarTip.Parent then
+        if loaderMotion and BarTip and BarTip.Parent then
             BarTip.BackgroundTransparency = 0.15 + 0.25 * math.abs(math.sin(os.clock() * 5))
         end
         if PercentText and PercentText.Parent then
-            PercentText.Text = string.format("%d%%", math.floor(displayedProgressAlpha * 100 + 0.5))
+            local percent = math.floor(displayedProgressAlpha * 100 + 0.5)
+            if percent ~= lastPercent then
+                lastPercent = percent
+                PercentText.Text = tostring(percent) .. "%"
+            end
         end
     end)
 
@@ -732,6 +696,7 @@ local Modules = {
     "Modules/Render/OptifineZoom",
     "Modules/Render/OutOfViewIndicators",
     "Modules/Render/Minimap",
+    "Modules/Render/Radar",
     "Modules/Render/SkyboxChanger",
     "Modules/Render/AudioVisualizer",
     "Modules/Render/ViewportESP",
@@ -968,6 +933,13 @@ end
 
 local downloadFailed = false
 
+-- Keep playback on the same revision as the overlay, even after a branch update.
+_G.VoidHub.readMusicPlayer = function()
+    local url = latestSHA and string.format("https://raw.githubusercontent.com/%s/%s/%s/musicplayer.lua",
+        GITHUB_USERNAME, GITHUB_REPO, latestSHA) or (BASE_URL .. "musicplayer.lua")
+    return httpRequest(url)
+end
+
 local function runFile(path)
     local content = nil
     local cachePath = "WASOR_Cache/" .. path .. ".lua"
@@ -1179,14 +1151,19 @@ if LoadingScreenGui and LoadingScreenGui.Parent then
             if BarFill and BarFill.Parent then BarFill.Size = UDim2.new(1, 0, 1, 0) end
             if PercentText and PercentText.Parent then PercentText.Text = "100%" end
 
+            stopLoadingRenderLoop()
+            if not loaderMotion then return end
             local fadeDur = useCache and 0.16 or 0.24
             if BgImage and BgImage.Parent then
                 TweenService:Create(BgImage, TweenInfo.new(fadeDur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { ImageTransparency = 1 }):Play()
             end
             if RightContainer and RightContainer.Parent then
+                TweenService:Create(RightContainer, TweenInfo.new(fadeDur, Enum.EasingStyle.Quad), {
+                    BackgroundTransparency = 1, Position = UDim2.new(1, -20, 1, -12)
+                }):Play()
                 for _, desc in ipairs(RightContainer:GetDescendants()) do
                     if desc:IsA("TextLabel") then
-                        TweenService:Create(desc, TweenInfo.new(fadeDur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { TextTransparency = 1 }):Play()
+                        TweenService:Create(desc, TweenInfo.new(fadeDur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { TextTransparency = 1, TextStrokeTransparency = 1, BackgroundTransparency = 1 }):Play()
                     elseif desc:IsA("UIStroke") then
                         TweenService:Create(desc, TweenInfo.new(fadeDur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Transparency = 1 }):Play()
                     elseif desc:IsA("Frame") then
@@ -1205,11 +1182,8 @@ if LoadingScreenGui and LoadingScreenGui.Parent then
                 end
             end
             task.wait(fadeDur + 0.03)
-            if LoadingScreenGui and LoadingScreenGui.Parent then
-                LoadingScreenGui:Destroy()
-            end
-            LoadingScreenGui = nil
         end)
+        if LoadingScreenGui then LoadingScreenGui:Destroy(); LoadingScreenGui = nil end
         finishLoadingAndStartUI()
     end)
 else

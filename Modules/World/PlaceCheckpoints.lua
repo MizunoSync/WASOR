@@ -91,6 +91,19 @@ local currentPlaceId = tonumber(game.PlaceId) or 0
 local currentPlaceKey = tostring(currentPlaceId)
 local cachedPlaceNames = {}
 
+local function parseCoordinates(text)
+    local raw = (text or ""):match("^%s*(.-)%s*$")
+    if raw:sub(1, 1) == "(" and raw:sub(-1) == ")" then raw = raw:sub(2, -2) end
+    if raw:match("^%s*[,;]") or raw:match("[,;]%s*$") or raw:match("[,;]%s*[,;]") then return nil end
+    local values = {}
+    for token in raw:gmatch("[^,;%s]+") do
+        local number = tonumber(token)
+        if not number or number ~= number or math.abs(number) == math.huge then return nil end
+        table.insert(values, number)
+    end
+    if #values == 3 then return values[1], values[2], values[3] end
+end
+
 local function getPlaceBucket(createIfMissing)
     local root = ensureDataSchema()
     local bucket = root.places[currentPlaceKey]
@@ -184,7 +197,7 @@ local function rebuildWorldMarkers()
         lbl.Text = (isAuto and "★ " or "") .. tostring(cp.name or "Checkpoint")
         lbl.Parent = bill
         Instance.new("UICorner", lbl).CornerRadius = UDim.new(0, 5)
-        local bst = Instance.new("UIStroke", lbl); bst.Color = beaconColor; bst.Thickness = 1
+        local bst = Instance.new("UIStroke", lbl); bst.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; bst.Color = beaconColor; bst.Thickness = 1
     end
 end
 
@@ -205,6 +218,7 @@ local function teleportToCheckpoint(cp, silent)
         hrp.CFrame = cf
     end)
     State.S.SavedWaypointCF = cf
+    State.waypointPlace = game.PlaceId
     if not silent and notify then
         notify("Teleported to checkpoint: " .. tostring(cp.name or "Point"), Color3.fromRGB(46, 204, 113))
     end
@@ -267,7 +281,7 @@ if LP then
             local hrp = char:WaitForChild("HumanoidRootPart", 5)
             if hrp and State.uiRunning then
                 task.wait(0.18)
-                tryAutoSpawn()
+                if State.uiRunning and LP.Character == char and hrp.Parent then tryAutoSpawn() end
             end
         end
     end))
@@ -282,32 +296,7 @@ local editingCheckpointId = nil
 local refreshUI = nil
 
 local function makeWindowDraggable(win, handle)
-    local uis = Services.UserInputService
-    local dragging, dragInput, startPos, dragStart = false, nil, UDim2.new(), Vector3.zero
-    handle.InputBegan:Connect(function(inp)
-        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-            dragging = true; dragInput = inp; startPos = win.Position; dragStart = inp.Position
-        end
-    end)
-    table.insert(conns, uis.InputChanged:Connect(function(inp)
-        if not dragging then return end
-        local ok = (inp == dragInput) or (dragInput.UserInputType == Enum.UserInputType.MouseButton1 and inp.UserInputType == Enum.UserInputType.MouseMovement)
-        if ok then
-            local d = inp.Position - dragStart
-            win.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
-            if UI and UI.clampFrameToViewport then
-                UI.clampFrameToViewport(win, false, 1, 12)
-            end
-        end
-    end))
-    table.insert(conns, uis.InputEnded:Connect(function(inp)
-        if dragging and (inp == dragInput or inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) then
-            dragging = false; dragInput = nil
-            if UI and UI.clampFrameToViewport then
-                UI.clampFrameToViewport(win, true, 1, 0)
-            end
-        end
-    end))
+    UI.bindOverlayDrag(win, handle)
     if UI and UI.registerClampTarget then UI.registerClampTarget(win) end
 end
 
@@ -347,7 +336,17 @@ local function buildWindow()
     mainWin.Visible = false
     mainWin.Active = true
     mainWin.Parent = gui
-    mainWin:SetAttribute("MinResizeW", 440); mainWin:SetAttribute("MinResizeH", 340)
+    mainWin:SetAttribute("MinResizeW", 415); mainWin:SetAttribute("MinResizeH", 235)
+    local fit = Instance.new("UIScale", mainWin)
+    local function layoutWindow()
+        local vp = gui.AbsoluteSize
+        if vp.X <= 0 or vp.Y <= 0 then return end
+        fit.Scale = math.clamp((vp.X-16)/440, 0.55, 1)
+        mainWin.Size = UDim2.fromOffset(math.min(580, (vp.X-16)/fit.Scale), math.min(465, (vp.Y-16)/fit.Scale))
+        if mainWin.Visible then UI.clampFrameToViewport(mainWin, false, 1, 0) end
+    end
+    gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutWindow)
+    layoutWindow()
     Instance.new("UICorner", mainWin).CornerRadius = UDim.new(0, 7)
     local winStroke = Instance.new("UIStroke", mainWin)
     winStroke.Color = Color3.fromRGB(38, 38, 46); winStroke.Thickness = 1
@@ -386,7 +385,7 @@ local function buildWindow()
     closeBtn.BackgroundTransparency = 1; closeBtn.AutoButtonColor = false
     closeBtn.Font = Enum.Font.GothamBold; closeBtn.TextSize = 11; closeBtn.TextColor3 = Color3.fromRGB(220, 224, 240)
     closeBtn.Text = "X"; closeBtn.ZIndex = 6; closeBtn.Parent = header
-    closeBtn.MouseButton1Click:Connect(function() mainWin.Visible = false end)
+    closeBtn.Activated:Connect(function() mainWin.Visible = false end)
 
     makeWindowDraggable(mainWin, header)
     if UI.createCornerResizeGrip then UI.createCornerResizeGrip(mainWin, 14) end
@@ -471,13 +470,20 @@ local function buildWindow()
     local spad = Instance.new("UIPadding", scroll)
     spad.PaddingTop = UDim.new(0, 5); spad.PaddingBottom = UDim.new(0, 5); spad.PaddingLeft = UDim.new(0, 5); spad.PaddingRight = UDim.new(0, 8)
 
+    local function tintTabs()
+        local color = PALETTE.BgElevated:Lerp(getAccent(), 0.2)
+        tabCpBtn.BackgroundColor3 = activeTab == "Checkpoints" and color or PALETTE.BgElevated
+        tabPlacesBtn.BackgroundColor3 = activeTab == "Places" and color or PALETTE.BgElevated
+    end
+    if UI.themeToggles then table.insert(UI.themeToggles, function()
+        if tabCpBtn.Parent and mainWin and mainWin.Visible then tintTabs() end
+    end) end
     local function syncTabsAndBar()
         local accent = getAccent()
         titleLbl.Text = string.format("%s  •  PlaceId: %s", tr("Place Checkpoints"), currentPlaceKey)
         tabCpBtn.Text = tr("Current Place Coords")
         tabPlacesBtn.Text = tr("Spawn Places") .. " (" .. tostring(#ensureDataSchema().spawnPlaces) .. ")"
-        tabCpBtn.BackgroundColor3 = (activeTab == "Checkpoints") and accent or PALETTE.BgElevated
-        tabPlacesBtn.BackgroundColor3 = (activeTab == "Places") and accent or PALETTE.BgElevated
+        tintTabs()
 
         local bucket = getPlaceBucket(false)
         local isAuto = S.CheckpointAutoSpawn or (bucket and bucket.autoSpawnEnabled)
@@ -525,7 +531,7 @@ local function buildWindow()
                 card.BorderSizePixel = 0; card.ClipsDescendants = true; card.ZIndex = 6; card.Parent = scroll
                 Instance.new("UICorner", card).CornerRadius = UDim.new(0, 6)
                 local cStroke = Instance.new("UIStroke", card)
-                cStroke.Color = isEditing and getAccent() or (isAuto and Color3.fromRGB(46, 204, 113) or PALETTE.BorderSoft)
+                cStroke.Color = isEditing and PALETTE.Border or PALETTE.BorderSoft
                 cStroke.Thickness = (isEditing or isAuto) and 1.3 or 1
 
                 local strip = Instance.new("Frame")
@@ -638,7 +644,7 @@ local function buildWindow()
                         swSt.Color = Color3.fromRGB(255, 255, 255)
                         swSt.Thickness = (selectedHex == tInfo.hex) and 2 or 0
                         swatchBtns[tInfo.hex] = swSt
-                        sw.MouseButton1Click:Connect(function()
+                        sw.Activated:Connect(function()
                             selectedHex = tInfo.hex
                             for hx, st in pairs(swatchBtns) do
                                 st.Thickness = (hx == selectedHex) and 2 or 0
@@ -652,7 +658,7 @@ local function buildWindow()
                     useHereBtn.Font = Enum.Font.GothamBold; useHereBtn.TextSize = 9.5; useHereBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
                     useHereBtn.Text = tr("Use My Position"); useHereBtn.ZIndex = 8; useHereBtn.Parent = edPanel
                     Instance.new("UICorner", useHereBtn).CornerRadius = UDim.new(0, 4)
-                    useHereBtn.MouseButton1Click:Connect(function()
+                    useHereBtn.Activated:Connect(function()
                         local hrp = Utils.getHRP and Utils.getHRP()
                         if hrp then
                             local p = hrp.Position
@@ -666,7 +672,7 @@ local function buildWindow()
                     cancelEdBtn.Font = Enum.Font.GothamBold; cancelEdBtn.TextSize = 9.5; cancelEdBtn.TextColor3 = PALETTE.TextMuted
                     cancelEdBtn.Text = tr("Cancel"); cancelEdBtn.ZIndex = 8; cancelEdBtn.Parent = edPanel
                     Instance.new("UICorner", cancelEdBtn).CornerRadius = UDim.new(0, 4)
-                    cancelEdBtn.MouseButton1Click:Connect(function()
+                    cancelEdBtn.Activated:Connect(function()
                         editingCheckpointId = nil
                         refreshUI()
                     end)
@@ -677,13 +683,15 @@ local function buildWindow()
                     saveEdBtn.Font = Enum.Font.GothamBold; saveEdBtn.TextSize = 9.5; saveEdBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
                     saveEdBtn.Text = tr("Save Changes"); saveEdBtn.ZIndex = 8; saveEdBtn.Parent = edPanel
                     Instance.new("UICorner", saveEdBtn).CornerRadius = UDim.new(0, 4)
-                    saveEdBtn.MouseButton1Click:Connect(function()
+                    saveEdBtn.Activated:Connect(function()
                         local newName = (edNameBox.Text or ""):gsub("^%s+", ""):gsub("%s+$", "")
-                        if newName ~= "" then cp.name = newName end
-                        local x, y, z = (edCoordsBox.Text or ""):match("([%-%d%.]+)%s*[,;%s]%s*([%-%d%.]+)%s*[,;%s]%s*([%-%d%.]+)")
-                        if x and y and z then
-                            cp.x = tonumber(x); cp.y = tonumber(y); cp.z = tonumber(z)
+                        local x, y, z = parseCoordinates(edCoordsBox.Text)
+                        if not x then
+                            if notify then notify("Invalid coordinates! Use: X, Y, Z", Color3.fromRGB(218, 98, 84)) end
+                            return
                         end
+                        if newName ~= "" then cp.name = newName end
+                        cp.x, cp.y, cp.z = x, y, z
                         cp.colorHex = selectedHex
                         editingCheckpointId = nil
                         if saveCheckpoints then pcall(saveCheckpoints) end
@@ -743,7 +751,7 @@ local function buildWindow()
                 joinBtn.Text = (tonumber(pEntry.placeId) == currentPlaceId) and "Warp" or "Spawn Here"
                 joinBtn.ZIndex = 7; joinBtn.Parent = card
                 Instance.new("UICorner", joinBtn).CornerRadius = UDim.new(0, 5)
-                joinBtn.MouseButton1Click:Connect(function()
+                joinBtn.Activated:Connect(function()
                     local pid = tonumber(pEntry.placeId)
                     if pid == currentPlaceId then
                         if not tryAutoSpawn() and pBucket and pBucket.checkpoints and #pBucket.checkpoints > 0 then
@@ -767,7 +775,7 @@ local function buildWindow()
                 delBtn.Text = ""; delBtn.ZIndex = 7; delBtn.Parent = card
                 Instance.new("UICorner", delBtn).CornerRadius = UDim.new(0, 5)
                 makeIconImg(delBtn, "trash2", 13, UDim2.new(0.5, -6.5, 0.5, -6.5), Color3.fromRGB(255, 255, 255), 8)
-                delBtn.MouseButton1Click:Connect(function()
+                delBtn.Activated:Connect(function()
                     table.remove(root.spawnPlaces, i)
                     if saveCheckpoints then pcall(saveCheckpoints) end
                     refreshUI()
@@ -776,9 +784,9 @@ local function buildWindow()
         end
     end
 
-    tabCpBtn.MouseButton1Click:Connect(function() activeTab = "Checkpoints"; refreshUI() end)
-    tabPlacesBtn.MouseButton1Click:Connect(function() activeTab = "Places"; refreshUI() end)
-    autoSpawnBtn.MouseButton1Click:Connect(function()
+    tabCpBtn.Activated:Connect(function() activeTab = "Checkpoints"; refreshUI() end)
+    tabPlacesBtn.Activated:Connect(function() activeTab = "Places"; refreshUI() end)
+    autoSpawnBtn.Activated:Connect(function()
         local bucket = getPlaceBucket(true)
         local nextVal = not (S.CheckpointAutoSpawn or bucket.autoSpawnEnabled)
         S.CheckpointAutoSpawn = nextVal; bucket.autoSpawnEnabled = nextVal
@@ -787,14 +795,14 @@ local function buildWindow()
         syncTabsAndBar()
     end)
 
-    primaryActionBtn.MouseButton1Click:Connect(function()
+    primaryActionBtn.Activated:Connect(function()
         local labelTxt = (nameInput.Text or ""):gsub("^%s+", ""):gsub("%s+$", "")
         local rawVal = (coordsOrIdInput.Text or ""):gsub("^%s+", ""):gsub("%s+$", "")
         if activeTab == "Checkpoints" then
             if rawVal == "" then
                 captureCurrentCheckpoint(labelTxt)
             else
-                local x, y, z = rawVal:match("([%-%d%.]+)%s*[,;%s]%s*([%-%d%.]+)%s*[,;%s]%s*([%-%d%.]+)")
+                local x, y, z = parseCoordinates(rawVal)
                 if x and y and z then
                     local bucket = getPlaceBucket(true)
                     local cp = {
@@ -866,11 +874,6 @@ local function cleanupModule()
 end
 
 Utils.registerCleanup("PlaceCheckpoints", cleanupModule)
-if UI.themeToggles then
-    table.insert(UI.themeToggles, function()
-        if mainWin and mainWin.Visible and refreshUI then pcall(refreshUI) end
-    end)
-end
 if VH.I18n and VH.I18n.onLanguageChanged then
     VH.I18n.onLanguageChanged(function()
         if mainWin and mainWin.Visible and refreshUI then pcall(refreshUI) end

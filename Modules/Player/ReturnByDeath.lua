@@ -91,9 +91,11 @@ local function getReturnSound()
     sound.Looped = false
     sound.Parent = container
 
+    returnSound = sound
     task.spawn(function()
         pcall(function()
             ContentProvider:PreloadAsync({ sound }, function(contentId, fetchStatus)
+                if returnSound ~= sound or not sound.Parent or not State.uiRunning then return end
                 if fetchStatus == Enum.AssetFetchStatus.Failure then
                     for _, altId in ipairs(SOUND_PRESETS) do
                         if altId ~= sound.SoundId then
@@ -108,7 +110,7 @@ local function getReturnSound()
 
     task.spawn(function()
         task.wait(2.5)
-        if sound and not sound.IsLoaded then
+        if State.uiRunning and sound == returnSound and sound.Parent and not sound.IsLoaded then
             for _, altId in ipairs(SOUND_PRESETS) do
                 if altId ~= sound.SoundId then
                     sound.SoundId = altId
@@ -119,7 +121,6 @@ local function getReturnSound()
         end
     end)
 
-    returnSound = sound
     return sound
 end
 
@@ -146,28 +147,8 @@ local function playReturnSound()
         end
     end)
 
-    pcall(function()
-        SoundService:PlayLocalSound(s)
-    end)
-    pcall(function()
-        s:Play()
-    end)
-
-    pcall(function()
-        if not s.IsLoaded then
-            local con
-            con = s.Loaded:Connect(function()
-                if con then con:Disconnect() con = nil end
-                pcall(function()
-                    SoundService:PlayLocalSound(s)
-                    s:Play()
-                end)
-            end)
-            task.delay(4, function()
-                if con then con:Disconnect() con = nil end
-            end)
-        end
-    end)
+    -- Play once. Roblox starts playback after loading if the sound is still active.
+    pcall(function() s:Play() end)
 end
 
 local function getGroundCFrame(character, rootPart)
@@ -191,7 +172,11 @@ local function getGroundCFrame(character, rootPart)
     return nil
 end
 
+local bindVersion = 0
 local function bindCharacter(character)
+    if not S.ReturnByDeath or not State.uiRunning or character ~= LP.Character then return end
+    bindVersion = bindVersion + 1
+    local version = bindVersion
     if heartbeatConn then
         heartbeatConn:Disconnect()
         heartbeatConn = nil
@@ -204,12 +189,15 @@ local function bindCharacter(character)
     local rootPart = character:WaitForChild("HumanoidRootPart", 10)
     local humanoid = character:WaitForChild("Humanoid", 10)
 
-    if not rootPart or not humanoid then return end
+    if version ~= bindVersion or not S.ReturnByDeath or not rootPart or not humanoid then return end
 
     if S.ReturnByDeath and lastValidCFrame then
         task.wait(0.1)
-        if character.Parent and rootPart.Parent then
-            character:PivotTo(lastValidCFrame)
+        if version ~= bindVersion or not S.ReturnByDeath or character ~= LP.Character or humanoid.Health <= 0 then return end
+        if character.Parent and rootPart.Parent and lastValidCFrame then
+            local destination = lastValidCFrame
+            lastValidCFrame = nil
+            character:PivotTo(destination)
             playReturnSound()
         end
     end
@@ -240,13 +228,13 @@ local function bindCharacter(character)
         elseif lastGroundedCFrame then
             lastValidCFrame = lastGroundedCFrame
         else
-            lastValidCFrame = rootPart.CFrame
+            lastValidCFrame = nil
         end
     end)
 end
 
 local function startAbility()
-    getReturnSound()
+    if S.ReturnByDeathSound ~= false then getReturnSound() end
     if not charConn then
         charConn = LP.CharacterAdded:Connect(function(char)
             bindCharacter(char)
@@ -258,6 +246,8 @@ local function startAbility()
 end
 
 local function stopAbility()
+    bindVersion = bindVersion + 1
+    if returnSound then pcall(function() returnSound:Stop(); returnSound:Destroy() end); returnSound = nil end
     if charConn then
         charConn:Disconnect()
         charConn = nil
@@ -355,7 +345,9 @@ local function resetLocalCharacterForEasterEgg()
     end)
 
     -- Fallback in case a game intercepts local Humanoid.Health = 0.
+    local triggerVersion = bindVersion
     task.delay(0.08, function()
+        if not State.uiRunning or not S.ReturnByDeath or triggerVersion ~= bindVersion or char ~= LP.Character then return end
         if not char or not char.Parent or not hum or not hum.Parent or hum.Health <= 0 then
             return
         end
@@ -447,14 +439,17 @@ registerModule("Player", "Return by Death", 160, 50, true, S.ReturnByDeath, func
     S.ReturnByDeath = v
     if v then
         startAbility()
+        startEasterEggListener()
     else
         stopAbility()
+        stopEasterEggListener()
     end
     saveConfig()
 end, function(drawer)
     if addToggleOption then
         addToggleOption(drawer, "Play Ability Sound Cue", S.ReturnByDeathSound ~= false, function(v)
             S.ReturnByDeathSound = v
+            if not v and returnSound then returnSound:Stop() end
             saveConfig()
         end)
     end
@@ -501,8 +496,7 @@ end, function(drawer)
     end
 end, false)
 
-startEasterEggListener()
-
 if S.ReturnByDeath then
+    startEasterEggListener()
     startAbility()
 end

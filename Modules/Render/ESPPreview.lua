@@ -42,6 +42,15 @@ local localPlayer = Players.LocalPlayer
 
 local previewFrame = nil
 local viewport = nil
+local function stylePreviewLight()
+    if not viewport then return end
+    local style = S.PreviewLighting or "Studio"
+    local warm, cool = style == "Sunset", style == "Moonlight"
+    viewport.LightColor = warm and Color3.fromRGB(255, 193, 148) or cool and Color3.fromRGB(154, 203, 255) or Color3.fromRGB(240, 240, 240)
+    viewport.Ambient = warm and Color3.fromRGB(150, 112, 115) or cool and Color3.fromRGB(88, 106, 143) or Color3.fromRGB(180, 180, 180)
+    viewport.LightDirection = warm and Vector3.new(1, -0.4, -1) or Vector3.new(-1, -1, -1)
+end
+
 local previewWorld = nil
 local previewCamera = nil
 local previewCharClone = nil
@@ -52,7 +61,6 @@ local autoSpin = false
 local viewDistance = 7.5
 local viewHeight = 0.2
 local isDraggingOrbit = false
-local dragStartPos = Vector2.zero
 local startOrbitAngle = 0
 
 local espContainer = nil
@@ -79,7 +87,38 @@ local toolRemovedConnection = nil
 local wsChildConnection = nil
 local camChildConnection = nil
 
-local allStyles = {"Full", "Corners", "3D Box", "Brackets", "Tech Hex", "Top-Bottom"}
+-- Frame selection shares style only, never the module enable state.
+local allStyles = VH.boxFrames and VH.boxFrames.preview or {"Follow module", "Full", "Corners", "3D Box", "Brackets", "Tech Hex", "Top-Bottom"}
+local function frameIndex()
+    return table.find(allStyles, S.PreviewFrameStyle) or 1
+end
+
+local function refreshFrameCaption()
+    local index = frameIndex()
+    if hudStyleLabel then
+        hudStyleLabel.Text = index == 1 and ("Linked  /  " .. (S.ESPBoxStyle or "Full")) or ("Preview  /  " .. allStyles[index])
+    end
+    if previewBoxStyleDropdown then previewBoxStyleDropdown.Set(allStyles[index]) end
+end
+
+local function selectFrame(index)
+    local style = allStyles[index] or allStyles[1]
+    S.PreviewFrameStyle = style
+    if index > 1 and S.ESPBoxStyle ~= style then
+        if ESPSync then
+            ESPSync:Set("ESPBoxStyle", style, "ESPPreview")
+        else
+            S.ESPBoxStyle = style
+            saveConfig()
+        end
+    else
+        saveConfig()
+    end
+    refreshFrameCaption()
+end
+VH.followBoxStyle = function()
+    if frameIndex() ~= 1 then selectFrame(1) else refreshFrameCaption() end
+end
 local colorOptions = {"Team Color", "Red", "Green", "Blue", "Yellow", "Cyan", "White"}
 local tracerOrigins = {"Bottom", "Top", "Center", "Mouse"}
 
@@ -237,7 +276,7 @@ local function connectPreviewCharListeners(char)
     appearanceConnection = localPlayer.CharacterAppearanceLoaded:Connect(function()
         task.wait(0.2)
         previewTrackedDirty = true
-        if previewFrame and previewFrame.Visible then
+        if State.uiRunning and S.ESPPreviewActive and char == localPlayer.Character and previewFrame and previewFrame.Visible then
             setupPreviewModel()
         end
     end)
@@ -247,7 +286,7 @@ local function connectPreviewCharListeners(char)
         previewTrackedDirty = true
         if desc:IsA("Humanoid") then
             task.delay(0.1, function()
-                if previewFrame and previewFrame.Visible then
+                if State.uiRunning and S.ESPPreviewActive and char == localPlayer.Character and previewFrame and previewFrame.Visible then
                     setupPreviewModel()
                 end
             end)
@@ -994,20 +1033,33 @@ local function drawUILine(lineFrame, p1, p2, color, thickness)
     lineFrame.Visible = true
 end
 
+-- Reuse the eight existing preview strokes, including when switching presets.
+local function drawLocalFrame(style, x, y, w, h, color)
+    return VH.boxFrames and VH.boxFrames.custom[style]
+        and VH.boxFrames.draw(style, x, y, w, h, color, previewCorners, drawUILine) or false
+end
+
 local function toggleFeatureSync(modName, configKey)
     local newVal = not S[configKey]
-    if ESPSync then
+    local item = UI.moduleButtons and UI.moduleButtons[modName]
+    if item and item.SetActive then
+        item.SetActive(newVal)
+    elseif ESPSync then
         ESPSync:Set(configKey, newVal, "ESPPreviewHUD")
     else
         S[configKey] = newVal
         saveConfig()
     end
-    if UI.moduleButtons and UI.moduleButtons[modName] then
-        pcall(function()
-            UI.moduleButtons[modName].SetActive(newVal)
-        end)
-    end
 end
+
+local function stopPreview()
+    isDraggingOrbit = false
+    RunService:UnbindFromRenderStep("VoidESPPreviewUpdate")
+    connectPreviewCharListeners(nil)
+    if previewFrame then previewFrame.Visible = false end
+    if previewCharClone then previewCharClone:Destroy(); previewCharClone = nil end
+end
+Utils.registerCleanup("PreviewWindow", stopPreview)
 
 local function initESPPreviewUI()
     if previewInitialized and previewFrame and previewFrame.Parent then return end
@@ -1039,12 +1091,13 @@ local function initESPPreviewUI()
     previewFrame.Parent = parentGui
 
     local winCorner = Instance.new("UICorner")
-    winCorner.CornerRadius = UDim.new(0, 8)
+    winCorner.CornerRadius = UDim.new(0, 4)
     winCorner.Parent = previewFrame
+    if UI._attachCarbonBg then UI._attachCarbonBg(previewFrame, 0, 0.15, 0.32, 26) end
 
     local winStroke = Instance.new("UIStroke")
-    winStroke.Color = State.currentThemeColor or Color3.fromRGB(141, 47, 196)
-    winStroke.Thickness = 1.5
+    winStroke.Color = Color3.fromRGB(45, 46, 57)
+    winStroke.Thickness = 1
     winStroke.Parent = previewFrame
 
     local header = Instance.new("Frame")
@@ -1084,40 +1137,27 @@ local function initESPPreviewUI()
     closeBtn.TextColor3 = Color3.fromRGB(180, 180, 180)
     closeBtn.Text = "X"
     closeBtn.Parent = header
-    closeBtn.MouseButton1Click:Connect(function()
-        previewFrame.Visible = false
-        S.ESPPreviewActive = false
-        saveConfig()
+    closeBtn.Activated:Connect(function()
+        local button = UI.moduleButtons["ESP Preview"]
+        if button and button.IsActive() then
+            button.SetActive(false)
+        else
+            S.ESPPreviewActive = false
+            stopPreview()
+            saveConfig()
+        end
     end)
 
-    if UI and UI.registerClampTarget then UI.registerClampTarget(previewFrame) end
-
-    local dragging, dragStart, startPos = false, Vector3.zero, UDim2.new()
-    header.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = true
-            dragStart = input.Position
-            startPos = previewFrame.Position
-            input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End and dragging then
-                    dragging = false
-                    if UI and UI.clampFrameToViewport then UI.clampFrameToViewport(previewFrame, true, 1, 0) end
-                end
-            end)
-        end
-    end)
-    UserInputService.InputChanged:Connect(function(input)
-        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-            local delta = input.Position - dragStart
-            previewFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
-            if UI and UI.clampFrameToViewport then UI.clampFrameToViewport(previewFrame, false, 1, 12) end
-        end
-    end)
-    UserInputService.InputEnded:Connect(function(input)
-        if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
-            dragging = false
-            if UI and UI.clampFrameToViewport then UI.clampFrameToViewport(previewFrame, true, 1, 0) end
-        end
+    UI.registerClampTarget(previewFrame)
+    local origin
+    UI.bindPointer(header, UserInputService, function()
+        origin = previewFrame.Position
+    end, function(_, delta)
+        if not previewFrame.Visible then return end
+        previewFrame.Position = origin + UDim2.fromOffset(delta.X, delta.Y)
+        UI.clampFrameToViewport(previewFrame, false, 1, 12)
+    end, function(cancelled)
+        if not cancelled and previewFrame.Visible then UI.clampFrameToViewport(previewFrame, true, 1, 0) end
     end)
 
     local vpContainer = Instance.new("Frame")
@@ -1131,6 +1171,7 @@ local function initESPPreviewUI()
     local vpCorner = Instance.new("UICorner")
     vpCorner.CornerRadius = UDim.new(0, 6)
     vpCorner.Parent = vpContainer
+    if UI._attachCarbonBg then UI._attachCarbonBg(vpContainer, 0, 0.29, 0.46) end
 
     local vpStroke = Instance.new("UIStroke")
     vpStroke.Color = Color3.fromRGB(40, 40, 52)
@@ -1142,9 +1183,7 @@ local function initESPPreviewUI()
     viewport.BackgroundTransparency = 1
     viewport.BorderSizePixel = 0
     viewport.ClipsDescendants = true
-    viewport.LightColor = Color3.fromRGB(240, 240, 240)
-    viewport.Ambient = Color3.fromRGB(180, 180, 180)
-    viewport.LightDirection = Vector3.new(-1, -1, -1)
+    stylePreviewLight()
     viewport.Parent = vpContainer
 
     previewWorld = Instance.new("WorldModel")
@@ -1274,24 +1313,12 @@ local function initESPPreviewUI()
     distStroke.Thickness = 1
     distStroke.Parent = previewDistText
 
-    viewport.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            isDraggingOrbit = true
-            dragStartPos = input.Position
-            startOrbitAngle = orbitAngle
-        end
-    end)
-    UserInputService.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            isDraggingOrbit = false
-        end
-    end)
-    UserInputService.InputChanged:Connect(function(input)
-        if isDraggingOrbit and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-            local delta = input.Position - dragStartPos
-            orbitAngle = startOrbitAngle + (delta.X * 0.8)
-        end
-    end)
+    UI.bindPointer(viewport, UserInputService, function()
+        isDraggingOrbit = true
+        startOrbitAngle = orbitAngle
+    end, function(_, delta)
+        if isDraggingOrbit then orbitAngle = startOrbitAngle + delta.X * 0.8 end
+    end, function() isDraggingOrbit = false end)
 
     local controlsBar = Instance.new("Frame")
     controlsBar.Size = UDim2.new(1, -16, 0, 104)
@@ -1332,7 +1359,7 @@ local function initESPPreviewUI()
 
         b.MouseEnter:Connect(function() b.BackgroundColor3 = Color3.fromRGB(48, 48, 64) end)
         b.MouseLeave:Connect(function() b.BackgroundColor3 = Color3.fromRGB(32, 32, 42) end)
-        b.MouseButton1Click:Connect(callback)
+        b.Activated:Connect(callback)
         return b
     end
 
@@ -1350,20 +1377,14 @@ local function initESPPreviewUI()
     styleLabel.TextSize = 9
     styleLabel.TextColor3 = Color3.fromRGB(180, 180, 200)
     styleLabel.TextXAlignment = Enum.TextXAlignment.Left
-    styleLabel.Text = "Style: " .. (S.ESPBoxStyle or "Full")
+    styleLabel.Size = UDim2.fromOffset(167, 20)
     styleLabel.Parent = controlsBar
-
-    makeControlBtn("Next Style ►", 188, 26, 92, 20, function()
-        local cur = table.find(allStyles, S.ESPBoxStyle or "Full") or 1
-        local nxt = (cur % #allStyles) + 1
-        local newStyle = allStyles[nxt]
-        if ESPSync then
-            ESPSync:Set("ESPBoxStyle", newStyle, "ESPPreviewHUD")
-        else
-            S.ESPBoxStyle = newStyle
-            saveConfig()
-        end
-        styleLabel.Text = "Style: " .. newStyle
+    refreshFrameCaption()
+    makeControlBtn("‹", 176, 26, 32, 20, function()
+        selectFrame((frameIndex() - 2) % #allStyles + 1)
+    end)
+    makeControlBtn("Next  ›", 212, 26, 68, 20, function()
+        selectFrame(frameIndex() % #allStyles + 1)
     end)
 
     chipRefreshers = {}
@@ -1386,7 +1407,7 @@ local function initESPPreviewUI()
         cStroke.Parent = btn
 
         local function refreshChip()
-            local active = (S[configKey] == true)
+            local active = (S[configKey] == true) or (configKey == "ESPBoxes" and frameIndex() > 1)
             btn.BackgroundColor3 = active and Color3.fromRGB(30, 130, 65) or Color3.fromRGB(34, 34, 44)
             btn.TextColor3 = active and Color3.fromRGB(240, 255, 240) or Color3.fromRGB(160, 160, 175)
             cStroke.Color = active and Color3.fromRGB(65, 215, 110) or Color3.fromRGB(50, 50, 65)
@@ -1395,7 +1416,7 @@ local function initESPPreviewUI()
         table.insert(chipRefreshers, refreshChip)
 
         btn.MouseButton1Click:Connect(function()
-            toggleFeatureSync(modName, configKey)
+            if configKey == "ESPBoxes" and frameIndex() > 1 then selectFrame(1) else toggleFeatureSync(modName, configKey) end
             refreshChip()
         end)
         return btn
@@ -1434,10 +1455,6 @@ local function initESPPreviewUI()
         colorLabel.Text = "Color: " .. newColor
     end)
 
-    setupPreviewModel()
-    if localPlayer.Character then
-        connectPreviewCharListeners(localPlayer.Character)
-    end
 end
 
 local bonesR6 = {
@@ -1452,7 +1469,7 @@ local bonesR15 = {
     {"LowerTorso", "RightUpperLeg"}, {"RightUpperLeg", "RightLowerLeg"}, {"RightLowerLeg", "RightFoot"}
 }
 
-local function updatePreviewRender()
+local function updatePreviewRender(dt)
     if not previewFrame or not previewFrame.Visible or not previewWorld then return end
 
     local realChar = localPlayer.Character
@@ -1466,7 +1483,7 @@ local function updatePreviewRender()
     syncPreviewPose(realChar, previewCharClone)
 
     if autoSpin then
-        orbitAngle = (orbitAngle + 1.2) % 360
+        orbitAngle = (orbitAngle + 72 * math.min(dt or 1/60, 0.1)) % 360
     end
 
     local rad = math.rad(orbitAngle)
@@ -1488,7 +1505,8 @@ local function updatePreviewRender()
         end
     end
 
-    local showBoxes = (S.ESPBoxes == true)
+    local selected = frameIndex()
+    local showBoxes = selected > 1 or S.ESPBoxes == true
     local showSkeleton = (S.SkeletonESP == true)
     local showTracers = (S.ESPTracers == true)
     local showHealth = (S.ESPHealth == true)
@@ -1543,12 +1561,14 @@ local function updatePreviewRender()
         end
     end
 
+    espContainer.Visible = minX < maxX and minY < maxY
+    if not espContainer.Visible then return end
     local boxW = maxX - minX
     local boxH = maxY - minY
     local topLeft = Vector2.new(minX, minY)
     local bottomRight = Vector2.new(maxX, maxY)
 
-    local boxStyle = S.ESPBoxStyle or "Full"
+    local boxStyle = selected > 1 and allStyles[selected] or S.ESPBoxStyle or "Full"
     local isBrackets = (boxStyle == "Bracket" or boxStyle == "Brackets")
     local isTechHex = (boxStyle == "Tech Hex" or boxStyle == "Diamond")
     local showFull = showBoxes and boxStyle == "Full"
@@ -1562,13 +1582,15 @@ local function updatePreviewRender()
     previewBoxFill.Position = UDim2.new(0, minX, 0, minY)
     previewBoxFill.BackgroundColor3 = espCol
     previewBoxFill.BackgroundTransparency = math.clamp(S.ESPTransparency or 0.8, 0, 1)
-    previewBoxFill.Visible = showBoxes and (S.ESPTransparency < 0.99) and (showFull or showCorners or showBracket or showTechHex or showTopBottom)
+    previewBoxFill.Visible = showBoxes and ((S.ESPTransparency or 0.8) < 0.99) and (showFull or showCorners or showBracket or showTechHex or showTopBottom)
 
     previewBoxOutline.Color = espCol
     previewBoxOutline.Thickness = 1.5
     previewBoxOutline.Transparency = (showBoxes and showFull) and 0 or 1
 
-    if showBoxes and showCorners then
+    if showBoxes and drawLocalFrame(boxStyle, minX, minY, boxW, boxH, espCol) then
+        -- All strokes have been updated.
+    elseif showBoxes and showCorners then
         local len = math.clamp(math.min(boxW, boxH) * 0.22, 6, 18)
         local c = previewCorners
         local tr = Vector2.new(bottomRight.X, topLeft.Y)
@@ -1680,6 +1702,10 @@ local function updatePreviewRender()
                 originY = vpSize.Y / 2
             elseif S.TracerOrigin == "Top" then
                 originY = 0
+            elseif S.TracerOrigin == "Mouse" then
+                local cursor = UserInputService:GetMouseLocation() - viewport.AbsolutePosition
+                originX = math.clamp(cursor.X, 0, vpSize.X)
+                originY = math.clamp(cursor.Y, 0, vpSize.Y)
             end
             drawUILine(previewTracer, Vector2.new(originX, originY), rootSP, espCol, 1.5)
         else
@@ -1771,6 +1797,7 @@ local function toggleESPPreview(v)
     saveConfig()
     if v then
         initESPPreviewUI()
+        connectPreviewCharListeners(localPlayer.Character)
         setupPreviewModel()
         if previewFrame then
             previewFrame.Visible = true
@@ -1781,25 +1808,28 @@ local function toggleESPPreview(v)
         end)
         RunService:BindToRenderStep("VoidESPPreviewUpdate", Enum.RenderPriority.Camera.Value + 2, updatePreviewRender)
     else
-        if previewFrame then previewFrame.Visible = false end
-        pcall(function()
-            RunService:UnbindFromRenderStep("VoidESPPreviewUpdate")
-        end)
+        stopPreview()
     end
 end
 
 VH.openESPPreview = function()
-    toggleESPPreview(true)
+    local item = UI.moduleButtons and UI.moduleButtons["ESP Preview"]
+    if item and not item.IsActive() then
+        item.SetActive(true)
+    elseif not previewFrame or not previewFrame.Visible then
+        toggleESPPreview(true)
+    end
 end
 
 if localPlayer then
-    localPlayer.CharacterAdded:Connect(function(newChar)
+    table.insert(S.Connections, localPlayer.CharacterAdded:Connect(function(newChar)
+        if not S.ESPPreviewActive or not State.uiRunning then return end
         connectPreviewCharListeners(newChar)
-        if S.ESPPreviewActive and previewFrame and previewFrame.Visible then
-            task.wait(0.5)
+        task.wait(0.5)
+        if State.uiRunning and S.ESPPreviewActive and localPlayer.Character == newChar and previewFrame and previewFrame.Visible then
             setupPreviewModel()
         end
-    end)
+    end))
 end
 
 registerModule("Render", "ESP Preview", 440, 50, true, S.ESPPreviewActive, function(v)
@@ -1812,16 +1842,16 @@ registerModule("Render", "ESP Preview", 440, 50, true, S.ESPPreviewActive, funct
     toggleESPPreview(v)
 end, function(drawer)
     addButtonOption(drawer, "Open Floating Preview Window", function()
-        toggleESPPreview(true)
+        VH.openESPPreview()
     end)
-    previewBoxStyleDropdown = addDropdownOption(drawer, "Preview Box Style", allStyles, table.find(allStyles, S.ESPBoxStyle) or 1, function(_, opt)
-        if ESPSync then
-            ESPSync:Set("ESPBoxStyle", opt, "ESPPreviewDrawer")
-        else
-            S.ESPBoxStyle = opt
-            saveConfig()
-        end
-        if hudStyleLabel then hudStyleLabel.Text = "Style: " .. opt end
+    local lights = {"Studio", "Sunset", "Moonlight"}
+    addDropdownOption(drawer, "Avatar lighting", lights, table.find(lights, S.PreviewLighting) or 1, function(_, opt)
+        S.PreviewLighting = opt
+        stylePreviewLight()
+        saveConfig()
+    end)
+    previewBoxStyleDropdown = addDropdownOption(drawer, "Preview & box style", allStyles, frameIndex(), function(index)
+        selectFrame(index)
     end)
     previewColorDropdown = addDropdownOption(drawer, "Preview ESP Color", colorOptions, table.find(colorOptions, S.ESPColor) or 1, function(_, opt)
         if ESPSync then
@@ -1859,13 +1889,9 @@ end, function(drawer)
 end, false)
 
 if ESPSync then
-    ESPSync:Register("ESPBoxStyle", function(val, source)
-        if source ~= "ESPPreviewDrawer" and previewBoxStyleDropdown and previewBoxStyleDropdown.Set then
-            previewBoxStyleDropdown.Set(val or "Full")
-        end
-        if hudStyleLabel then
-            hudStyleLabel.Text = "Style: " .. (val or "Full")
-        end
+    ESPSync:Register("ESPBoxStyle", function(_, source)
+        if source ~= "ESPPreview" then S.PreviewFrameStyle = allStyles[1] end
+        refreshFrameCaption()
     end)
 
     ESPSync:Register("ESPColor", function(val, source)

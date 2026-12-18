@@ -1,125 +1,30 @@
 local VH = _G.VoidHub
-local State = VH.State
-local Utils = VH.Utils
-local UI = VH.UI
+local UI, State = VH.UI, VH.State
+local types = Enum.MessageType
 
-local notify = Utils.notify
-local registerModule = UI.registerModule
-
-local addToggleOption = UI.addToggleOption
-local addTextboxOption = UI.addTextboxOption
-local addButtonOption = UI.addButtonOption
-local addScrollFeedOption = UI.addScrollFeedOption
-
-registerModule("Misc", "Console Viewer", 720, 50, false, false, nil, function(drawer)
-    local conFeed = addScrollFeedOption(drawer, 185)
-    State.activeConsoleFeed = conFeed
-
-    local showI, showW, showE = true, true, true
-    local searchFilter = ""
-
-    local function rebuildConsole()
-        conFeed:Clear()
-        local logs = State.consoleLogs or {}
-        local filterLower = searchFilter:lower()
-
-        for _, log in ipairs(logs) do
-            local msg = log.message or ""
-            local mType = log.messageType
-            local col = Color3.fromRGB(220, 220, 220)
-            local prefix = ""
-            local show = false
-
-            if mType == Enum.MessageType.MessageOutput or mType == Enum.MessageType.MessageInfo then
-                if mType == Enum.MessageType.MessageInfo then
-                    col = Color3.fromRGB(80, 180, 240)
-                    prefix = "[INFO] "
-                end
-                show = showI
-            elseif mType == Enum.MessageType.MessageWarning then
-                col = Color3.fromRGB(240, 200, 50)
-                prefix = "[WARN] "
-                show = showW
-            elseif mType == Enum.MessageType.MessageError then
-                col = Color3.fromRGB(240, 70, 70)
-                prefix = "[ERROR] "
-                show = showE
-            end
-
-            if show then
-                local fullText = prefix .. msg
-                if filterLower == "" or fullText:lower():find(filterLower, 1, true) then
-                    conFeed:AddEntry(fullText, col, log.count)
-                end
-            end
-        end
-    end
-
-    addTextboxOption(drawer, "Filter Console Logs", "Search logs...", function(txt)
-        searchFilter = txt or ""
-        rebuildConsole()
-    end)
-
-    addToggleOption(drawer, "Show Prints & Info", showI, function(v)
-        showI = v
-        rebuildConsole()
-    end)
-
-    addToggleOption(drawer, "Show Warnings", showW, function(v)
-        showW = v
-        rebuildConsole()
-    end)
-
-    addToggleOption(drawer, "Show Errors", showE, function(v)
-        showE = v
-        rebuildConsole()
-    end)
-
-    addButtonOption(drawer, "Copy Filtered Logs", function()
-        local text = ""
-        local logs = State.consoleLogs or {}
-        local filterLower = searchFilter:lower()
-
-        for _, log in ipairs(logs) do
-            local msg = log.message or ""
-            local mType = log.messageType
-            local prefix = ""
-            local show = false
-
-            if mType == Enum.MessageType.MessageOutput or mType == Enum.MessageType.MessageInfo then
-                if mType == Enum.MessageType.MessageInfo then prefix = "[INFO] " end
-                show = showI
-            elseif mType == Enum.MessageType.MessageWarning then
-                prefix = "[WARN] "
-                show = showW
-            elseif mType == Enum.MessageType.MessageError then
-                prefix = "[ERROR] "
-                show = showE
-            end
-
-            if show then
-                local fullText = prefix .. msg
-                if filterLower == "" or fullText:lower():find(filterLower, 1, true) then
-                    text = text .. fullText .. (log.count and log.count > 1 and (" (x" .. log.count .. ")\n") or "\n")
-                end
-            end
-        end
-
-        local write = setclipboard or writeclipboard or toclipboard or print
-        local s = pcall(function() write(text) end)
-        if s then
-            notify("Console logs copied to clipboard!", Color3.fromRGB(50, 195, 75))
-        else
-            notify("Clipboard write failed", Color3.fromRGB(218, 38, 38))
-        end
-    end)
-
-    addButtonOption(drawer, "Clear Console Log", function()
+UI.registerModule("Misc", "Console Viewer", 720, 50, false, false, nil, function(drawer)
+    local groups = {
+        [types.MessageOutput] = {"", UI.PALETTE.TextPrimary, "info"},
+        [types.MessageInfo] = {"[INFO] ", Color3.fromRGB(110, 194, 245), "info"},
+        [types.MessageWarning] = {"[WARN] ", Color3.fromRGB(241, 195, 81), "warn"},
+        [types.MessageError] = {"[ERROR] ", Color3.fromRGB(245, 100, 109), "error"}
+    }
+    local visible = {info = true, warn = true, error = true}
+    local feed = UI.historyPanel(drawer, "activeConsoleFeed", function() return State.consoleLogs end, function(log)
+        local group = groups[log.messageType]
+        if group and visible[group[3]] then return group[1] .. log.message, log.color or group[2] end
+    end, function()
         State.consoleLogs = {}
         State.consoleLogsMap = {}
-        conFeed:Clear()
-        notify("Console logs cleared", Color3.fromRGB(240, 200, 50))
-    end)
-
-    rebuildConsole()
-end, true, 396, 446)
+    end, "Filter Console Logs", "Copy Filtered Logs", "Clear Console Log")
+    UI.addSectionHeader(drawer, "Message types")
+    local function option(label, key)
+        UI.addToggleOption(drawer, label, true, function(value)
+            visible[key] = value
+            feed:Clear()
+        end)
+    end
+    option("Show Prints & Info", "info")
+    option("Show Warnings", "warn")
+    option("Show Errors", "error")
+end, true, 396, 470)

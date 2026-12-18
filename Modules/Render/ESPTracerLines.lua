@@ -10,7 +10,7 @@ local addDropdownOption = UI.addDropdownOption
 local saveConfig = VH.Config.saveConfig
 local ESPSync = VH.ESPSync
 
-local tracerOriginOptions = {"Bottom", "Center", "Top"}
+local tracerOriginOptions = {"Bottom", "Top", "Center", "Mouse"}
 local tracerDropdownObj = nil
 
 registerModule("Render", "ESP Tracer Lines", 440, 50, true, S.ESPTracers, function(v)
@@ -40,7 +40,8 @@ if ESPSync then
 
     ESPSync:Register("ESPTracers", function(val, source)
         if source ~= "ESPTracerLines" and UI.moduleButtons and UI.moduleButtons["ESP Tracer Lines"] and UI.moduleButtons["ESP Tracer Lines"].SetActive then
-            UI.moduleButtons["ESP Tracer Lines"].SetActive(val)
+            local item = UI.moduleButtons["ESP Tracer Lines"]
+            if item.SyncActive then item.SyncActive(val) else item.SetActive(val) end
         end
     end)
 end

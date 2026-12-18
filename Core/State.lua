@@ -1,5 +1,6 @@
 local VH = _G.VoidHub or {}
 local State = {}
+State.networkPaused = true
 
 State.playerCards = {}
 State.consoleLogs = {}
@@ -76,7 +77,7 @@ State.S = {
     WalkSpeed = 16, JumpPower = 50, InfJump = false, BHop = false, BHopAutoStrafe = false,
     AirWalk = false, AirWalkVerticalSpeed = 10, NoClip = false, Fly = false, FlySpeed = 60, BlinkDistance = 25,
     BlinkDirection = "Camera Look", BlinkKey = Enum.KeyCode.Unknown,
-    GhostMode = false, GhostCFrame = nil, GhostDummy = nil,
+    GhostMode = false, GhostOpacity = 55, GhostCFrame = nil, GhostDummy = nil,
     ESPBoxes = false, ESPTracers = false, ESPNames = false, ESPHealth = false, ESPDistances = false,
     ESPTeamCheck = false, ESPIgnoreFriends = false, ESPTransparency = 0.8, ESPDistanceColor = false, SkeletonESP = false, Chams = false, ChamsColor = "Team Color", ESPBoxStyle = "Full",
     LineOfSight = false, LineOfSightTeamCheck = false, LineOfSightFriendCheck = false, LineOfSightLength = 30,
@@ -95,10 +96,10 @@ State.S = {
     AntiAFK = false, GhostTeleportToEnd = false,
     GodMode = false, KillAura = false, KillAuraRange = 15, AutoClicker = false, AutoClickerDelay = 2, AutoClickerInterval = 0.1, AutoInteract = false,
     AutoInteractRadius = 15, ToolMagnet = false, AutoJump = false, SavedWaypointCF = nil, AntiFling = false, AntiFlingDistance = 35, AntiFlingAbsorb = true,
-    DisabledModules = {}, DisabledModuleStyle = "Invisible", DisableModeWarningShown = false, SaveConfigBetweenTeleports = false, FlingContinuous = true, WalkFlingSpeed = 32, WallWalk = false, WallWalkKey = Enum.KeyCode.Unknown, WallWalkShowButton = false, MapXrayTransparency = 50, ESPNameFormat = "Both", CameraMaxZoomEnabled = false, UltraInstinctWalkBackward = false, UltraInstinctDetectNPCs = true, UltraInstinctDetectProjectiles = true, UltraInstinctDetectTools = true, ChatHideOnModules = true, ModuleBinds = {}, ClickDeleteModifier = "LeftAlt", SprintKey = Enum.KeyCode.Unknown, AutoClickerKey = Enum.KeyCode.Unknown, KillAuraKey = Enum.KeyCode.Unknown, TriggerbotKey = Enum.KeyCode.Unknown, ClickTeleportKey = Enum.KeyCode.Unknown, ClickDeleteKey = Enum.KeyCode.Unknown, FreecamKey = Enum.KeyCode.Unknown, AirSwimKey = Enum.KeyCode.Unknown, FlyBypassKey = Enum.KeyCode.Unknown, EmoteHubKey = Enum.KeyCode.Comma, AnimPickerKey = Enum.KeyCode.Comma, ModuleDisableMode = false,
+    DisabledModules = {}, DisabledModuleStyle = "Invisible", DisableModeWarningShown = false, SaveConfigBetweenTeleports = false, FlingContinuous = true, WalkFlingSpeed = 32, WallWalk = false, WallWalkKey = Enum.KeyCode.Unknown, WallWalkShowButton = false, MapXrayTransparency = 50, ESPNameFormat = "Both", CameraMaxZoomEnabled = false, UltraInstinctWalkBackward = false, UltraInstinctDetectNPCs = true, UltraInstinctDetectProjectiles = true, UltraInstinctDetectTools = true, ChatHideOnModules = true, ModuleBinds = {}, ClickDeleteModifier = "LeftAlt", SprintKey = Enum.KeyCode.LeftShift, AutoClickerKey = Enum.KeyCode.Unknown, KillAuraKey = Enum.KeyCode.Unknown, TriggerbotKey = Enum.KeyCode.Unknown, ClickTeleportKey = Enum.KeyCode.Unknown, ClickDeleteKey = Enum.KeyCode.Unknown, FreecamKey = Enum.KeyCode.Unknown, AirSwimKey = Enum.KeyCode.Unknown, FlyBypassKey = Enum.KeyCode.Unknown, EmoteHubKey = Enum.KeyCode.Comma, AnimPickerKey = Enum.KeyCode.Comma, ModuleDisableMode = false,
     SkyboxChangerActive = false, SkyboxMode = "All Same", SkyboxAsset = "", SkyboxFPS = 15,
     SkyboxFt = "", SkyboxBk = "", SkyboxLf = "", SkyboxRt = "", SkyboxUp = "", SkyboxDn = "",
-    Climb = false, ClimbSpeed = 25, WallRun = false, FlyBypass = false, FlyBypassVersion = "V2", FlyBypassAutoNoclip = true, FlyBypassShiftBoost = true, InstantRespawn = false,
+    Climb = false, ClimbSpeed = 25, ClimbMantle = true, WallRun = false, FlyBypass = false, FlyBypassVersion = "V2", FlyBypassAutoNoclip = true, FlyBypassShiftBoost = true, InstantRespawn = false,
     PathfindingWalk = false, CustomIdleAnim = false, CustomIdleID = "rbxassetid://507766666",
     JoinLeaveToasts = true, ServerAgeHUD = false,
     HideNametags = false, ShowNamesHideRoblox = true, CustomNametag = false, CustomNametagText = "WeAreSkidding",
@@ -110,11 +111,12 @@ State.S = {
     No3DRender = false, No3DRenderDisableCover = false, No3DRenderCustomCover = "", No3DRenderCapFPS = true, No3DRenderTargetFPS = 15, No3DRenderReduceQuality = true, FPSCap = 144, ClickTeleport = false, SprintEnabled = false, SprintSpeed = 35,
     HeadSitActive = false, HeadSitTargetPlayer = nil, HeadSitHeightOffset = 0, AirSwim = false, AirSwimSpeed = 35, AirSwimCameraRelative = true, HatDropScatter = false,
     ReturnByDeath = false, ReturnByDeathSound = true, ReturnByDeathVolume = 2, ReturnByDeathCustomId = "", ReturnByDeathPresetIdx = 1,
+    NoParticles = false,
     AudioVisualizer = false, AudioVisualizerMode = 1, AudioVisualizerThemeIdx = 1, AudioVisualizerSensitivity = 1.0, AudioVisMusicOnly = true, AudioVisIncludeSFX = false, AudioVisIncludeVoices = false, AudioVisIncludeFootsteps = false, LoadingScreenMode = "Normal",
     ViewportESP = false, ViewportESPKey = Enum.KeyCode.P, ViewportESPSkipTeam = false, ViewportESPAmbient = "Natural", ViewportESPLightColor = "White", ViewportESPOpacity = 100,
-    UIFont = "Gotham", UIScale = 1.0, UIAutoScale = true,
+    UIFont = "RobotoBold", UIScale = 1.0, UIAutoScale = true,
     UISoundEnabled = true, UISoundVolume = 0.45, UITransparencyMode = "Classic", UIStyleChosen = false, PanelCarbonBg = true, CarbonTintEnabled = false, CarbonTintHex = "#FFFFFF", UITextOutlineMode = "Black Outline", ShowMobileToggle = true, ForceMobileToggle = false,
-    TutorialCompleted = false, TutorialLanguage = "EN", UILanguage = "EN", LanguageChosen = false, ShowTutorialOnStart = false,
+    ShowSupportPrompt = true, TutorialCompleted = false, TutorialLanguage = "EN", UILanguage = "EN", LanguageChosen = false, ShowTutorialOnStart = false,
     OptifineZoomEnabled = false, OptifineZoomMode = "Hold Key", OptifineZoomKey = Enum.KeyCode.C, OptifineZoomFOV = 18, OptifineZoomSmoothness = 14, OptifineZoomSmoothCam = true, OptifineZoomScroll = true, OptifineZoomReach = 0,
     MobileFloatingBindsEnabled = false, MobileBindsAutoShow = false, MobileBindsUserOverride = nil, MobileAutoOpenFieldUI = true, MobilePromptRememberMode = "ask", DeltaKeyboardRemembered = false, MobileFloatingRemembered = nil, MobileBindScale = 1.0, MobileBindOpacity = 0.88, MobileOptionOpacity = 0.48, MobileBindLock = false, MobileBindShape = "Pill", MobileBinds = {},
     CheckpointAutoSpawn = false, CheckpointShowMarkers = true, CheckpointsData = nil,
@@ -123,7 +125,7 @@ State.S = {
     RewindActive = false, RewindLength = 60, RewindSpeed = 1, RewindKey = Enum.KeyCode.Unknown, RewindShowButtons = true,
     UltraShadersActive = false, ShaderFollowMapTime = true, ShaderOverrideSky = true, ShaderDynamicExposure = true,
     ShaderDynamicAmbience = true, ShaderSunRays = true, ShaderDOF = true, ShaderMaterialEnhance = true, ShaderAtmoHaze = true,
-    ShaderContrast = 20, ShaderSaturation = 14,
+    ShaderLook = "Classic", ShaderContrast = 20, ShaderSaturation = 14,
     SkyPushActive = false, SkyPushSpeed = 34, SkyPushHeight = 36, SkyPushContinuous = false, SkyPushFollow = true,
     SkyPushShowHUD = false, SkyPushLiftKey = Enum.KeyCode.E, SkyPushProneKey = Enum.KeyCode.X, SkyPushTargetName = "",
     AdonisBypassed = false,
@@ -140,31 +142,32 @@ State.S = {
     NPCESPActive = false, NPCESPMaxDistance = 450, NPCESPGlowCount = 12, NPCESPShowHealth = true,
     ShoulderSit2Active = false, ShoulderSit2TargetName = "", ShoulderSit2Side = "Center",
     VCBoosterActive = false, VCBoosterGain = 3.0,
-    AntiSit = false, GraphicsReducer = false, AutoRejoin = false, MusicPlayerActive = false, RobloxVersion = false, RobloxVersionScaleX = 0, RobloxVersionOffsetX = 18, RobloxVersionScaleY = 1, RobloxVersionOffsetY = -18, NetworkChat = true, NetworkTags = true, ShowNetworkUsersHUD = true, ShowNetworkHeadTags = true, FreecamSpeed = 40, SpectateTPMethod = "Normal TP", SpectateTweenSpeed = 100, TracerOrigin = "Bottom",
+    AntiSit = false, GraphicsReducer = false, AutoRejoin = false, MusicPlayerActive = false, RobloxVersion = false, RobloxVersionScaleX = 0, RobloxVersionOffsetX = 18, RobloxVersionScaleY = 1, RobloxVersionOffsetY = -18, NetworkChat = false, NetworkTags = false, ShowNetworkUsersHUD = true, ShowNetworkHeadTags = true, FreecamSpeed = 40, SpectateTPMethod = "Normal TP", SpectateTweenSpeed = 100, TracerOrigin = "Bottom",
     LagReducePotatoMode = true, LagReduceShadows = true, LagReduceDecals = true, LagReduceParticles = true, LagReduceEffects = true,
     FloatBody = nil, WaterPlat = nil, WaterRaycastParams = nil, TallWalkTrack = nil, TallIdleTrack = nil,
     CustomIdleTrack = nil, TallRunningConn = nil, GodModeConn = nil,
-    OriginalPartTransparencies = {}, OriginalLightingEffects = {}, OriginalFogStart = nil, OriginalFogEnd = nil, LatestFogState = nil, OriginalAtmospheres = {},
+    OriginalLightingEffects = {}, OriginalFogStart = nil, OriginalFogEnd = nil, LatestFogState = nil, OriginalAtmospheres = {},
     Connections = {}, ChatConnections = {}, ESPPool = {}, OverheadPool = {}, AirWalkPlat = nil,
-    LastSafePosition = CFrame.new(0, 50, 0), ChatHistory = {}, FavoriteMaps = {},
+    LastSafePosition = nil, ChatHistory = {}, FavoriteMaps = {},
     FlyKey = Enum.KeyCode.Unknown, NoClipKey = Enum.KeyCode.Unknown, BHopKey = Enum.KeyCode.Unknown,
     InfJumpKey = Enum.KeyCode.Unknown, GhostKey = Enum.KeyCode.Unknown, BlinkKey = Enum.KeyCode.Unknown,
     JumpStrengthKey = Enum.KeyCode.Unknown, WalkFlingKey = Enum.KeyCode.Unknown,
-    ThemeColor = "Galaxy", ThemeGradientStyle = "Linear Gradient", ThemeGradientAngle = "Horizontal (0°)", CustomThemeHex = "#8D2FC4", GalaxyBgStyle = "Deep Space (Black)", GalaxyCustomBgHex = "#080810", TextAnimationStyle = "Static", HUDWatermark = true, HUDCoords = true, HUDArrayList = true, HUDArrayListOutside = true,
+    ThemeColor = "Galaxy", ThemeGradientStyle = "Linear Gradient", ThemeGradientAngle = "Horizontal (0°)", CustomThemeHex = "#8D2FC4", GalaxyBgStyle = "Deep Space (Black)", GalaxyCustomBgHex = "#080810", TextAnimationStyle = "Static", HUDWatermark = true, HUDCoords = true, HUDArrayList = true, HUDArrayListTransparent = false, HUDArrayListOutside = true,
     MacroKey = Enum.KeyCode.Unknown, MacroText = "WeAreSkidding On Top!", UIToggleKey = Enum.KeyCode.RightControl,
-    AimbotHoldMode = "M2", AimbotHoldKey = Enum.KeyCode.Unknown, HUDArrayListX = 10, HUDArrayListY = 70,
+    AimbotHoldMode = "M2", AimbotHoldKey = Enum.KeyCode.Unknown, HUDArrayListX = 12, HUDArrayListY = 140, HUDArrayListManualX = false,
     TriggerbotActive = false, TriggerbotTeamCheck = true, TriggerbotIgnoreFriends = false, TriggerbotDelay = 0.05,
     PanicKey = Enum.KeyCode.End, UserIDGrabKey = Enum.KeyCode.K,
     EulaAccepted = false,
     currentOptionsModule = "",
     OutOfViewIndicators = false, OutOfViewIndicatorRadius = 200, OutOfViewTeamCheck = false, OutOfViewMaxDistance = 300, OutOfViewSize = 10,
-    MinimapActive = false, MinimapKey = Enum.KeyCode.Unknown,
+    RadarActive = false, RadarSize = 320, RadarRange = 150, RadarOpacity = 74,
+    MinimapActive = false, MinimapFPS = 60, MinimapKey = Enum.KeyCode.Unknown,
     AutoplayBotKey = Enum.KeyCode.Unknown,
     FirePromptsFilter = "", FirePromptsDistance = 500,
     FireCDFilter = "", FireCDDistance = 500,
     FireTouchinterestsActive = false, FireTouchFilter = "", FireTouchDistance = 100,
     ESPPreviewActive = false, ESPPreviewKey = Enum.KeyCode.Unknown,
-    PaperDollActive = false, PaperDollViewMode = "Front", PaperDollOnlyMoving = false,
+    PaperDollActive = false, PaperDollLight = "Classic", PaperDollFit = true, PaperDollViewMode = "Front", PaperDollOnlyMoving = false,
     PaperDollScale = 1.0, PaperDollX = 16, PaperDollY = -20, PaperDollKey = Enum.KeyCode.Unknown,
     ConfigSchemaVersion = 5
 }
@@ -228,13 +231,23 @@ end
 
 pcall(function()
     if VH.Services.LP then
+        local watchers = {}
+        local generation = 0
+        function State.releaseHumanoidWatchers()
+            generation += 1
+            for _, conn in ipairs(watchers) do conn:Disconnect() end
+            table.clear(watchers)
+        end
         local function bindHum(char)
-            if not char then return end
+            if not State.uiRunning or not char or char ~= VH.Services.LP.Character then return end
+            State.releaseHumanoidWatchers()
+            local token = generation
             local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 3)
-            if hum then
+            if hum and State.uiRunning and generation == token and char == VH.Services.LP.Character then
                 State.updateGameDefaults(hum)
                 pcall(function()
-                    hum:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
+                    watchers[1] = hum:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
+                        if token ~= generation or not State.uiRunning then return end
                         local S = State.S
                         local isSpeedModified = S and (S.ForceWalkSpeed or S.TallAnim or S.SprintEnabled or S.BHop or S.WalkFling or S.DriftActive)
                         if not isSpeedModified then
@@ -247,7 +260,8 @@ pcall(function()
                             end
                         end
                     end)
-                    hum:GetPropertyChangedSignal("JumpPower"):Connect(function()
+                    watchers[2] = hum:GetPropertyChangedSignal("JumpPower"):Connect(function()
+                        if token ~= generation or not State.uiRunning then return end
                         local S = State.S
                         local isJumpModified = S and (S.ForceJumpPower or S.TallAnim)
                         if not isJumpModified then
@@ -268,7 +282,8 @@ pcall(function()
         if VH.Services.LP.Character then
             task.spawn(bindHum, VH.Services.LP.Character)
         end
-        VH.Services.LP.CharacterAdded:Connect(bindHum)
+        table.insert(State.S.Connections, VH.Services.LP.CharacterAdded:Connect(bindHum))
+        table.insert(State.S.Connections, VH.Services.LP.CharacterRemoving:Connect(State.releaseHumanoidWatchers))
     end
 end)
 

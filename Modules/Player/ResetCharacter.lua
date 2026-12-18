@@ -18,6 +18,11 @@ registerModule("Player", "Reset Character", 160, 50, false, false, function()
     local char = getChar()
     local hum = getHum()
 
+    if not char or not hum or hum.Health <= 0 then
+        notify("Waiting for a living character", Color3.fromRGB(241, 196, 15))
+        return
+    end
+
     local hasGodMode = S.GodMode or S.GodModeConn or (hum and hum.MaxHealth > 99999)
     if hasGodMode then
         pcall(function() Utils.disableGodMode() end)
@@ -40,5 +45,5 @@ registerModule("Player", "Reset Character", 160, 50, false, false, function()
         pcall(function() char:BreakJoints() end)
     end
 
-    notify("Character reset!", Color3.fromRGB(218, 38, 38))
+    notify("Reset requested", Color3.fromRGB(218, 38, 38))
 end)

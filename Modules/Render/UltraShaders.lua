@@ -127,7 +127,9 @@ local function trackCreated(inst)
     return inst
 end
 
+local shaderGeneration = 0
 local function restoreOriginalEnvironment()
+    shaderGeneration = shaderGeneration + 1
     for _, c in ipairs(shaderConns) do
         pcall(function() c:Disconnect() end)
     end
@@ -149,8 +151,8 @@ local function restoreOriginalEnvironment()
     for part, orig in pairs(modifiedParts) do
         pcall(function()
             if part and part.Parent then
-                part.Reflectance = orig.Reflectance
-                part.CastShadow = orig.CastShadow
+                if orig.applied and part.Reflectance == orig.applied then part.Reflectance = orig.Reflectance end
+                Utils.renderLayer(part, "CastShadow", "shader", nil)
             end
         end)
     end
@@ -166,7 +168,7 @@ local function restoreOriginalEnvironment()
             Lighting.ExposureCompensation = savedSnapshot.ExposureCompensation
             Lighting.EnvironmentDiffuseScale = savedSnapshot.EnvironmentDiffuseScale
             Lighting.EnvironmentSpecularScale = savedSnapshot.EnvironmentSpecularScale
-            Lighting.GlobalShadows = savedSnapshot.GlobalShadows
+            Utils.renderLayer(Lighting, "GlobalShadows", "shader", nil)
             Lighting.ShadowSoftness = savedSnapshot.ShadowSoftness
             if savedSnapshot.Technology then
                 Lighting.Technology = savedSnapshot.Technology
@@ -176,8 +178,8 @@ local function restoreOriginalEnvironment()
         for _, entry in ipairs(savedSnapshot.HiddenEffects) do
             pcall(function()
                 if entry.obj then
-                    if entry.wasEnabled ~= nil and entry.obj:IsA("PostEffect") then
-                        entry.obj.Enabled = entry.wasEnabled
+                    if entry.obj:IsA("PostEffect") then
+                        Utils.renderLayer(entry.obj, "Enabled", "shader", nil)
                     elseif entry.obj:IsA("Clouds") then
                         entry.obj.Enabled = entry.wasEnabled
                     elseif entry.parent then
@@ -188,20 +190,31 @@ local function restoreOriginalEnvironment()
         end
 
         if savedSnapshot.Terrain then
-            local terrain = Workspace:FindFirstChildOfClass("Terrain")
+            local terrain = savedSnapshot.Terrain.object
             if terrain then
                 pcall(function()
                     terrain.WaterColor = savedSnapshot.Terrain.WaterColor
-                    terrain.WaterReflectance = savedSnapshot.Terrain.WaterReflectance
+                    Utils.renderLayer(terrain, "WaterReflectance", "shader", nil)
                     terrain.WaterTransparency = savedSnapshot.Terrain.WaterTransparency
-                    terrain.WaterWaveSize = savedSnapshot.Terrain.WaterWaveSize
-                    terrain.WaterWaveSpeed = savedSnapshot.Terrain.WaterWaveSpeed
+                    Utils.renderLayer(terrain, "WaterWaveSize", "shader", nil)
+                    Utils.renderLayer(terrain, "WaterWaveSpeed", "shader", nil)
                 end)
             end
         end
 
         savedSnapshot = nil
     end
+end
+
+local looks = {"Classic", "Golden hour", "Blue hour", "Soft film", "Silver print", "Sea glass", "Dusk"}
+local grades = {
+    {20, 14}, {14, 22, Color3.fromRGB(255, 222, 185)},
+    {18, 4, Color3.fromRGB(182, 210, 255)}, {7, -8, Color3.fromRGB(255, 238, 226)},
+    {26, -100, Color3.fromRGB(241, 247, 255)},
+    {9, 6, Color3.fromRGB(233, 255, 245)}, {22, -12, Color3.fromRGB(225, 215, 255)}
+}
+local function currentLook()
+    return table.find(looks, S.ShaderLook) or 1
 end
 
 local function applyShaders()
@@ -216,21 +229,21 @@ local function applyShaders()
         ExposureCompensation = Lighting.ExposureCompensation,
         EnvironmentDiffuseScale = Lighting.EnvironmentDiffuseScale,
         EnvironmentSpecularScale = Lighting.EnvironmentSpecularScale,
-        GlobalShadows = Lighting.GlobalShadows,
         ShadowSoftness = Lighting.ShadowSoftness,
         HiddenEffects = {},
         Terrain = nil
     }
+    savedSnapshot = snap
     pcall(function() snap.Technology = Lighting.Technology end)
 
     for _, child in ipairs(Lighting:GetChildren()) do
         if child:IsA("PostEffect") then
             table.insert(snap.HiddenEffects, { obj = child, wasEnabled = child.Enabled })
-            child.Enabled = false
+            Utils.renderLayer(child, "Enabled", "shader", false)
         elseif child:IsA("Atmosphere") then
             table.insert(snap.HiddenEffects, { obj = child, parent = child.Parent })
             child.Parent = nil
-        elseif child:IsA("Sky") and (S.ShaderOverrideSky ~= false) then
+        elseif child:IsA("Sky") and S.ShaderOverrideSky ~= false and not S.SkyboxChangerActive then
             table.insert(snap.HiddenEffects, { obj = child, parent = child.Parent })
             child.Parent = nil
         end
@@ -239,6 +252,7 @@ local function applyShaders()
     local Terrain = Workspace:FindFirstChildOfClass("Terrain")
     if Terrain then
         snap.Terrain = {
+            object = Terrain,
             WaterColor = Terrain.WaterColor,
             WaterReflectance = Terrain.WaterReflectance,
             WaterTransparency = Terrain.WaterTransparency,
@@ -253,15 +267,13 @@ local function applyShaders()
         end
     end
 
-    savedSnapshot = snap
-
     pcall(function() Lighting.Technology = Enum.Technology.Future end)
     Lighting.EnvironmentDiffuseScale = 1.0
     Lighting.EnvironmentSpecularScale = 1.0
-    Lighting.GlobalShadows = true
+    Utils.renderLayer(Lighting, "GlobalShadows", "shader", true)
     Lighting.ShadowSoftness = 0.14
 
-    if S.ShaderOverrideSky ~= false then
+    if S.ShaderOverrideSky ~= false and not S.SkyboxChangerActive then
         local sky = trackCreated(Instance.new("Sky"))
         sky.Name = "Mizu_UltraSky"
         sky.SkyboxBk = "rbxassetid://6444884337"
@@ -290,10 +302,10 @@ local function applyShaders()
         cloudsRef = clouds
 
         Terrain.WaterColor = Color3.fromRGB(18, 56, 74)
-        Terrain.WaterReflectance = 1.0
+        Utils.renderLayer(Terrain, "WaterReflectance", "shader", 1.0)
         Terrain.WaterTransparency = 0.86
-        Terrain.WaterWaveSize = 0.16
-        Terrain.WaterWaveSpeed = 11
+        Utils.renderLayer(Terrain, "WaterWaveSize", "shader", 0.16)
+        Utils.renderLayer(Terrain, "WaterWaveSpeed", "shader", 11)
     end
 
     local atmo = trackCreated(Instance.new("Atmosphere"))
@@ -363,7 +375,7 @@ local function applyShaders()
     microBlur.Size = 1.0
     microBlur.Parent = Lighting
 
-    local initialProfile = sampleTimeProfile(Lighting.ClockTime)
+    local initialProfile = sampleTimeProfile(S.ShaderFollowMapTime ~= false and Lighting.ClockTime or 16.5)
     Lighting.Brightness = initialProfile.Brightness
     Lighting.Ambient = initialProfile.Ambient
     Lighting.OutdoorAmbient = initialProfile.OutdoorAmbient
@@ -382,10 +394,17 @@ local function applyShaders()
         if S.ShaderMaterialEnhance == false then return end
         if obj:IsA("BasePart") then
             if not modifiedParts[obj] then
-                modifiedParts[obj] = { Reflectance = obj.Reflectance, CastShadow = obj.CastShadow }
+                modifiedParts[obj] = { Reflectance = obj.Reflectance }
             end
             if obj.Transparency < 0.75 and obj.Size.Magnitude > 1.2 then
-                obj.CastShadow = true
+                local lag = State.lagReducerOriginals
+                if S.GraphicsReducer and S.LagReduceShadows and lag then
+                    local entry = lag.instances[obj] or {}
+                    if entry.CastShadow == nil then entry.CastShadow = obj.CastShadow end
+                    lag.instances[obj] = entry
+                    Utils.renderLayer(obj, "CastShadow", "reducer", false)
+                end
+                Utils.renderLayer(obj, "CastShadow", "shader", true)
             end
             if obj.Material == Enum.Material.SmoothPlastic and obj.Reflectance == 0 then
                 obj.Reflectance = 0.045
@@ -394,14 +413,18 @@ local function applyShaders()
             elseif obj.Material == Enum.Material.Glass then
                 obj.Reflectance = math.max(obj.Reflectance, 0.38)
             end
+            modifiedParts[obj].applied = obj.Reflectance
         end
     end
 
     if S.ShaderMaterialEnhance ~= false then
-        for _, desc in ipairs(Workspace:GetDescendants()) do
-            enhancePartSurface(desc)
-        end
-        table.insert(shaderConns, Workspace.DescendantAdded:Connect(enhancePartSurface))
+        local version = shaderGeneration
+        table.insert(shaderConns, Workspace.DescendantAdded:Connect(function(obj)
+            if version == shaderGeneration then enhancePartSurface(obj) end
+        end))
+        Utils.visitScene(Workspace, function()
+            return version == shaderGeneration and State.uiRunning
+        end, enhancePartSurface)
     end
 
     local rayParams = RaycastParams.new()
@@ -435,7 +458,7 @@ local function applyShaders()
         local camLook = cam.CFrame.LookVector
         local profile = sampleTimeProfile(S.ShaderFollowMapTime ~= false and Lighting.ClockTime or 16.5)
 
-        local clock = Lighting.ClockTime % 24
+        local clock = (S.ShaderFollowMapTime ~= false and Lighting.ClockTime or 16.5) % 24
         local isNight = (clock >= 19.2 or clock < 5.4)
         local lightDir = isNight and Lighting:GetMoonDirection() or Lighting:GetSunDirection()
 
@@ -454,7 +477,7 @@ local function applyShaders()
         local lightAlignment = math.max(0, lightDot) ^ 2.4
 
         if sunRaysRef then
-            sunRaysRef.Enabled = (S.ShaderSunRays ~= false)
+            sunRaysRef.Enabled = S.ShaderSunRays ~= false and not (S.GraphicsReducer and S.LagReduceEffects)
             if sunRaysRef.Enabled then
                 local maxRayBoost = isNight and 0.14 or 0.30
                 local targetSunRays = 0.07 + (lightAlignment * maxRayBoost)
@@ -467,7 +490,7 @@ local function applyShaders()
             atmosphereRef.Glare = profile.AtmoGlare + (lightAlignment * (isNight and 0.20 or 0.42))
         end
 
-        local lerpSpeed = math.clamp(dt * 3.5, 0, 1)
+        local lerpSpeed = S.UIAnimations == false and 1 or 1 - math.exp(-3.5 * dt)
         Lighting.Brightness = Lighting.Brightness + (profile.Brightness - Lighting.Brightness) * lerpSpeed
         Lighting.ColorShift_Top = Lighting.ColorShift_Top:Lerp(profile.ColorShift_Top, lerpSpeed)
         Lighting.ColorShift_Bottom = Lighting.ColorShift_Bottom:Lerp(profile.ColorShift_Bottom, lerpSpeed)
@@ -500,7 +523,9 @@ local function applyShaders()
         end
 
         if filmicColorRef then
-            filmicColorRef.TintColor = filmicColorRef.TintColor:Lerp(profile.FilmicTint, lerpSpeed)
+            local grade = grades[currentLook()]
+            local tint = grade[3] and profile.FilmicTint:Lerp(grade[3], 0.48) or profile.FilmicTint
+            filmicColorRef.TintColor = filmicColorRef.TintColor:Lerp(tint, lerpSpeed)
             filmicColorRef.Contrast = (S.ShaderContrast or 20) / 100
             filmicColorRef.Saturation = (S.ShaderSaturation or 14) / 100
         end
@@ -515,11 +540,13 @@ local function applyShaders()
                 targetExposure = profile.BaseExposure - (lightAlignment * (profile.BaseExposure - (-0.45)))
             end
             currentExposure = currentExposure + (targetExposure - currentExposure) * math.clamp(dt * 4.0, 0, 1)
-            Lighting.ExposureCompensation = currentExposure
+        else
+            currentExposure = initialProfile.BaseExposure
         end
+        Lighting.ExposureCompensation = currentExposure + (S.ShaderExposureOffset or 0) / 100
 
         if lensDofRef then
-            lensDofRef.Enabled = (S.ShaderDOF ~= false)
+            lensDofRef.Enabled = S.ShaderDOF ~= false and not S.NoBlur and not (S.GraphicsReducer and S.LagReduceEffects)
             if lensDofRef.Enabled then
                 local clampedTarget = math.clamp(cachedFocusDist, 12, 180)
                 currentFocusDist = currentFocusDist + (clampedTarget - currentFocusDist) * math.clamp(dt * 6, 0, 1)
@@ -543,6 +570,28 @@ registerModule("Render", "Ultra Shaders", 440, 50, true, S.UltraShadersActive, f
     end
     saveConfig()
 end, function(drawer)
+    UI.addSectionHeader(drawer, "Color grading")
+    local contrast, saturation
+    UI.addDropdownOption(drawer, "Film stock", looks, currentLook(), function(i)
+        S.ShaderLook = looks[i]
+        S.ShaderContrast, S.ShaderSaturation = grades[i][1], grades[i][2]
+        contrast.Set(S.ShaderContrast)
+        saturation.Set(S.ShaderSaturation)
+        saveConfig()
+    end)
+    contrast = addSliderOption(drawer, "Contrast (%)", 0, 60, S.ShaderContrast or 20, function(v)
+        S.ShaderContrast = v
+        saveConfig()
+    end)
+    saturation = addSliderOption(drawer, "Saturation (%)", -100, 60, S.ShaderSaturation or 14, function(v)
+        S.ShaderSaturation = v
+        saveConfig()
+    end)
+    addSliderOption(drawer, "Exposure bias (%)", -100, 100, S.ShaderExposureOffset or 0, function(v)
+        S.ShaderExposureOffset = v
+        saveConfig()
+    end, 0)
+    UI.addSectionHeader(drawer, "Sky & lighting")
     addToggleOption(drawer, "Follow Map ClockTime", S.ShaderFollowMapTime ~= false, function(v) S.ShaderFollowMapTime = v; saveConfig() end)
     addToggleOption(drawer, "Override Skybox", S.ShaderOverrideSky ~= false, function(v)
         S.ShaderOverrideSky = v
@@ -551,10 +600,13 @@ end, function(drawer)
     end)
     addToggleOption(drawer, "Dynamic Auto-Exposure", S.ShaderDynamicExposure ~= false, function(v) S.ShaderDynamicExposure = v; saveConfig() end)
     addToggleOption(drawer, "Dynamic Indoor Ambience", S.ShaderDynamicAmbience ~= false, function(v) S.ShaderDynamicAmbience = v; saveConfig() end)
+    UI.addSectionHeader(drawer, "Lens & surfaces")
     addToggleOption(drawer, "Volumetric God-Rays", S.ShaderSunRays ~= false, function(v) S.ShaderSunRays = v; saveConfig() end)
     addToggleOption(drawer, "Camera Depth of Field", S.ShaderDOF ~= false, function(v) S.ShaderDOF = v; saveConfig() end)
-    addToggleOption(drawer, "Enhance PBR Reflections", S.ShaderMaterialEnhance ~= false, function(v) S.ShaderMaterialEnhance = v; saveConfig() end)
+    addToggleOption(drawer, "Enhance PBR Reflections", S.ShaderMaterialEnhance ~= false, function(v)
+        S.ShaderMaterialEnhance = v
+        if S.UltraShadersActive then applyShaders() end
+        saveConfig()
+    end)
     addToggleOption(drawer, "Atmospheric Haze", S.ShaderAtmoHaze ~= false, function(v) S.ShaderAtmoHaze = v; saveConfig() end)
-    addSliderOption(drawer, "Filmic Contrast (%)", 0, 60, S.ShaderContrast or 20, function(v) S.ShaderContrast = v; saveConfig() end)
-    addSliderOption(drawer, "Filmic Saturation (%)", -20, 60, S.ShaderSaturation or 14, function(v) S.ShaderSaturation = v; saveConfig() end)
 end, false)

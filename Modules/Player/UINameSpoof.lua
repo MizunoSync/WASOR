@@ -153,12 +153,13 @@ local function unhookObject(obj)
     end
 end
 
+-- Never rewrite editable fields such as search queries or unsent messages.
 local function hookObject(obj, myToken)
     if not S.RandomizeUIText or spoofToken ~= myToken then return end
     if watchedObjects[obj] then return end
 
     local okCls, cls = pcall(readClassName, obj)
-    if not okCls or (cls ~= "TextLabel" and cls ~= "TextButton" and cls ~= "TextBox") then
+    if not okCls or (cls ~= "TextLabel" and cls ~= "TextButton") then
         return
     end
     if isInsideWasorGui(obj) then return end
@@ -251,7 +252,7 @@ local function startIncrementalScan(containers, myToken)
                         local okT, isTerr = pcall(isTerrainNode, node)
                         if not (okT and isTerr) then
                             local okC, cls = pcall(readClassName, node)
-                            if okC and (cls == "TextLabel" or cls == "TextButton" or cls == "TextBox") then
+                            if okC and (cls == "TextLabel" or cls == "TextButton") then
                                 hookObject(node, myToken)
                             end
                             local okCh, children = pcall(getChildrenSafe, node)
@@ -315,7 +316,7 @@ local function startSpoofer()
             local addedConn = container.DescendantAdded:Connect(function(desc)
                 if not S.RandomizeUIText or spoofToken ~= myToken then return end
                 local okC, cls = pcall(readClassName, desc)
-                if okC and (cls == "TextLabel" or cls == "TextButton" or cls == "TextBox") then
+                if okC and (cls == "TextLabel" or cls == "TextButton") then
                     hookObject(desc, myToken)
                 end
             end)

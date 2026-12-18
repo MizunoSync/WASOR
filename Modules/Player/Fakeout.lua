@@ -14,9 +14,13 @@ local addButtonOption = UI.addButtonOption
 local saveConfig = VH.Config.saveConfig
 
 local fakeoutActive = false
+local pending
+Utils.registerCleanup("Fakeout", function()
+    if pending then pending() end
+end)
 
 local function runFakeout()
-    if fakeoutActive then return end
+    if fakeoutActive or not State.uiRunning then return end
     local root = getHRP()
     if not root then
         notify("Fakeout: No HumanoidRootPart found!", Color3.fromRGB(218, 38, 38))
@@ -26,9 +30,29 @@ local function runFakeout()
     fakeoutActive = true
     task.spawn(function()
         local savedDestroyHeight = Workspace.FallenPartsDestroyHeight
-        local cam = Services.Camera or Workspace.CurrentCamera
+        local cam = Workspace.CurrentCamera
         local savedCamType = cam and cam.CameraType or Enum.CameraType.Custom
         local savedPos = root.CFrame
+        local function restore()
+            if pending ~= restore then return end
+            pending, fakeoutActive = nil, false
+            pcall(function()
+                if Workspace.FallenPartsDestroyHeight == -math.huge then
+                    Workspace.FallenPartsDestroyHeight = savedDestroyHeight
+                end
+            end)
+            pcall(function()
+                if cam and cam.CameraType == Enum.CameraType.Fixed then cam.CameraType = savedCamType end
+            end)
+            pcall(function()
+                if root.Parent and root == getHRP() then
+                    root.CFrame = savedPos
+                    root.AssemblyLinearVelocity = Vector3.zero
+                    root.AssemblyAngularVelocity = Vector3.zero
+                end
+            end)
+        end
+        pending = restore
 
         pcall(function()
             if cam then cam.CameraType = Enum.CameraType.Fixed end
@@ -38,18 +62,9 @@ local function runFakeout()
 
         task.wait(math.clamp(S.FakeoutDuration or 0.5, 0.15, 2.0))
 
-        pcall(function()
-            local curRoot = getHRP()
-            if curRoot and curRoot.Parent then
-                curRoot.CFrame = savedPos
-                curRoot.AssemblyLinearVelocity = Vector3.zero
-                curRoot.AssemblyAngularVelocity = Vector3.zero
-            end
-            local curCam = Services.Camera or Workspace.CurrentCamera
-            if curCam then curCam.CameraType = savedCamType end
-            Workspace.FallenPartsDestroyHeight = savedDestroyHeight
-        end)
-        fakeoutActive = false
+        if pending ~= restore then return end
+        restore()
+        if not State.uiRunning or root ~= getHRP() then return end
         notify("Fakeout complete!", Color3.fromRGB(50, 195, 75))
     end)
 end

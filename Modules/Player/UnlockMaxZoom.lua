@@ -11,14 +11,22 @@ local registerModule = UI.registerModule
 local addSliderOption = UI.addSliderOption
 local saveConfig = VH.Config.saveConfig
 
+local function restoreZoom()
+    if State.originalMaxZoom ~= nil then
+        LP.CameraMaxZoomDistance = State.originalMaxZoom
+        State.originalMaxZoom = nil
+    end
+end
+Utils.registerCleanup("MaxZoom", restoreZoom)
+
 registerModule("Player", "Unlock Max Zoom", 160, 50, true, S.CameraMaxZoomEnabled, function(v)
     S.CameraMaxZoomEnabled = v
     if v then
-        State.originalMaxZoom = LP.CameraMaxZoomDistance or 128
+        State.originalMaxZoom = State.originalMaxZoom or LP.CameraMaxZoomDistance
         LP.CameraMaxZoomDistance = S.CameraMaxZoom or 100000
         notify("Camera zoom unlocked!", Color3.fromRGB(50, 195, 75))
     else
-        LP.CameraMaxZoomDistance = State.originalMaxZoom or 128
+        restoreZoom()
         notify("Camera zoom set to normal.", Color3.fromRGB(218, 170, 42))
     end
     saveConfig()

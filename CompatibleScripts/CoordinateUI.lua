@@ -157,6 +157,9 @@ else
         Bulk           = Color3.fromRGB(230, 180, 50),
     }
 end
+local Design = VH and VH.UI and VH.UI.Design
+if Design then Design.palette(StudioTheme) end
+
 local ThemeFont = StudioTheme.font or Enum.Font.Gotham
 local ThemeFontSemibold = StudioTheme.fontSemibold or Enum.Font.GothamMedium
 local ThemeFontBold = StudioTheme.fontBold or Enum.Font.GothamBold
@@ -190,7 +193,19 @@ function CTheme.getCarbonAsset()
 	end
 	return nil
 end
+-- Only update text when the outline style or its actual accent changes.
+CTheme.outlineLabels = setmetatable({}, { __mode = "k" })
+function CTheme.refreshOutlines(settings)
+    local mode = (settings and settings.UITextOutlineMode) or "Black Outline"
+    if mode == CTheme.lastOutline and mode ~= "Match Theme" and mode ~= "Match Menu Theme" then return end
+    CTheme.lastOutline = mode
+    for label in pairs(CTheme.outlineLabels) do
+        if label.Parent then CTheme.applyOutline(label) end
+    end
+end
+
 function CTheme.applyOutline(obj)
+    if obj and (obj:IsA("TextLabel") or obj:IsA("TextButton")) then CTheme.outlineLabels[obj] = true end
 	if not StudioTheme.isModern or not obj or (not obj:IsA("TextLabel") and not obj:IsA("TextButton")) then return end
 	local curS = VH and VH.State and VH.State.S
 	local mode = (curS and curS.UITextOutlineMode) or "Black Outline"
@@ -413,8 +428,12 @@ local function makeStudioButton(parent, text, w, h, bg, fg)
 		or (bg == StudioTheme.red and StudioTheme.redHover)
 		or (bg == StudioTheme.green and StudioTheme.greenHover)
 		or StudioTheme.btnHover
-	addDesktopHover(b, defaultBg, hoverBg, fg or StudioTheme.text, fg or StudioTheme.text)
-
+	if Design and StudioTheme.isModern then
+		Design.button(b, defaultBg, hoverBg)
+	else
+		addDesktopHover(b, defaultBg, hoverBg, fg or StudioTheme.text, fg or StudioTheme.text)
+	
+	end
 	return b
 end
 
@@ -467,6 +486,7 @@ titleBar.BackgroundColor3 = StudioTheme.headerBg
 titleBar.BorderSizePixel = StudioTheme.isModern and 0 or 1
 titleBar.BorderColor3 = StudioTheme.border
 titleBar.Parent = panel
+if Design then Design.companion(panel, titleBar, StudioTheme, true) end
 if StudioTheme.isModern then
 	Instance.new("UICorner", titleBar).CornerRadius = UDim.new(0, 8)
 	local tbFill = Instance.new("Frame")
@@ -483,6 +503,7 @@ title.TextColor3 = StudioTheme.text
 title.TextSize = 13
 title.Font = ThemeFontSemibold
 title.TextXAlignment = Enum.TextXAlignment.Left
+title.TextTruncate = Enum.TextTruncate.AtEnd
 title.ZIndex = 2
 title.Parent = titleBar
 
@@ -510,28 +531,45 @@ closeBtn.MouseLeave:Connect(function()
 	closeBtn.TextColor3 = StudioTheme.textMuted
 end)
 
-local dragging = false
-local dragStart, startPos
+-- Standalone copies can run without the WASOR UI module.
+local bindPointer = (VH and VH.UI and VH.UI.bindPointer) or function(handle, service, begin, move, finish)
+    local owner, motion, release, blur
+    local function stop(cancelled)
+        if not owner then return end
+        owner = nil
+        motion:Disconnect()
+        release:Disconnect()
+        blur:Disconnect()
+        if finish then finish(cancelled) end
+    end
+    handle.Destroying:Connect(function() stop(true) end)
+    handle.InputBegan:Connect(function(input)
+        local mouse = input.UserInputType == Enum.UserInputType.MouseButton1
+        if owner or (not mouse and input.UserInputType ~= Enum.UserInputType.Touch) then return end
+        owner = input
+        local origin = input.Position
+        motion = service.InputChanged:Connect(function(nextInput)
+            if owner ~= input then return end
+            if (mouse and nextInput.UserInputType == Enum.UserInputType.MouseMovement)
+                or (not mouse and nextInput == input) then
+                move(nextInput, nextInput.Position - origin)
+            end
+        end)
+        release = service.InputEnded:Connect(function(ended)
+            if owner == input and (ended == input or (mouse and ended.UserInputType == input.UserInputType)) then
+                stop(ended.UserInputState == Enum.UserInputState.Cancel)
+            end
+        end)
+        blur = service.WindowFocusReleased:Connect(function() stop(true) end)
+        begin(input)
+    end)
+end
 
-titleBar.InputBegan:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		dragging = true
-		dragStart = input.Position
-		startPos = panel.Position
-	end
-end)
-
-UserInputService.InputChanged:Connect(function(input)
-	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-		local delta = input.Position - dragStart
-		panel.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
-	end
-end)
-
-UserInputService.InputEnded:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		dragging = false
-	end
+local startPosition
+bindPointer(titleBar, UserInputService, function()
+    startPosition = panel.Position
+end, function(_, delta)
+    panel.Position = startPosition + UDim2.fromOffset(delta.X, delta.Y)
 end)
 
 local content = Instance.new("Frame")
@@ -702,31 +740,14 @@ resizeGrip.Font = ThemeFontBold
 resizeGrip.ZIndex = 3
 resizeGrip.Parent = panel
 
-local resizing = false
-local resizeStartMouse
-local resizeStartSize
-
-resizeGrip.InputBegan:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		resizing = true
-		resizeStartMouse = input.Position
-		resizeStartSize = panel.AbsoluteSize
-	end
-end)
-
-UserInputService.InputChanged:Connect(function(input)
-	if resizing and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-		local delta = input.Position - resizeStartMouse
-		local newW = clamp(resizeStartSize.X + delta.X, MIN_W, MAX_W)
-		local newH = clamp(resizeStartSize.Y + delta.Y, MIN_H, MAX_H)
-		panel.Size = UDim2.new(0, newW, 0, newH)
-	end
-end)
-
-UserInputService.InputEnded:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		resizing = false
-	end
+local startSize
+bindPointer(resizeGrip, UserInputService, function()
+    startSize = Vector2.new(panel.Size.X.Offset, panel.Size.Y.Offset)
+end, function(_, delta)
+    local fit = panel:FindFirstChild("ViewportFit")
+    delta = delta / (fit and fit.Scale or 1)
+    panel.Size = UDim2.fromOffset(clamp(startSize.X + delta.X, MIN_W, MAX_W),
+        clamp(startSize.Y + delta.Y, MIN_H, MAX_H))
 end)
 
 local function getActiveList()
@@ -734,7 +755,8 @@ local function getActiveList()
 end
 
 local function getVisibleCapacity()
-	local usableHeight = math.max(0, listViewport.AbsoluteSize.Y - 8)
+	local fit = panel:FindFirstChild("ViewportFit")
+	local usableHeight = math.max(0, listViewport.AbsoluteSize.Y / (fit and fit.Scale or 1) - 8)
 	return math.max(1, math.floor(usableHeight / (ROW_H + 4)))
 end
 
@@ -1017,52 +1039,34 @@ local function showGui()
 	end
 end
 
+local reopenLayer = Instance.new("ScreenGui")
+reopenLayer.Name = "CoordinateReopenLayer"
+reopenLayer.ResetOnSpawn = false
+reopenLayer.DisplayOrder = screenGui.DisplayOrder
+reopenLayer.Parent = targetGuiParent
+screenGui.Destroying:Connect(function() reopenLayer:Destroy() end)
+
 local function hideGui()
 	screenGui.Enabled = false
 	uiVisible = false
 
 	if isMobile then
 		if not reopenButton or not reopenButton.Parent then
-			reopenButton = makeStudioButton(targetGuiParent, "P", 28, 28, StudioTheme.headerBg, StudioTheme.text)
+			reopenButton = makeStudioButton(reopenLayer, "P", 28, 28, StudioTheme.headerBg, StudioTheme.text)
 			reopenButton.Name = "CoordinateReopenBtn"
 			reopenButton.Size = UDim2.new(0, 28, 0, 28)
 			reopenButton.Position = UDim2.new(1, -34, 1, -34)
 			reopenButton.AnchorPoint = Vector2.new(1, 1)
 			reopenButton.ZIndex = 400
 
-			local startPos, startInput, moved
-			reopenButton.InputBegan:Connect(function(input)
-				if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-					startPos = reopenButton.Position
-					startInput = input.Position
-					moved = false
-
-					local moveConn
-					local endConn
-
-					moveConn = UserInputService.InputChanged:Connect(function(changed)
-						if changed.UserInputType == input.UserInputType then
-							local delta = changed.Position - startInput
-							if delta.Magnitude > 6 then moved = true end
-							reopenButton.Position = UDim2.new(
-								startPos.X.Scale,
-								startPos.X.Offset + delta.X,
-								startPos.Y.Scale,
-								startPos.Y.Offset + delta.Y
-							)
-						end
-					end)
-
-					endConn = UserInputService.InputEnded:Connect(function(ended)
-						if ended.UserInputType == input.UserInputType then
-							moveConn:Disconnect()
-							endConn:Disconnect()
-							if not moved then
-								showGui()
-							end
-						end
-					end)
-				end
+			local startPos, moved
+			bindPointer(reopenButton, UserInputService, function()
+				startPos, moved = reopenButton.Position, false
+			end, function(_, delta)
+				if delta.Magnitude > 6 then moved = true end
+				if moved then reopenButton.Position = startPos + UDim2.fromOffset(delta.X, delta.Y) end
+			end, function(cancelled)
+				if not cancelled and not moved then showGui() end
 			end)
 		else
 			reopenButton.Visible = true
@@ -1112,7 +1116,7 @@ if StudioTheme.isModern then
 					end
 				end
 				if screenGui then
-					for _, d in ipairs(screenGui:GetDescendants()) do CTheme.applyOutline(d) end
+					CTheme.refreshOutlines(curS)
 				end
 			end
 		end
@@ -1120,6 +1124,7 @@ if StudioTheme.isModern then
 end
 
 env._CoordinateGuiCleanup = function()
+	reopenLayer:Destroy()
 	CTheme.running = false
 	for _, conn in ipairs(activeConnections) do
 		pcall(function() conn:Disconnect() end)

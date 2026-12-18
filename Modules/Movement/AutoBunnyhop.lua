@@ -4,7 +4,6 @@ local S = State.S
 local Utils = VH.Utils
 local UI = VH.UI
 
-local getHRP = Utils.getHRP
 local getHum = Utils.getHum
 local registerModule = UI.registerModule
 
@@ -17,8 +16,7 @@ registerModule("Movement", "Auto Bunnyhop", 300, 50, true, S.BHop, function(v)
     if not v then
         local hum = getHum()
         if hum then hum.WalkSpeed = (S.ForceWalkSpeed and S.WalkSpeed) or (State.gameDefaultSpeed or hum.WalkSpeed or 16) end
-        local hrp = getHRP()
-        if hrp then hrp.CustomPhysicalProperties = nil end
+        if State.resetBHopSurface then State.resetBHopSurface() end
     end
     saveConfig()
 end, function(drawer)

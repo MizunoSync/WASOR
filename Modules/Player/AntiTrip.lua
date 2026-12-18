@@ -16,19 +16,22 @@ local TRIP_STATES = {
     Enum.HumanoidStateType.Ragdoll
 }
 
-local antiTripConn = nil
+local antiTripConn, owner
+local saved = {}
+local function restoreStates()
+    if owner and owner.Parent then
+        for st, value in pairs(saved) do owner:SetStateEnabled(st, value) end
+    end
+    table.clear(saved)
+    owner = nil
+end
 
 local function stopAntiTrip()
     if antiTripConn then
         pcall(function() antiTripConn:Disconnect() end)
         antiTripConn = nil
     end
-    local hum = getHum()
-    if hum then
-        for _, st in ipairs(TRIP_STATES) do
-            pcall(function() hum:SetStateEnabled(st, true) end)
-        end
-    end
+    restoreStates()
 end
 
 local function startAntiTrip()
@@ -39,10 +42,17 @@ local function startAntiTrip()
             return
         end
         local hum = getHum()
-        if not hum then return end
-        for _, st in ipairs(TRIP_STATES) do
-            pcall(function() hum:SetStateEnabled(st, false) end)
+        if hum ~= owner then
+            restoreStates()
+            owner = hum
+            if owner then
+                for _, st in ipairs(TRIP_STATES) do
+                    saved[st] = owner:GetStateEnabled(st)
+                    owner:SetStateEnabled(st, false)
+                end
+            end
         end
+        if not hum then return end
         local cur = hum:GetState()
         if cur == Enum.HumanoidStateType.FallingDown or cur == Enum.HumanoidStateType.Ragdoll then
             pcall(function() hum:ChangeState(Enum.HumanoidStateType.GettingUp) end)
