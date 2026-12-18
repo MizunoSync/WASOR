@@ -124,12 +124,36 @@ end
 local function decodeEnumValue(v)
     if type(v) == "table" and v.__type == "EnumItem" then
         local enumType, enumName = tostring(v.Value or ""):match("^Enum%.([^%.]+)%.([^%.]+)$")
-        if enumType and enumName and Enum[enumType] and Enum[enumType][enumName] then
-            return Enum[enumType][enumName], true
+        if enumType and enumName then
+            local ok, item = pcall(function() return Enum[enumType][enumName] end)
+            if ok then return item, true end
         end
         return nil, true
     end
     return v, false
+end
+
+-- Skip runtime handles and bad saved entries without discarding other settings.
+local function applySetting(S, key, value)
+    if key == "FollowTarget" or key == "Connections" then return end
+    local decoded, isEnum = decodeEnumValue(value)
+    if isEnum then
+        if decoded and (S[key] == nil or typeof(S[key]) == "EnumItem") then S[key] = decoded end
+    elseif key == "ModuleBinds" or key == "DisabledModules" then
+        if type(value) == "table" then S[key] = value end
+    elseif type(S[key]) ~= "table" and typeof(S[key]) ~= "EnumItem"
+        and (type(value) == "boolean" or type(value) == "number" or type(value) == "string") then
+        S[key] = value
+    end
+end
+
+local function syncSpectateSettings(S)
+    S.SpectateTPMethod = S.SpectateTPMethod == "Tween TP" and "Tween TP" or "Normal TP"
+    S.SpectateTweenSpeed = math.clamp(tonumber(S.SpectateTweenSpeed) or 100, 25, 300)
+    S.FreecamSpeed = math.clamp(tonumber(S.FreecamSpeed) or 40, 10, 300)
+    S.FollowActive = S.FollowActive == true
+    S.FollowTarget = S.FollowActive and State.currentSpectateTarget or nil
+    if VH.UI and VH.UI.syncSpectateSettings then VH.UI.syncSpectateSettings() end
 end
 
 local function getCurrentGameSessionKey()
@@ -369,16 +393,12 @@ Config.restoreTeleportSession = function()
     if type(sess.stateValues) == "table" then
         for k, v in pairs(sess.stateValues) do
             if not TEMP_SESSION_EXCLUDED_STATE_KEYS[k] and not RESET_TOGGLE_KEY_SET[k] then
-                local decoded, isEnum = decodeEnumValue(v)
-                if isEnum then
-                    if decoded ~= nil then S[k] = decoded end
-                elseif type(decoded) == "boolean" or type(decoded) == "number" or type(decoded) == "string" then
-                    S[k] = decoded
-                end
+                applySetting(S, k, v)
             end
         end
     end
 
+    syncSpectateSettings(S)
     if type(sess.activeModules) == "table" and UI and UI.moduleButtons then
         for _, modName in ipairs(sess.activeModules) do
             if not TEMP_SESSION_EXCLUDED_MODULES[modName] then
@@ -562,14 +582,7 @@ Config.loadConfig = function(isStartupLoad)
             end
             if type(configData) == "table" and State.S then
                 for k, v in pairs(configData) do
-                    if type(v) == "table" and v.__type == "EnumItem" then
-                        local enumType, enumName = tostring(v.Value or ""):match("^Enum%.([^%.]+)%.([^%.]+)$")
-                        if enumType and enumName and Enum[enumType] and Enum[enumType][enumName] then
-                            State.S[k] = Enum[enumType][enumName]
-                        end
-                    else
-                        State.S[k] = v
-                    end
+                    applySetting(State.S, k, v)
                 end
                 if configData.WatermarkLabel == "WASOR v5.2" then State.S.WatermarkLabel = "WASOR v5.5" end
                 if configData.UIFont == "Gotham" and not configData.UIFontChosen then State.S.UIFont = "RobotoBold" end
@@ -593,6 +606,7 @@ Config.loadConfig = function(isStartupLoad)
     end)
 
     local S = State.S or {}
+    syncSpectateSettings(S)
     if State.networkPaused then S.NetworkChat, S.NetworkTags = false, false end
     local oldSprint = S.ModuleBinds and S.ModuleBinds["Sprint Speed Boost"]
     if oldSprint then

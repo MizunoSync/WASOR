@@ -375,20 +375,12 @@ Cleanup.cleanupAll = function()
     end
 
     pcall(function()
-        if State.isFreecam then
-            VH.Utils.disableFreecam()
-            State.mobileFlyUp = false; State.mobileFlyDown = false
-            State.mobileSprintHold = false; State.mobileAimbotHold = false
-            State.mobileClickTpMode = false; State.mobileClickDelMode = false
-        end
-        if State.activeTeleportCleanup then
-            pcall(State.activeTeleportCleanup, false)
-            State.activeTeleportCleanup = nil
-        elseif State.activeTeleportTween then
-            pcall(function() State.activeTeleportTween:Cancel() end)
-            State.activeTeleportTween = nil
-        end
+        if State.isFreecam or State.currentSpectateTarget then VH.Utils.resetCameraToSelf() end
     end)
+    State.mobileFlyUp, State.mobileFlyDown = false, false
+    State.mobileSprintHold, State.mobileAimbotHold = false, false
+    State.mobileClickTpMode, State.mobileClickDelMode = false, false
+    pcall(VH.Utils.cancelTeleportTween)
 
     pcall(function()
         if Services.LP.Character then

@@ -15,6 +15,7 @@ local applyTallAnimations = Utils.applyTallAnimations
 local toggleNoFog = Utils.toggleNoFog or Utils.toggleClearVision
 local toggleClearVision = toggleNoFog
 local Lighting = Services.Lighting
+local Workspace = Services.Workspace
 
 local toggleGraphicsReducer = Utils.toggleGraphicsReducer
 local toggleMapXray = Utils.toggleMapXray
@@ -175,10 +176,6 @@ local function safeHideDrawing(d)
 end
 
 local lastTriggerFire = 0
-local flingAllTarget = State.flingAllTarget
-local flingAllTime = State.flingAllTime
-local lastCameraYaw = State.lastCameraYaw
-local lastAirVelocity = State.lastAirVelocity
 
 local bhopBaseSpeed = 16
 local bhopSpeedCap = 100
@@ -212,23 +209,6 @@ end
 State.resetBHopSurface = resetBHopSurface
 Utils.registerCleanup("BHopSurface", resetBHopSurface)
 local bhopSlipProps
-
-local function getNextFlingAllTarget(currentTarget)
-    local candidates = {}
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= LP and p.Character then
-            local hrp = p.Character:FindFirstChild("HumanoidRootPart") or p.Character:FindFirstChild("Torso") or p.Character.PrimaryPart
-            local hum = p.Character:FindFirstChildOfClass("Humanoid")
-            if hrp and hum and hum.Health > 0 then table.insert(candidates, p) end
-        end
-    end
-    if #candidates == 0 then return nil end
-    local currentIndex = 0
-    if currentTarget then for idx, p in ipairs(candidates) do if p == currentTarget then currentIndex = idx; break end end end
-    local nextIndex = currentIndex + 1
-    if nextIndex > #candidates then nextIndex = 1 end
-    return candidates[nextIndex]
-end
 
 local function getBoundingBox(char)
     return Utils.getBoundingBox(char)
@@ -867,7 +847,7 @@ do
         local ok, seconds = pcall(function() return Players.LocalPlayer:GetNetworkPing() end)
         local ping = ok and type(seconds) == "number" and seconds > 0 and seconds < math.huge
             and (tostring(math.floor(seconds * 1000 + 0.5)) .. " ms") or "—"
-        if UI.HUDLabel then UI.HUDLabel.Text = string.format("FPS: %d | PING: %s", fps, ping:gsub(" ms", "ms")) end
+        if UI.HUDLabel then UI.HUDLabel.Text = string.format("FPS: %d | PING: %s", fps, (ping:gsub(" ms", "ms"))) end
         local age = math.floor(workspace.DistributedGameTime)
         if S.ServerAgeHUD and hudServerAge then
             hudServerAge.Text = string.format("Server Age: %dh %02dm %02ds", math.floor(age / 3600), math.floor(age / 60) % 60, age % 60)
@@ -978,8 +958,8 @@ local function getNextFlingAllTarget(currentTarget)
 end
 
 local lastCameraYaw = nil
-local lastAirVelocity = nil
 
+local lastSpectateUpdate, lastSpectateTarget = 0, nil
 table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
     if not State.uiRunning then return end
     pcall(function()
@@ -1017,7 +997,7 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
     if S.NoRecoil and myHum then pcall(function() myHum.CameraOffset = Vector3.zero end) end
     if S.Fly then pcall(updateFlyVelocity) end
 
-    if S.InstantRespawn and myHum and myHum.Health <= 0 then Utils.requestRespawnOnce(myHum) end
+    if S.InstantRespawn and myHum and myHum.Health <= 0 and Utils.requestRespawnOnce then Utils.requestRespawnOnce(myHum) end
 
     if S.FlyBypass and (S.FlyBypassVersion == "V1") and myHum and myHRP then
         myHum.PlatformStand = true
@@ -1258,7 +1238,7 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
     end)
 
     pcall(function()
-        if S.FollowActive and S.FollowTarget then
+        if S.FollowActive and S.FollowTarget and S.FollowTarget == State.currentSpectateTarget and not State.activeTeleportTween then
             local tgtHRP = S.FollowTarget.Character and (S.FollowTarget.Character:FindFirstChild("HumanoidRootPart") or S.FollowTarget.Character:FindFirstChild("Torso") or S.FollowTarget.Character.PrimaryPart)
             if tgtHRP then teleportToHRP(tgtHRP) end
         end
@@ -1379,6 +1359,8 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
 
     pcall(function()
         local targetPlayer = State.currentSpectateTarget
+        if targetPlayer == lastSpectateTarget and (not targetPlayer or os.clock() - lastSpectateUpdate < 0.15) then return end
+        lastSpectateTarget, lastSpectateUpdate = targetPlayer, os.clock()
         if targetPlayer then
             if not targetPlayer.Parent then
                 if Utils.resetCameraToSelf then Utils.resetCameraToSelf() end
@@ -1399,7 +1381,8 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
                 end
                 specTeamRow:SetValue(teamName)
             end
-        elseif not State.isFreecam then
+        else
+            specNameRow:SetColor(Color3.new(1, 1, 1))
             specNameRow:SetValue("--"); specHpRow:SetValue("--"); specTeamRow:SetValue("--")
         end
     end)
@@ -1563,7 +1546,7 @@ table.insert(S.Connections, RunService.Stepped:Connect(function()
     local menuNoclip = (S.NoClip == true) and not S.DriftActive
     local isFlingActive = (S.WalkFling == true or S.FlingActive == true or S.FlingAllActive == true)
     local flingNoclip = isFlingActive and (S.FlingNoclip ~= false) and not S.DriftActive
-    local isNoclipping = menuNoclip or flingNoclip
+    local isNoclipping = menuNoclip or flingNoclip or State.activeTeleportTween ~= nil
 
     if isNoclipping then
         if char then
@@ -1579,7 +1562,7 @@ table.insert(S.Connections, RunService.Stepped:Connect(function()
         wasNoclipping = true
     elseif wasNoclipping then
         local otherNoclipHolding = (S.FlyBypass and S.FlyBypassVersion ~= "V1" and S.FlyBypassAutoNoclip ~= false)
-            or S.HeadSitActive or State.activeTeleportTween ~= nil
+            or S.HeadSitActive
         if not otherNoclipHolding then releaseCollisions() end
     end
 end))
@@ -2020,7 +2003,15 @@ table.insert(S.Connections, UserInputService.JumpRequest:Connect(function()
     if S.AirWalk and S.AirWalkPlat then S.AirWalkPlat:Destroy(); S.AirWalkPlat = nil end
 end))
 
+local bhopJumpConn
+local function disconnectJump()
+    if bhopJumpConn then bhopJumpConn:Disconnect(); bhopJumpConn = nil end
+end
+Utils.registerCleanup("LocalJumpListener", disconnectJump)
 table.insert(S.Connections, LP.CharacterRemoving:Connect(function()
+    disconnectJump()
+    if Utils.cancelSpectateTeleport then Utils.cancelSpectateTeleport() end
+    if State.isFreecam then Utils.disableFreecam() end
     if S.AirWalkPlat then S.AirWalkPlat:Destroy(); S.AirWalkPlat = nil end
     if S.FloatBody then S.FloatBody:Destroy(); S.FloatBody = nil end
     if S.WaterPlat then S.WaterPlat:Destroy(); S.WaterPlat = nil end
@@ -2053,7 +2044,7 @@ local function onCharSpawn(char)
         hum.WalkSpeed = (S.ForceWalkSpeed and S.WalkSpeed) or gDefSpeed
         hum.JumpPower = (S.ForceJumpPower and S.JumpPower) or gDefJumpPower
 
-        local bhopJumpConn
+        disconnectJump()
         bhopJumpConn = hum.Jumping:Connect(function()
             if not S.BHop or not State.uiRunning or char ~= LP.Character then return end
             local chosenBoost = bhopWeightedJumpBoosts[math.random(1, #bhopWeightedJumpBoosts)]
@@ -2078,7 +2069,6 @@ local function onCharSpawn(char)
                 end
             end
         end)
-        table.insert(S.Connections, bhopJumpConn)
     end
     if S.Fly then
         task.wait(0.1)
@@ -2100,37 +2090,50 @@ end
 if LP.Character then task.spawn(onCharSpawn, LP.Character) end
 table.insert(S.Connections, LP.CharacterAdded:Connect(onCharSpawn))
 
+local playerHooks = {}
+local function unhookPlayer(p)
+    local hooks = playerHooks[p]
+    if not hooks then return end
+    playerHooks[p] = nil
+    for _, connection in pairs(hooks) do connection:Disconnect() end
+end
+Utils.registerCleanup("PlayerCharacterEvents", function()
+    for p in pairs(playerHooks) do unhookPlayer(p) end
+end)
+
 local function hookPlayerCharacter(p)
-    if p == LP or (LP and p.UserId and LP.UserId and p.UserId == LP.UserId) then return end
+    if p == LP or playerHooks[p] then return end
+    local hooks = {}
+    playerHooks[p] = hooks
+    local function clearDeath()
+        if hooks.died then hooks.died:Disconnect(); hooks.died = nil end
+    end
     local function setupChar(char)
-        if not char then return end
+        clearDeath()
         task.spawn(function()
             local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 3)
-            if hum then
-                table.insert(S.Connections, hum.Died:Connect(function()
-                    hideESP(p)
-                    destroyESP(p)
-                end))
+            if not hum or not State.uiRunning or playerHooks[p] ~= hooks or p.Character ~= char or not char.Parent then return end
+            if State.currentSpectateTarget == p and not State.isFreecam then
+                Utils.spectatePlayer(p)
             end
+            hooks.died = hum.Died:Connect(function()
+                hideESP(p)
+                destroyESP(p)
+            end)
         end)
     end
-    pcall(function()
-        table.insert(S.Connections, p.CharacterRemoving:Connect(function()
-            hideESP(p)
-            destroyESP(p)
-            if VH.Utils and VH.Utils.removeOverhead then
-                pcall(VH.Utils.removeOverhead, p)
-            end
-        end))
-        table.insert(S.Connections, p.CharacterAdded:Connect(function(char)
-            hideESP(p)
-            destroyESP(p)
-            setupChar(char)
-        end))
-        if p.Character then
-            setupChar(p.Character)
-        end
+    hooks.removing = p.CharacterRemoving:Connect(function()
+        clearDeath()
+        hideESP(p)
+        destroyESP(p)
+        if Utils.removeOverhead then pcall(Utils.removeOverhead, p) end
     end)
+    hooks.added = p.CharacterAdded:Connect(function(char)
+        hideESP(p)
+        destroyESP(p)
+        setupChar(char)
+    end)
+    if p.Character then setupChar(p.Character) end
 end
 
 for _, p in ipairs(Players:GetPlayers()) do
@@ -2151,6 +2154,7 @@ table.insert(S.Connections, Players.PlayerRemoving:Connect(function(p)
         end)
         return
     end
+    unhookPlayer(p)
     if S.JoinLeaveToasts then notify(p.DisplayName .. " left the server.", Color3.fromRGB(218, 38, 38), p.UserId) end
     pcall(function()
         hideESP(p)

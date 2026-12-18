@@ -150,7 +150,7 @@ State.S = {
     Connections = {}, ChatConnections = {}, ESPPool = {}, OverheadPool = {}, AirWalkPlat = nil,
     LastSafePosition = nil, ChatHistory = {}, FavoriteMaps = {},
     FlyKey = Enum.KeyCode.Unknown, NoClipKey = Enum.KeyCode.Unknown, BHopKey = Enum.KeyCode.Unknown,
-    InfJumpKey = Enum.KeyCode.Unknown, GhostKey = Enum.KeyCode.Unknown, BlinkKey = Enum.KeyCode.Unknown,
+    InfJumpKey = Enum.KeyCode.Unknown, GhostKey = Enum.KeyCode.Unknown,
     JumpStrengthKey = Enum.KeyCode.Unknown, WalkFlingKey = Enum.KeyCode.Unknown,
     ThemeColor = "Galaxy", ThemeGradientStyle = "Linear Gradient", ThemeGradientAngle = "Horizontal (0°)", CustomThemeHex = "#8D2FC4", GalaxyBgStyle = "Deep Space (Black)", GalaxyCustomBgHex = "#080810", TextAnimationStyle = "Static", HUDWatermark = true, HUDCoords = true, HUDArrayList = true, HUDArrayListTransparent = false, HUDArrayListOutside = true,
     MacroKey = Enum.KeyCode.Unknown, MacroText = "WeAreSkidding On Top!", UIToggleKey = Enum.KeyCode.RightControl,

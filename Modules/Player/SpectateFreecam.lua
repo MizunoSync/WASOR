@@ -13,7 +13,6 @@ local notify = Utils.notify
 local registerModule = UI.registerModule
 
 local addToggleOption = UI.addToggleOption
-local addDropdownOption = UI.addDropdownOption
 local addSliderOption = UI.addSliderOption
 local addButtonOption = UI.addButtonOption
 local addInfoRowOption = UI.addInfoRowOption
@@ -29,69 +28,127 @@ local disableFreecam = Utils.disableFreecam
 
 local spectateStatsLabels = State.spectateStatsLabels
 
-local pending
+local pending, movingTarget, cancelRow, followToggle
+local function showCancel(visible)
+    if cancelRow and cancelRow.Parent then cancelRow.Visible = visible end
+end
+
 local function cancelPending()
     local job = pending
     pending = nil
     if job and job.thread then pcall(task.cancel, job.thread) end
+    showCancel(false)
 end
-Utils.registerCleanup("SpectateTeleport", cancelPending)
+local function cancelTeleport()
+    cancelPending()
+    movingTarget = nil
+    if Utils.cancelTeleportTween then
+        Utils.cancelTeleportTween()
+    elseif State.activeTeleportCleanup then
+        State.activeTeleportCleanup(false)
+    end
+end
+Utils.cancelSpectateTeleport = cancelTeleport
+Utils.registerCleanup("SpectateTeleport", cancelTeleport)
+
+local function stopFollow()
+    if not S.FollowActive then return end
+    S.FollowActive, S.FollowTarget = false, nil
+    if followToggle then followToggle.Set(false) end
+    saveConfig()
+end
+
+-- Both freecam shortcuts move directly to the camera, keeping freecam open.
+Utils.teleportToCamera = function()
+    local camera = Services.Camera
+    if not camera or not getHRP() then
+        notify("Camera or character unavailable", Color3.fromRGB(218, 38, 38))
+        return
+    end
+    cancelTeleport()
+    stopFollow()
+    if teleportToCFrame(camera.CFrame, "Normal TP") then
+        notify("Teleported character to camera position!", Color3.fromRGB(50, 195, 75))
+    end
+end
 
 local function loadedRoot(char)
-    if not char or not char:IsDescendantOf(workspace) then return end
+    if not char or not char:IsDescendantOf(workspace) then return nil end
     local root = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso") or char.PrimaryPart
     if root and root:IsA("BasePart") and root:IsDescendantOf(char) then return root end
+    return nil
 end
 
 local function readPivot(char)
-    if not char then return end
+    if not char then return nil end
     local ok, cf = pcall(char.GetPivot, char)
     if ok and cf and cf.Position.Magnitude > 0.01 and cf.Position.Magnitude < math.huge then
         return cf
     end
+    return nil
 end
 
 local function requestTeleport(player, label, suffix)
     if pending and pending.target == player then return end
-    cancelPending()
+    cancelTeleport()
     local source = LP.Character
     if not source or not getHRP() then
         notify("Self root part not found!", Color3.fromRGB(218, 38, 38))
         return
     end
+    local method = S.SpectateTPMethod == "Tween TP" and "Tween TP" or "Normal TP"
     local function move(cf)
         if player.Parent ~= Players or LP.Character ~= source or not getHRP() then return end
-        local method = S.SpectateTPMethod or "Normal TP"
-        if teleportToCFrame(cf + Vector3.new(0, 3, 0), method, S.SpectateTweenSpeed or 100) then
+        stopFollow()
+        if State.isFreecam and method == "Tween TP" then disableFreecam() end
+        movingTarget = method == "Tween TP" and player or nil
+        showCancel(movingTarget ~= nil)
+        if teleportToCFrame(cf + Vector3.new(0, 3, 0), method, S.SpectateTweenSpeed, function()
+            movingTarget = nil
+            showCancel(false)
+        end) then
             local action = method == "Tween TP" and "Tweening to " or "Teleported to "
             notify(action .. label .. player.DisplayName .. (suffix or ""), Color3.fromRGB(50, 195, 75))
+        else
+            movingTarget = nil
+            showCancel(false)
+            notify("Teleport unavailable", Color3.fromRGB(218, 38, 38))
         end
     end
     local root = loadedRoot(player.Character)
-    if root then return move(root.CFrame) end
+    if root then
+        move(root.CFrame)
+        return
+    end
 
     local job = {target = player}
     pending = job
+    showCancel(true)
     job.thread = task.defer(function()
         local deadline = os.clock() + 3
         local requested = false
         while pending == job do
             if not State.uiRunning or player.Parent ~= Players or LP.Character ~= source then
                 pending = nil
+                showCancel(false)
                 return
             end
             local char = player.Character
             local part = loadedRoot(char)
             if part then
                 pending = nil
-                return move(part.CFrame)
+                showCancel(false)
+                move(part.CFrame)
+                return
             end
             local remaining = deadline - os.clock()
             if remaining <= 0 then
                 pending = nil
+                showCancel(false)
                 local pivot = readPivot(char)
                 if pivot and char:IsDescendantOf(workspace) and char:FindFirstChildWhichIsA("BasePart") then
-                    return move(pivot)
+                    move(pivot)
+                    return
                 end
                 notify("Target character not loaded", Color3.fromRGB(218, 38, 38))
                 return
@@ -117,15 +174,57 @@ registerModule("Player", "Spectate & Freecam", 160, 50, false, false, nil, funct
     spectateStatsLabels.hp = rHp.Label
     spectateStatsLabels.team = rTeam.Label
 
-    addDropdownOption(drawer, "Teleport Method", { "Normal TP", "Tween TP" }, (S.SpectateTPMethod == "Tween TP") and 2 or 1, function(idx, opt)
-        S.SpectateTPMethod = opt
-        saveConfig()
-    end)
-
-    addSliderOption(drawer, "Tween TP Speed", 25, 300, S.SpectateTweenSpeed or 100, function(v)
+    -- Keep both methods visible, even on small screens or with an old saved method.
+    S.SpectateTPMethod = S.SpectateTPMethod == "Tween TP" and "Tween TP" or "Normal TP"
+    S.SpectateTweenSpeed = math.clamp(tonumber(S.SpectateTweenSpeed) or 100, 25, 300)
+    local selector = addCustomFrameOption(drawer, 40)
+    selector.Name = "TeleportMethod"
+    local buttons = {}
+    local speed = addSliderOption(drawer, "Tween TP Speed", 25, 300, S.SpectateTweenSpeed, function(v)
         S.SpectateTweenSpeed = v
         saveConfig()
     end)
+    local function paintMethod()
+        if speed.Row then speed.Row.Visible = S.SpectateTPMethod == "Tween TP" end
+        for name, control in pairs(buttons) do
+            local selected = S.SpectateTPMethod == name
+            control.mark.Visible = selected
+            control.button.BackgroundColor3 = selected and Color3.fromRGB(54, 47, 85) or Color3.fromRGB(32, 35, 47)
+            control.button.TextColor3 = selected and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(196, 201, 219)
+        end
+    end
+    for index, name in ipairs({"Normal TP", "Tween TP"}) do
+        local button = Instance.new("TextButton")
+        button.Name = name
+        button.Text = name
+        button.Size = UDim2.new(0.5, -6, 1, -4)
+        button.Position = UDim2.new((index - 1) * 0.5, index == 1 and 4 or 2, 0, 2)
+        button.Font = Enum.Font.GothamBold
+        button.TextSize = 12
+        button.BorderSizePixel = 0
+        button.Parent = selector
+        Instance.new("UICorner", button).CornerRadius = UDim.new(0, 6)
+        local mark = Instance.new("Frame")
+        mark.Name = "Selected"
+        mark.BackgroundColor3 = Color3.fromRGB(185, 156, 255)
+        mark.BorderSizePixel = 0
+        mark.Size = UDim2.new(1, -20, 0, 3)
+        mark.Position = UDim2.new(0, 10, 1, -4)
+        mark.Parent = button
+        Instance.new("UICorner", mark).CornerRadius = UDim.new(1, 0)
+        buttons[name] = {button = button, mark = mark}
+        button.Activated:Connect(function()
+            if S.SpectateTPMethod == name then return end
+            cancelTeleport()
+            S.SpectateTPMethod = name
+            paintMethod()
+            UI.playSound("click")
+            saveConfig()
+        end)
+    end
+    paintMethod()
+    cancelRow = addButtonOption(drawer, "Cancel Teleport", cancelTeleport).Row
+    showCancel(false)
 
     local freecamToggle = addToggleOption(drawer, "Freecam Mode [Scriptable]", State.isFreecam or false, function(v)
         if v then
@@ -140,28 +239,20 @@ registerModule("Player", "Spectate & Freecam", 160, 50, false, false, nil, funct
         end
     end
 
-    addSliderOption(drawer, "Freecam Speed", 10, 300, S.FreecamSpeed or 60, function(v)
+    local freecamSpeed = addSliderOption(drawer, "Freecam Speed", 10, 300, S.FreecamSpeed or 60, function(v)
         S.FreecamSpeed = v
         saveConfig()
     end)
 
-    addButtonOption(drawer, "Teleport Character to Freecam", function()
-        cancelPending()
-        local hrp = getHRP()
-        if hrp and Services.Camera then
-            hrp.CFrame = Services.Camera.CFrame
-            notify("Teleported character to camera position!", Color3.fromRGB(50, 195, 75))
-        end
-    end)
+    addButtonOption(drawer, "Teleport Character to Freecam", Utils.teleportToCamera)
 
     addButtonOption(drawer, "Reset Camera to Character", function()
-        cancelPending()
+        cancelTeleport()
         resetCameraToSelf()
         notify("Camera reset to local character", Color3.fromRGB(50, 195, 75))
     end)
 
     addButtonOption(drawer, "Teleport to Nearest Player", function()
-        cancelPending()
         local myHRP = getHRP()
         if not myHRP then notify("Self root part not found!", Color3.fromRGB(218, 38, 38)); return end
         local nearest, shortestDist = nil, math.huge
@@ -193,16 +284,24 @@ registerModule("Player", "Spectate & Freecam", 160, 50, false, false, nil, funct
         if #list > 0 then
             requestTeleport(list[math.random(1, #list)], "random: ")
         else
-            cancelPending()
             notify("No alternative player found to teleport to", Color3.fromRGB(218, 38, 38))
         end
     end)
 
-    addToggleOption(drawer, "Auto Follow Target", S.FollowActive, function(v)
+    followToggle = addToggleOption(drawer, "Auto Follow Target", S.FollowActive, function(v)
+        if v then cancelTeleport() end
         S.FollowActive = v
-        S.FollowTarget = State.currentSpectateTarget
+        S.FollowTarget = v and State.currentSpectateTarget or nil
         saveConfig()
     end)
+
+    UI.syncSpectateSettings = function()
+        cancelTeleport()
+        paintMethod()
+        speed.Set(S.SpectateTweenSpeed)
+        freecamSpeed.Set(S.FreecamSpeed)
+        followToggle.Set(S.FollowActive)
+    end
 
     local frame = addCustomFrameOption(drawer, 240)
 
@@ -249,136 +348,169 @@ registerModule("Player", "Spectate & Freecam", 160, 50, false, false, nil, funct
     layout.SortOrder = Enum.SortOrder.LayoutOrder
     layout.Parent = scroll
 
-    local function renderPlayers()
-        for _, child in ipairs(scroll:GetChildren()) do
-            if child:IsA("Frame") then child:Destroy() end
+    local cards = {}
+    local empty = Instance.new("TextLabel")
+    empty.Size = UDim2.new(1, -4, 0, 36)
+    empty.BackgroundTransparency = 1
+    empty.TextColor3 = Color3.fromRGB(173, 179, 201)
+    empty.Font = Enum.Font.GothamMedium
+    empty.TextSize = 11
+    empty.Parent = scroll
+
+    local function createCard(p)
+        local card = Instance.new("Frame")
+        card.Size = UDim2.new(1, -2, 0, 36)
+        card.BorderSizePixel = 0
+        card.Parent = scroll
+        Instance.new("UICorner", card).CornerRadius = UDim.new(0, 4)
+
+        local cStroke = Instance.new("UIStroke")
+        cStroke.Thickness = 1
+        cStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        cStroke.Parent = card
+
+        local pThumb = Instance.new("ImageLabel")
+        pThumb.Size = UDim2.new(0, 28, 0, 28)
+        pThumb.Position = UDim2.new(0, 4, 0.5, -14)
+        pThumb.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
+        pThumb.BorderSizePixel = 0
+        pThumb.Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(p.UserId) .. "&w=150&h=150"
+        pThumb.ScaleType = Enum.ScaleType.Fit
+        pThumb.Parent = card
+        Instance.new("UICorner", pThumb).CornerRadius = UDim.new(0, 4)
+
+        local info = Instance.new("Frame")
+        info.Size = UDim2.new(1, -140, 1, 0)
+        info.Position = UDim2.new(0, 36, 0, 0)
+        info.BackgroundTransparency = 1
+        info.BorderSizePixel = 0
+        info.Parent = card
+
+        local nameL = Instance.new("TextLabel")
+        nameL.Size = UDim2.new(1, 0, 0, 14)
+        nameL.Position = UDim2.new(0, 0, 0, 4)
+        nameL.BackgroundTransparency = 1
+        nameL.Font = Enum.Font.GothamBold
+        nameL.TextSize = 10
+        nameL.TextColor3 = Color3.fromRGB(240, 240, 245)
+        nameL.TextXAlignment = Enum.TextXAlignment.Left
+        nameL.TextTruncate = Enum.TextTruncate.AtEnd
+        nameL.Text = p.DisplayName
+        nameL.Parent = info
+
+        local userL = Instance.new("TextLabel")
+        userL.Size = UDim2.new(1, 0, 0, 12)
+        userL.Position = UDim2.new(0, 0, 0, 18)
+        userL.BackgroundTransparency = 1
+        userL.Font = Enum.Font.Gotham
+        userL.TextSize = 8
+        userL.TextXAlignment = Enum.TextXAlignment.Left
+        userL.TextTruncate = Enum.TextTruncate.AtEnd
+        userL.Text = "@" .. p.Name
+        userL.Parent = info
+
+        local tp = Instance.new("TextButton")
+        tp.Size = UDim2.new(0, 32, 0, 22)
+        tp.Position = UDim2.new(1, -88, 0.5, -11)
+        tp.BackgroundColor3 = Color3.fromRGB(46, 204, 113)
+        tp.BorderSizePixel = 0
+        tp.Font = Enum.Font.GothamBold
+        tp.TextSize = 9
+        tp.TextColor3 = Color3.fromRGB(255, 255, 255)
+        tp.Text = "TP"
+        tp.Parent = card
+        Instance.new("UICorner", tp).CornerRadius = UDim.new(0, 4)
+
+        tp.Activated:Connect(function()
+            requestTeleport(p, "")
+        end)
+
+        local view = Instance.new("TextButton")
+        view.Size = UDim2.new(0, 50, 0, 22)
+        view.Position = UDim2.new(1, -52, 0.5, -11)
+        view.BorderSizePixel = 0
+        view.Font = Enum.Font.GothamBold
+        view.TextSize = 9
+        view.TextColor3 = Color3.fromRGB(255, 255, 255)
+        view.Parent = card
+        Instance.new("UICorner", view).CornerRadius = UDim.new(0, 4)
+
+        view.Activated:Connect(function()
+            if State.currentSpectateTarget == p then
+                spectatePlayer(nil)
+            else
+                spectatePlayer(p)
+            end
+        end)
+        return {
+            card = card, stroke = cStroke, username = userL, view = view,
+            search = (p.DisplayName .. " @" .. p.Name):lower(),
+        }
+    end
+
+    local function filterCards()
+        local query = box.Text:lower():match("^%s*(.-)%s*$")
+        local any = false
+        for _, item in pairs(cards) do
+            local visible = query == "" or item.search:find(query, 1, true) ~= nil
+            item.card.Visible = visible
+            any = any or visible
         end
+        empty.Text = query == "" and "No other players" or "No matching players"
+        empty.Visible = not any
+    end
 
-        local filter = box.Text:lower()
-        for _, p in ipairs(Players:GetPlayers()) do
-            if p ~= LP then
-                local formatted = p.DisplayName .. " @" .. p.Name
-                if filter == "" or formatted:lower():find(filter, 1, true) then
-                    local isViewing = (State.currentSpectateTarget == p)
-
-                    local card = Instance.new("Frame")
-                    card.Size = UDim2.new(1, -2, 0, 36)
-                    card.BackgroundColor3 = isViewing and Color3.fromRGB(36, 36, 48) or Color3.fromRGB(24, 24, 28)
-                    card.BorderSizePixel = 0
-                    card.Parent = scroll
-                    Instance.new("UICorner", card).CornerRadius = UDim.new(0, 4)
-
-                    local cStroke = Instance.new("UIStroke")
-                    cStroke.Color = isViewing and (State.currentThemeColor or Color3.fromRGB(141, 47, 196)) or Color3.fromRGB(38, 38, 46)
-                    cStroke.Thickness = 1
-                    cStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-                    cStroke.Parent = card
-
-                    local pThumb = Instance.new("ImageLabel")
-                    pThumb.Size = UDim2.new(0, 28, 0, 28)
-                    pThumb.Position = UDim2.new(0, 4, 0.5, -14)
-                    pThumb.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
-                    pThumb.BorderSizePixel = 0
-                    pThumb.Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(p.UserId) .. "&w=150&h=150"
-                    pThumb.ScaleType = Enum.ScaleType.Fit
-                    pThumb.Parent = card
-                    Instance.new("UICorner", pThumb).CornerRadius = UDim.new(0, 4)
-
-                    local info = Instance.new("Frame")
-                    info.Size = UDim2.new(1, -140, 1, 0)
-                    info.Position = UDim2.new(0, 36, 0, 0)
-                    info.BackgroundTransparency = 1
-                    info.BorderSizePixel = 0
-                    info.Parent = card
-
-                    local nameL = Instance.new("TextLabel")
-                    nameL.Size = UDim2.new(1, 0, 0, 14)
-                    nameL.Position = UDim2.new(0, 0, 0, 4)
-                    nameL.BackgroundTransparency = 1
-                    nameL.Font = Enum.Font.GothamBold
-                    nameL.TextSize = 10
-                    nameL.TextColor3 = Color3.fromRGB(240, 240, 245)
-                    nameL.TextXAlignment = Enum.TextXAlignment.Left
-                    nameL.TextTruncate = Enum.TextTruncate.AtEnd
-                    nameL.Text = p.DisplayName
-                    nameL.Parent = info
-
-                    local userL = Instance.new("TextLabel")
-                    userL.Size = UDim2.new(1, 0, 0, 12)
-                    userL.Position = UDim2.new(0, 0, 0, 18)
-                    userL.BackgroundTransparency = 1
-                    userL.Font = Enum.Font.Gotham
-                    userL.TextSize = 8
-                    userL.TextColor3 = isViewing and (State.currentThemeColor or Color3.fromRGB(141, 47, 196)) or Color3.fromRGB(150, 150, 160)
-                    userL.TextXAlignment = Enum.TextXAlignment.Left
-                    userL.TextTruncate = Enum.TextTruncate.AtEnd
-                    userL.Text = "@" .. p.Name
-                    userL.Parent = info
-
-                    local tp = Instance.new("TextButton")
-                    tp.Size = UDim2.new(0, 32, 0, 22)
-                    tp.Position = UDim2.new(1, -88, 0.5, -11)
-                    tp.BackgroundColor3 = Color3.fromRGB(46, 204, 113)
-                    tp.BorderSizePixel = 0
-                    tp.Font = Enum.Font.GothamBold
-                    tp.TextSize = 9
-                    tp.TextColor3 = Color3.fromRGB(255, 255, 255)
-                    tp.Text = "TP"
-                    tp.Parent = card
-                    Instance.new("UICorner", tp).CornerRadius = UDim.new(0, 4)
-
-                    tp.Activated:Connect(function()
-                        requestTeleport(p, "")
-                    end)
-
-                    local view = Instance.new("TextButton")
-                    view.Size = UDim2.new(0, 50, 0, 22)
-                    view.Position = UDim2.new(1, -52, 0.5, -11)
-                    view.BackgroundColor3 = isViewing and Color3.fromRGB(218, 38, 38) or Color3.fromRGB(45, 45, 54)
-                    view.BorderSizePixel = 0
-                    view.Font = Enum.Font.GothamBold
-                    view.TextSize = 9
-                    view.TextColor3 = Color3.fromRGB(255, 255, 255)
-                    view.Text = isViewing and "UNVIEW" or "VIEW"
-                    view.Parent = card
-                    Instance.new("UICorner", view).CornerRadius = UDim.new(0, 4)
-
-                    view.Activated:Connect(function()
-                        if State.currentSpectateTarget == p then
-                            spectatePlayer(nil)
-                        else
-                            spectatePlayer(p)
-                        end
-                        renderPlayers()
-                    end)
-                end
+    local function renderPlayers()
+        if not box.Parent or not State.uiRunning then return end
+        local accent = State.currentThemeColor or Color3.fromRGB(141, 47, 196)
+        for p, item in pairs(cards) do
+            local selected = p == State.currentSpectateTarget
+            if item.selected ~= selected then
+                item.selected = selected
+                item.card.BackgroundColor3 = selected and Color3.fromRGB(36, 36, 48) or Color3.fromRGB(24, 24, 28)
+                item.stroke.Color = selected and accent or Color3.fromRGB(38, 38, 46)
+                item.username.TextColor3 = selected and accent or Color3.fromRGB(150, 150, 160)
+                item.view.BackgroundColor3 = selected and Color3.fromRGB(218, 38, 38) or Color3.fromRGB(45, 45, 54)
+                item.view.Text = selected and "UNVIEW" or "VIEW"
             end
         end
     end
 
     UI.refreshSpectateSelector = renderPlayers
-    local revision = 0
     box:GetPropertyChangedSignal("Text"):Connect(function()
-        revision = revision + 1
-        local current = revision
-        task.delay(0.12, function()
-            if current == revision and box.Parent then renderPlayers() end
-        end)
+        scroll.CanvasPosition = Vector2.zero
+        filterCards()
     end)
 
-    local addedCon = Players.PlayerAdded:Connect(renderPlayers)
-    local removedCon = Players.PlayerRemoving:Connect(function(p)
-        if pending and pending.target == p then cancelPending() end
-        if State.currentSpectateTarget == p then
-            spectatePlayer(nil)
-        end
+    local function addPlayer(p)
+        if p ~= LP and not cards[p] then cards[p] = createCard(p) end
+    end
+    local addedCon = Players.PlayerAdded:Connect(function(p)
+        addPlayer(p)
         renderPlayers()
+        filterCards()
     end)
+    local removedCon = Players.PlayerRemoving:Connect(function(p)
+        if (pending and pending.target == p) or movingTarget == p then cancelTeleport() end
+        if State.currentSpectateTarget == p then spectatePlayer(nil) end
+        if cards[p] then
+            cards[p].card:Destroy()
+            cards[p] = nil
+        end
+        filterCards()
+    end)
+    for _, p in ipairs(Players:GetPlayers()) do addPlayer(p) end
+    filterCards()
 
     box.Destroying:Connect(function()
-        cancelPending()
+        cancelTeleport()
         addedCon:Disconnect(); removedCon:Disconnect()
-        if UI.refreshSpectateSelector == renderPlayers then UI.refreshSpectateSelector = nil end
+        if UI.refreshSpectateSelector == renderPlayers then
+            UI.refreshSpectateSelector, UI.syncFreecamToggle, UI.syncSpectateSettings = nil, nil, nil
+            spectateStatsLabels.name, spectateStatsLabels.hp, spectateStatsLabels.team = nil, nil, nil
+            cancelRow, followToggle = nil, nil
+        end
+        table.clear(cards)
     end)
     table.insert(S.Connections, addedCon)
     table.insert(S.Connections, removedCon)

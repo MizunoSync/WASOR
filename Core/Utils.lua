@@ -1834,6 +1834,16 @@ Utils.checkFriendship = function(userId)
     friendshipCache[userId] = isFr; return isFr
 end
 
+Utils.cancelTeleportTween = function()
+    local cleanup, tween = State.activeTeleportCleanup, State.activeTeleportTween
+    if cleanup then
+        cleanup(false)
+    elseif tween then
+        State.activeTeleportTween = nil
+        pcall(function() tween:Cancel() end)
+    end
+end
+
 Utils.tweenTeleport = function(targetCFrame, speed, callback)
     local myChar = Services.LP.Character
     local myHRP = Utils.getHRP()
@@ -1846,14 +1856,13 @@ Utils.tweenTeleport = function(targetCFrame, speed, callback)
     local tpSpeed = math.max(tonumber(speed) or 100, 10)
     local duration = math.clamp(distance / tpSpeed, 0.1, 15)
 
-    if State.activeTeleportCleanup then
-        pcall(State.activeTeleportCleanup, false)
-        State.activeTeleportCleanup = nil
-    elseif State.activeTeleportTween then
-        pcall(function() State.activeTeleportTween:Cancel() end)
-        State.activeTeleportTween = nil
-    end
-
+    Utils.cancelTeleportTween()
+    local tweenInfo = TweenInfo.new(duration, Enum.EasingStyle.Linear, Enum.EasingDirection.Out)
+    local ok, tween = pcall(function()
+        return TweenService:Create(myHRP, tweenInfo, { CFrame = targetCFrame })
+    end)
+    if not ok or not tween then return false end
+    local anchored = myHRP.Anchored
     local bv = Instance.new("BodyVelocity")
     bv.Name = "WASOR_TweenTP_BV"
     bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
@@ -1864,11 +1873,8 @@ Utils.tweenTeleport = function(targetCFrame, speed, callback)
     myHRP.AssemblyLinearVelocity = Vector3.zero
     myHRP.AssemblyAngularVelocity = Vector3.zero
 
-    local tweenInfo = TweenInfo.new(duration, Enum.EasingStyle.Linear, Enum.EasingDirection.Out)
-    local tween = TweenService:Create(myHRP, tweenInfo, { CFrame = targetCFrame })
     State.activeTeleportTween = tween
 
-    local noclipConn = nil
     local completedConn = nil
     local cleaned = false
 
@@ -1885,32 +1891,16 @@ Utils.tweenTeleport = function(targetCFrame, speed, callback)
             pcall(function() completedConn:Disconnect() end)
             completedConn = nil
         end
-        if noclipConn then
-            pcall(function() noclipConn:Disconnect() end)
-            noclipConn = nil
-        end
-        pcall(function() tween:Cancel() end)
-        if bv and bv.Parent then
+        if not success then pcall(function() tween:Cancel() end) end
+        if bv then
             pcall(function() bv:Destroy() end)
             bv = nil
         end
         pcall(function()
             if myHRP and myHRP.Parent then
-                myHRP.Anchored = false
+                myHRP.Anchored = anchored
                 myHRP.AssemblyLinearVelocity = Vector3.zero
                 myHRP.AssemblyAngularVelocity = Vector3.zero
-            end
-            if myHum and myHum.Parent then
-                myHum.PlatformStand = false
-                myHum.Sit = false
-                pcall(function()
-                    myHum:ChangeState(Enum.HumanoidStateType.GettingUp)
-                    task.defer(function()
-                        if myHum and myHum.Parent then
-                            myHum:ChangeState(Enum.HumanoidStateType.Running)
-                        end
-                    end)
-                end)
             end
         end)
         if callback then pcall(callback, success == true) end
@@ -1918,25 +1908,15 @@ Utils.tweenTeleport = function(targetCFrame, speed, callback)
 
     State.activeTeleportCleanup = cleanup
 
-    noclipConn = Services.RunService.Stepped:Connect(function()
-        if not State.activeTeleportTween or State.activeTeleportTween ~= tween then
-            if noclipConn then noclipConn:Disconnect(); noclipConn = nil end
-            return
-        end
-        if myChar and myChar.Parent then
-            for _, part in ipairs(myChar:GetDescendants()) do
-                if part:IsA("BasePart") then
-                    part.CanCollide = false
-                end
-            end
-        end
-    end)
-
+    -- Runtime owns the collision snapshot and restores it after the last movement ends.
     completedConn = tween.Completed:Connect(function(playbackState)
         cleanup(playbackState == Enum.PlaybackState.Completed)
     end)
 
-    tween:Play()
+    if not pcall(function() tween:Play() end) then
+        cleanup(false)
+        return false
+    end
     return true
 end
 
@@ -1946,6 +1926,7 @@ Utils.teleportToCFrame = function(targetCFrame, method, speed, callback)
     end
     local myChar = Services.LP.Character; local myHRP = Utils.getHRP(); local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
     if myHRP and targetCFrame then
+        Utils.cancelTeleportTween()
         if myHum then myHum.Sit = false end
         myHRP.CFrame = targetCFrame
         myHRP.AssemblyLinearVelocity = Vector3.zero
@@ -1966,6 +1947,7 @@ Utils.spectatePlayer = function(target)
         Utils.disableFreecam()
     end
     State.currentSpectateTarget = target
+    State.S.FollowTarget = State.S.FollowActive and target or nil
     local CoreGui = (type(gethui) == "function" and gethui()) or Services.CoreGui or (Services.LP and Services.LP:FindFirstChild("PlayerGui"))
     local oldHud = CoreGui and CoreGui:FindFirstChild("WasorSpectateHud")
     if oldHud then oldHud:Destroy() end
@@ -2111,16 +2093,21 @@ Utils.spectatePlayer = function(target)
         if myHum then cam.CameraSubject = myHum end
     end
     State.currentSpectateTarget = nil
+    State.S.FollowTarget = nil
     if VH.UI and VH.UI.refreshSpectateSelector then
         task.defer(VH.UI.refreshSpectateSelector)
     end
 end
 
-Utils.resetCameraToSelf = function() Utils.spectatePlayer(nil) end
+Utils.resetCameraToSelf = function()
+    if State.isFreecam then Utils.disableFreecam() end
+    Utils.spectatePlayer(nil)
+end
 
 Utils.enableFreecam = function()
     local S = State.S
     if State.isFreecam then return end
+    if Utils.cancelSpectateTeleport then Utils.cancelSpectateTeleport() end
     if State.currentSpectateTarget then
         Utils.spectatePlayer(nil)
     end
@@ -2218,11 +2205,10 @@ Utils.enableFreecam = function()
     Instance.new("UICorner", tpBtn).CornerRadius = UDim.new(0, 4)
 
     tpBtn.Activated:Connect(function()
-        local myRoot = Utils.getHRP()
-        local curCam = Services.Workspace.CurrentCamera or Services.Camera
-        if myRoot and curCam then
-            myRoot.CFrame = curCam.CFrame
-            Utils.notify("Teleported character to camera position!", Color3.fromRGB(46, 204, 113))
+        if Utils.teleportToCamera then
+            Utils.teleportToCamera()
+        elseif Services.Camera then
+            Utils.teleportToCFrame(Services.Camera.CFrame, "Normal TP")
         end
     end)
 

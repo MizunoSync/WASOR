@@ -269,7 +269,7 @@ local function isReturnByDeathPhrase(rawText)
     end
     local cleaned = rawText:gsub("<[^>]+>", "")
     cleaned = cleaned:gsub("^%s+", ""):gsub("%s+$", ""):gsub("%s+", " ")
-    cleaned = cleaned:gsub("[%.%!%?]+$", ""):gsub("%s+$", "")
+    cleaned = cleaned:gsub("[.!?]+$", ""):gsub("%s+$", "")
     return string.lower(cleaned) == "return by death"
 end
 

@@ -2851,6 +2851,7 @@ UI.addSliderOption = function(parent, name, min, max, defaultVal, callback, defa
     end)
 
     return {
+        Row = row,
         Set = function(val)
             local pct = math.clamp((val - min) / math.max(1e-6, (max - min)), 0, 1)
             slideFill.Size = UDim2.new(pct, 0, 1, 0)

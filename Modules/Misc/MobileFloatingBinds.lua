@@ -516,7 +516,7 @@ local function syncAllMobileOptionControls()
     if dockPcCtrl and dockPcCtrl.Set then dockPcCtrl.Set(S.ShowMobileDockOnPC == true) end
     if UI._syncShowMobileDockToggles then pcall(UI._syncShowMobileDockToggles, S.ShowMobileDockOnPC == true) end
     if UI.updateMobileBarBtn then pcall(UI.updateMobileBarBtn) end
-    if updatePromptStatusDisplay then pcall(updatePromptStatusDisplay) end
+    if UI._syncMobilePromptStatus then pcall(UI._syncMobilePromptStatus) end
 end
 UI._syncMobileAllControls = syncAllMobileOptionControls
 
@@ -1937,7 +1937,7 @@ local function createMobileDockAndSheet()
     shClose.Activated:Connect(function() setSheetOpen(false) end)
 
     do
-        local panel, origin = sheetPanel
+        local panel, origin = sheetPanel, nil
         UI.bindPointer(shHeader, UserInputService, function()
             origin = panel.Position
         end, function(_, delta)
@@ -2103,7 +2103,7 @@ local function createMobileDockAndSheet()
     end
 
     do
-        local bar, origin = dockBar
+        local bar, origin = dockBar, nil
         UI.bindPointer(bar, UserInputService, function()
             origin = bar.Position
             dockDragSuppressClick = false

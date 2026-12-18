@@ -3275,7 +3275,7 @@ local function loadNextOfflineBatch(count)
     if not pendingOfflineUsers or #pendingOfflineUsers == 0 then return end
     if renderedOfflineIndex >= #pendingOfflineUsers then return end
     isRenderingOfflineBatch = true
-    local batchSize = count or OFFLINE_CHUNK_SIZE
+    local batchSize = count or 30
     local stopIndex = math.min(renderedOfflineIndex + batchSize, #pendingOfflineUsers)
     for i = renderedOfflineIndex + 1, stopIndex do
         createUserRow(pendingOfflineUsers[i], false)

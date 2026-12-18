@@ -930,7 +930,7 @@ local function _BaseCamera()
 		self.currentSubjectDistance = math.clamp(DEFAULT_DISTANCE, LocalPlayer.CameraMinZoomDistance, LocalPlayer.CameraMaxZoomDistance)
 		self.inFirstPerson = false
 		self.inMouseLockedMode = false
-		self.wallWalkActive = START_ENABLED
+		self.wallWalkActive = false
 		self.portraitMode = false
 		self.isSmallTouchScreen = false
 		self.resetCameraAngle = false
@@ -2255,7 +2255,7 @@ local function _CameraModule()
 		self.UpVector = UNIT_Y
 		self.UpCFrame = IDENTITYCF
 		self.smoothedFocusPos = nil
-		self.wallWalkActive = START_ENABLED
+		self.wallWalkActive = false
 
 		if not UserInputService.TouchEnabled then
 			self.activeMouseLockController = MouseLockController.new()

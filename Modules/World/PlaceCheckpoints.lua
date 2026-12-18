@@ -574,11 +574,11 @@ local function buildWindow()
                     teleportToCheckpoint(cp, false)
                 end)
                 makeRowBtn(nil, "edit", -148, 30, isEditing and getAccent() or Color3.fromRGB(48, 86, 152), function()
-                    editingCheckpointId = isEditing and nil or cp.id
+                    editingCheckpointId = if isEditing then nil else cp.id
                     refreshUI()
                 end)
                 makeRowBtn(isAuto and "★" or "☆", nil, -114, 30, isAuto and Color3.fromRGB(205, 148, 36) or Color3.fromRGB(40, 44, 60), function()
-                    bucket.autoSpawnId = isAuto and nil or cp.id
+                    bucket.autoSpawnId = if isAuto then nil else cp.id
                     if saveCheckpoints then pcall(saveCheckpoints) end
                     rebuildWorldMarkers()
                     refreshUI()

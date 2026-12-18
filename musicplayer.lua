@@ -1436,7 +1436,7 @@ function Lyrics.parseTrackIdentity(songObj)
     local versionTags = Lyrics.getVersionTags(rawTitle)
 
     local stripped = Lyrics.stripTitleNoise(rawTitle)
-    local dashArtist, dashTitle = stripped:match("^(.-)%s+[%-%–%—]%s+(.+)$")
+    local dashArtist, dashTitle = stripped:gsub("–", "-"):gsub("—", "-"):match("^(.-)%s+%-%s+(.+)$")
 
     local title = stripped
     local artist = ""
@@ -7126,7 +7126,7 @@ local function tryMatchOnSpotify(ytTitle)
         return nil
     end
 
-    local dashArtist, dashTitle = cleanQuery:match("^(.-)%s+[%-%–%—]%s+(.+)$")
+    local dashArtist, dashTitle = cleanQuery:gsub("–", "-"):gsub("—", "-"):match("^(.-)%s+%-%s+(.+)$")
     local expectedTitle = cleanQuery
     local expectedArtist = nil
     if dashArtist and dashTitle and #dashArtist >= 2 and #dashTitle >= 2 then

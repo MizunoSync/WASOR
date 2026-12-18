@@ -177,37 +177,31 @@ _G.VoidHub.readMusicPlayer = function()
     return readfile("WASOR/musicplayer.lua")
 end
 
-local function runFile(path)
+local function executeFile(path)
     if readfile and isfile and loadstring then
         local fullPath = "WASOR/" .. path .. ".lua"
-        if isfile(fullPath) then
-            local code = readfile(fullPath)
-            local func, parseErr = loadstring(code, fullPath)
-            if func then
-                local errTrace = nil
-                local success, execErr = xpcall(func, function(e)
-                    errTrace = debug.traceback(tostring(e), 2)
-                    return e
-                end)
-                if not success then
-                    logInitCrash("Executing " .. fullPath, execErr, errTrace)
-                end
-            else
-                logInitCrash("Parsing " .. fullPath, parseErr, debug.traceback())
-            end
-        else
-            warn("[WASOR Loader] File not found: " .. fullPath)
-        end
-    else
-        local target = script
-        for segment in path:gmatch("[^/]+") do
-            target = target:FindFirstChild(segment)
-            if not target then break end
-        end
-        if target and target:IsA("ModuleScript") then
-            return require(target)
-        end
+        if not isfile(fullPath) then error("Missing " .. fullPath, 0) end
+        local fn, parseErr = loadstring(readfile(fullPath), fullPath)
+        if not fn then error(parseErr, 0) end
+        return fn()
     end
+    local target = script
+    for segment in path:gmatch("[^/]+") do
+        target = target and target:FindFirstChild(segment)
+    end
+    if not target or not target:IsA("ModuleScript") then error("Missing " .. path, 0) end
+    return require(target)
+end
+
+VH.moduleErrors = {}
+local function runFile(path)
+    local ok, trace = xpcall(function() executeFile(path) end, function(e)
+        return debug.traceback(tostring(e), 2)
+    end)
+    if ok then return end
+    logInitCrash(path, trace:match("^[^\n]+") or path, trace)
+    if path:sub(1, 5) == "Core/" then error("Failed to load " .. path, 0) end
+    table.insert(VH.moduleErrors, path)
 end
 
 local Modules = {
@@ -382,11 +376,15 @@ if not success then
     _G.WASOR_LoadingTime = nil
     warn("[WASOR Loader] Initialization error: " .. tostring(err))
 else
-    print("[WASOR] Loader: FileBuild")
+    if #VH.moduleErrors > 0 then
+        warn("[WASOR] Modules unavailable: " .. table.concat(VH.moduleErrors, ", "))
+    else
+        print("[WASOR] Loader: FileBuild")
+    end
 end
 
 _G.WASOR_Loading = false
-_G.WASOR_Loaded = true
+_G.WASOR_Loaded = success
 _G.WASOR_IsReloading = nil
 _G.WASOR_LoadingTime = nil
 if success and VH.UI and VH.UI.startPostLoadSequence then

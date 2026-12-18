@@ -898,7 +898,7 @@ _G.VoidHub.readMusicPlayer = function()
     return httpRequest(url)
 end
 
-local function runFile(path)
+local function executeFile(path)
     local content = nil
     local cachePath = "WASOR_Cache/" .. path .. ".lua"
 
@@ -950,14 +950,25 @@ local function runFile(path)
                 return e
             end)
             if not runSuccess then
-                writeCrashLog("Runtime Error in " .. path, runErr, errTrace)
+                error(errTrace or tostring(runErr), 0)
             end
         else
-            writeCrashLog("Parse Error in " .. path, err, debug.traceback())
+            error("Parse error in " .. path .. ": " .. tostring(err), 0)
         end
     else
-        writeCrashLog("Download Failed", "Failed to retrieve " .. path, debug.traceback())
+        error("Failed to retrieve " .. path, 0)
     end
+end
+
+local failedModules = {}
+_G.VoidHub.moduleErrors = failedModules
+local function runFile(path)
+    local ok, err = pcall(executeFile, path)
+    if ok then return end
+    downloadFailed = true
+    writeCrashLog(path, err, debug.traceback())
+    if path:sub(1, 5) == "Core/" then error("Failed to load " .. path, 0) end
+    table.insert(failedModules, path)
 end
 
 local totalModules = #CoreModules + #Modules + 3
@@ -1033,9 +1044,18 @@ local initSuccess, initErr = pcall(function()
     end
 end)
 
-setLoaderTargetAlpha(1, "Ready!")
+local loadWarning
+if not initSuccess then
+    loadWarning = "WASOR initialization failed. See WASOR_crash.log"
+elseif #failedModules > 0 then
+    loadWarning = tostring(#failedModules) .. " module(s) unavailable. See WASOR_crash.log"
+    warn("[WASOR] Modules unavailable: " .. table.concat(failedModules, ", "))
+end
+setLoaderTargetAlpha(1, loadWarning or "Ready!")
 if UpdateLabel then
-    if isReloadingSession then
+    if loadWarning then
+        UpdateLabel.Text = loadWarning
+    elseif isReloadingSession then
         if isUpdatingRepo then
             UpdateLabel.Text = "Reloaded and updated to commit " .. commitDisplay .. " (100%)!"
         else
@@ -1061,7 +1081,7 @@ if UpdateWarningGui and UpdateWarningGui.Parent then
                 else
                     finMsg = "W-A-S-O-R Update finished to commit : " .. commitDisplay .. " (100%)"
                 end
-                wl.Text = finMsg
+                wl.Text = loadWarning or finMsg
                 task.wait(0.65)
                 local tw = TweenService:Create(wl, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { TextTransparency = 1, TextStrokeTransparency = 1 })
                 tw:Play()
@@ -1077,7 +1097,9 @@ end
 
 pcall(function()
     if _G.VoidHub and _G.VoidHub.Utils and _G.VoidHub.Utils.notify then
-        if isReloadingSession then
+        if loadWarning then
+            _G.VoidHub.Utils.notify(loadWarning, Color3.fromRGB(235, 158, 63))
+        elseif isReloadingSession then
             if isUpdatingRepo then
                 _G.VoidHub.Utils.notify("W-A-S-O-R: Reload and update finished to commit " .. commitDisplay .. " (100%)", Color3.fromRGB(50, 195, 75))
             else
@@ -1093,7 +1115,7 @@ local function finishLoadingAndStartUI()
     loadingClosed = true
     stopLoadingRenderLoop()
     _G.WASOR_Loading = false
-    if _G.VoidHub and _G.VoidHub.UI and _G.VoidHub.UI.startPostLoadSequence then
+    if initSuccess and _G.VoidHub and _G.VoidHub.UI and _G.VoidHub.UI.startPostLoadSequence then
         pcall(_G.VoidHub.UI.startPostLoadSequence)
     end
 end
@@ -1149,7 +1171,7 @@ else
 end
 
 _G.WASOR_Loading = false
-_G.WASOR_Loaded = true
+_G.WASOR_Loaded = initSuccess
 _G.WASOR_IsReloading = nil
 _G.WASOR_LoadingTime = nil
 
@@ -1160,6 +1182,6 @@ else
     print("[WASOR] Loader: FileBuild (GitHub)")
 end
 
-if not useCache and hasFileSystem and latestSHA and not downloadFailed then
+if initSuccess and not useCache and hasFileSystem and latestSHA and not downloadFailed then
     pcall(writefile, "WASOR_Cache/commit_sha.txt", latestSHA)
 end

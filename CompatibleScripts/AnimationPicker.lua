@@ -1009,6 +1009,18 @@ local function EquipAnimationPack(packData)
 	end)
 end
 
+local bundleNames = {}
+local function FetchBundleMeta(id)
+	local key = tonumber(id) or id
+	if not bundleNames[key] then
+		local ok, details = pcall(function() return AssetService:GetBundleDetailsAsync(key) end)
+		if ok and details and type(details.Name) == "string" and details.Name ~= "" then
+			bundleNames[key] = details.Name
+		end
+	end
+	return { id = key, name = bundleNames[key] or ("Bundle #" .. tostring(key)) }
+end
+
 local function CreatePackCard(pack, parentScroll)
 	local Card = Instance.new("Frame")
 	local numPackId = tonumber(pack.id)

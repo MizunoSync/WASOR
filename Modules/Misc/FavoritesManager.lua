@@ -10,6 +10,7 @@ local MarketplaceService = Services.MarketplaceService or game:GetService("Marke
 local robloxGet = Utils.robloxGet
 local TeleportService = Services.TeleportService
 
+local saveFavorites = VH.Config.saveFavorites
 local resolvedUniverseCache = {}
 local resolvedAssetIconCache = {}
 
@@ -78,7 +79,6 @@ local addTextboxOption = UI.addTextboxOption
 local addButtonOption = UI.addButtonOption
 local addCustomFrameOption = UI.addCustomFrameOption
 
-local saveFavorites = VH.Config.saveFavorites
 local loadFavorites = VH.Config.loadFavorites
 
 local activeScroll = nil
