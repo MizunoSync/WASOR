@@ -248,38 +248,50 @@ pcall(function()
     end
 end)
 
-local function validWallpaper(data)
-    return type(data) == "string" and #data > 256 and
-        (data:sub(1,3) == "\255\216\255" or data:sub(1,8) == "\137PNG\r\n\26\n")
-end
+local function loadWallpaper(url)
+    local hasFs = (writefile and readfile and isfile)
+    local customAssetFn = getcustomasset or getsynasset or (syn and syn.cache_replace)
+    if not customAssetFn then return nil end
 
-local function loadWallpaper(url, cachedOnly)
-    local asset = getcustomasset or getsynasset
-    if not asset or not isfile or not readfile then return end
-    local path = "WASOR_Assets/wp_" .. url:match("([^/]+)%.jpg$") .. ".jpg"
-    local function cached(file)
-        local ok, result = pcall(function()
-            if isfile(file) and validWallpaper(readfile(file)) then return asset(file) end
-        end)
-        if ok and type(result) == "string" and result ~= "" then return result end
+    local folder = "WASOR_Assets"
+    if makefolder and isfolder and not isfolder(folder) then
+        pcall(makefolder, folder)
     end
-    local hit = cached(path)
-    if hit or cachedOnly or not writefile then return hit end
+
+    local imageHash = url:match("([^/]+)%.jpg$") or tostring(math.random(1000, 9999))
+    local localPath = string.format("%s/wp_%s.jpg", folder, imageHash)
+
+    if hasFs and isfile(localPath) then
+        local ok, asset = pcall(customAssetFn, localPath)
+        if ok and asset then return asset end
+    end
+
+    local data = nil
     local req = (syn and syn.request) or (http and http.request) or http_request or request
-    local data
     if req then
-        local ok,res = pcall(req,{Url=url, Method="GET", Headers={["User-Agent"]="Mozilla/5.0"}})
-        if ok and type(res)=="table" and tonumber(res.StatusCode or res.status_code or 200)==200 then
-            data=res.Body or res.body or res.Data or res.data
+        local ok, res = pcall(req, {
+            Url = url,
+            Method = "GET",
+            Headers = { ["User-Agent"] = "Mozilla/5.0" }
+        })
+        if ok and res and type(res) == "table" then
+            local body = res.Body or res.body or res.Data or res.data
+            if type(body) == "string" and #body > 0 then data = body end
         end
     end
-    if not validWallpaper(data) then
-        local ok,body = pcall(function() return game:HttpGet(url) end)
-        if not ok or not validWallpaper(body) then return end
-        data=body
+
+    if not data then
+        local ok, res = pcall(function() return game:HttpGet(url) end)
+        if ok and type(res) == "string" and #res > 0 then data = res end
     end
-    if makefolder then pcall(makefolder,"WASOR_Assets") end
-    if pcall(writefile,path,data) then return cached(path) end
+
+    if data and hasFs then
+        pcall(writefile, localPath, data)
+        local ok, asset = pcall(customAssetFn, localPath)
+        if ok and asset then return asset end
+    end
+
+    return nil
 end
 
 local LoadingScreenGui = nil
@@ -483,68 +495,15 @@ if loadingScreenMode ~= "Fully Hidden" then
         reveal(item, 0.14 + i * 0.03, {TextTransparency = 0})
     end
 
-    -- Non-blocking asynchronous wallpaper hydration & fade-in
+    -- Restore the working 5.2 wallpaper loading behavior.
     if BgImage and chosenUrl then
         task.spawn(function()
-            local function active()
-                return not loadingClosed and BgImage.Parent
-            end
-            local start = table.find(Wallpapers, chosenUrl) or 1
-            -- Use bundled artwork while the selected wallpaper is in flight.
-            local asset = getcustomasset or getsynasset
-            if asset and isfile then
-                for _,base in ipairs({"WASOR_Assets/","WASOR/WASOR_Assets/","WASOR-main/WASOR_Assets/"}) do
-                    local ok,texture=pcall(function()
-                        local path=base.."carbon_bg.png"
-                        return isfile(path) and asset(path)
-                    end)
-                    if ok and texture and active() then
-                        local fallback=Instance.new("ImageLabel")
-                        fallback.Name="CarbonFallback"
-                        fallback.Size=UDim2.fromScale(1,1)
-                        fallback.BackgroundTransparency=1
-                        fallback.ScaleType=Enum.ScaleType.Crop
-                        fallback.ZIndex=BgImage.ZIndex-1
-                        fallback.Image=texture
-                        fallback.Parent=MainFrame
-                        break
-                    end
-                end
-            end
-            -- Try the actual draw first. A previous cache hit must not pin one wallpaper forever.
-            local function show(url, cachedOnly)
-                if not active() then return true end
-                local uri = loadWallpaper(url, cachedOnly)
-                if not active() then return true end
-                if not uri then return false end
-                BgImage.Image = uri
-                local deadline = os.clock() + 1.25
-                repeat task.wait(0.05) until not active() or BgImage.IsLoaded or os.clock() >= deadline
-                return not active() or BgImage.IsLoaded
-            end
-            if show(chosenUrl, false) then return end
-            for pass = 1, 2 do
-                for offset = 1, (pass == 1 and #Wallpapers - 1 or math.min(2, #Wallpapers - 1)) do
-                    if show(Wallpapers[(start + offset - 1) % #Wallpapers + 1], pass == 1) then return end
-                end
-            end
-            if active() and not BgImage.IsLoaded and UpdateLabel.Text == "" then
-                UpdateLabel.Text = "Wallpaper unavailable"
+            local wpAsset = loadWallpaper(chosenUrl)
+            if wpAsset and not loadingClosed and BgImage and BgImage.Parent then
+                BgImage.Image = wpAsset
+                reveal(BgImage, 0.45, {ImageTransparency = 0})
             end
         end)
-    end
-
-    -- Keep the dark fallback until the wallpaper can actually be drawn.
-    local waitingForImage = BgImage ~= nil and chosenUrl ~= nil
-    local function revealWallpaper()
-        if not BgImage.Parent or BgImage.Image == "" or not BgImage.IsLoaded then return end
-        waitingForImage = false
-        reveal(BgImage, 0.45, {ImageTransparency = 0.12})
-        reveal(RightContainer, 0.32, {BackgroundTransparency = 1})
-        reveal(edge, 0.24, {Transparency = 1})
-        for _, text in ipairs({title, version, subtitle, StatusText, PercentText, UpdateLabel}) do
-            reveal(text, 0.24, {TextStrokeTransparency = 0.62})
-        end
     end
 
     local lastPercent = -1
@@ -554,7 +513,6 @@ if loadingScreenMode ~= "Fully Hidden" then
             return
         end
         local step = loaderMotion and (1 - math.exp(-15 * dt)) or 1
-        if waitingForImage then revealWallpaper() end
         displayedProgressAlpha = displayedProgressAlpha + (targetProgressAlpha - displayedProgressAlpha) * step
         if targetProgressAlpha >= 0.999 and displayedProgressAlpha > 0.992 then
             displayedProgressAlpha = 1
