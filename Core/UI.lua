@@ -2891,17 +2891,6 @@ function UI.capturePanel(panel)
     return surface
 end
 
-function UI.popupBounds(x,y,w,h,desired,vw,vh)
-    local gap = 5
-    local below = vh-y-h-gap*2
-    local above = y-gap*2
-    local up = below < desired and above > below
-    local height = math.min(desired,math.max(1,up and above or below))
-    local width = math.min(w, math.max(1,vw-gap*2))
-    local left = math.clamp(x,gap,math.max(gap,vw-width-gap))
-    return left, up and y-height-gap or y+h+gap, width, height
-end
-
 function UI.popupShield(parent, z, dismiss)
     local shield = Instance.new("TextButton")
     shield.Name = "PopupDismiss"
@@ -2937,9 +2926,10 @@ UI.addDropdownOption = function(parent, name, optionsList, defaultValIndex, call
     bindTr(label, "Text", name)
     label.Parent = row
 
+    local buttonY, buttonH = isCard and 20 or 16, isCard and 20 or 16
     local dropBtn = Instance.new("TextButton")
-    dropBtn.Size = UDim2.new(1, -(padX * 2), 0, isCard and 20 or 16)
-    dropBtn.Position = UDim2.new(0, padX, 0, isCard and 20 or 16)
+    dropBtn.Size = UDim2.new(1, -(padX * 2), 0, buttonH)
+    dropBtn.Position = UDim2.new(0, padX, 0, buttonY)
     dropBtn.BackgroundColor3 = PALETTE.BgElevated
     dropBtn.BorderSizePixel = 0
     dropBtn.AutoButtonColor = false
@@ -2961,13 +2951,12 @@ UI.addDropdownOption = function(parent, name, optionsList, defaultValIndex, call
     dropBtn.MouseLeave:Connect(function() playTween(dropBtn, 0.12, {BackgroundColor3 = PALETTE.BgElevated}, Enum.EasingStyle.Quad) end)
 
     local open = false
-    local listContainer, shield
+    local listContainer
     local watches = {}
     local function dispose()
         for _, conn in ipairs(watches) do conn:Disconnect() end
         table.clear(watches)
         if listContainer then listContainer:Destroy(); listContainer = nil end
-        if shield then shield:Destroy(); shield = nil end
     end
     dropBtn.Destroying:Connect(dispose)
     local function toggleDropdown()
@@ -2978,60 +2967,66 @@ UI.addDropdownOption = function(parent, name, optionsList, defaultValIndex, call
         })
         playTween(stroke, 0.16, {Transparency = open and 0 or 0.35})
         if open then
-            local function dismiss()
-                if open then toggleDropdown() end
-            end
-            local vp = getViewportSize()
-            local scale = math.max(0.35,getUIScale())
-            local pos, size = dropBtn.AbsolutePosition, dropBtn.AbsoluteSize
             local itemH = isMobileDevice() and 34 or (isCard and 24 or 21)
-            local count = math.min(math.max(#optionsList, 1), 6)
-            local x,y,w,listH = UI.popupBounds(pos.X/scale,pos.Y/scale,size.X/scale,size.Y/scale,
-                count*itemH,vp.X/scale,vp.Y/scale)
-            local needsScroll = #optionsList*itemH > listH
-            shield = UI.popupShield(screenGui, 110, dismiss)
-            local ancestor = dropBtn
+            local visible = math.clamp(#optionsList,1,6)
+            local inset = 5
+            local listH = visible * itemH + 2*inset
+            local listTop = buttonY + buttonH + 5
+            local popup = Instance.new("ScrollingFrame")
+            listContainer = popup
+            popup.Name = "DropdownOptions"
+            popup.Active = true
+            popup.BackgroundColor3 = PALETTE.BgPanel
+            popup.BackgroundTransparency = isClassicOpaque() and 0.02 or 0.16
+            popup.BorderSizePixel = 0
+            popup.ClipsDescendants = true
+            popup.Position = UDim2.fromOffset(padX,listTop)
+            popup.Size = UDim2.new(1,-2*padX,0,listH)
+            popup.ScrollingDirection = Enum.ScrollingDirection.Y
+            popup.ScrollBarImageColor3 = State.currentThemeColor or PALETTE.TextMuted
+            popup.VerticalScrollBarInset = Enum.ScrollBarInset.None
+            popup.CanvasSize = UDim2.fromOffset(0,#optionsList*itemH + 2*inset)
+            popup.ScrollingEnabled = #optionsList > visible
+            popup.ScrollBarThickness = popup.ScrollingEnabled and 3 or 0
+            -- Reserve space in the existing layout before showing the choices.
+            row.Size = UDim2.new(1,0,0,listTop+listH+6)
+            popup.Parent = row
+
+            local ancestor = row
+            local scroll
             while ancestor and ancestor ~= screenGui do
                 if ancestor:IsA("GuiObject") then
-                    table.insert(watches,ancestor:GetPropertyChangedSignal("Visible"):Connect(dismiss))
+                    local watched = ancestor
+                    if not scroll and watched:IsA("ScrollingFrame") then scroll = watched end
+                    table.insert(watches,watched:GetPropertyChangedSignal("Visible"):Connect(function()
+                        if not watched.Visible and listContainer == popup then toggleDropdown() end
+                    end))
                 end
                 ancestor = ancestor.Parent
             end
-            table.insert(watches,shield:GetPropertyChangedSignal("AbsoluteSize"):Connect(dismiss))
-            listContainer = Instance.new("Frame")
-            listContainer.Active = true
-            listContainer.Name = "DropdownOptions"
-            listContainer.Size = UDim2.fromOffset(w,listH)
-            listContainer.Position = UDim2.fromOffset(x,y)
-            listContainer.BackgroundColor3 = PALETTE.BgPanel
-            listContainer.BackgroundTransparency = isClassicOpaque() and 0.02 or 0.16
-            listContainer.BorderSizePixel = 0
-            listContainer.ClipsDescendants = true
-            listContainer.ZIndex = 111
-            listContainer.Parent = screenGui
+            if scroll then
+                task.defer(function()
+                    task.wait()
+                    if listContainer ~= popup or not row.Parent or not scroll.Parent then return end
+                    local scale = getAncestorUIScale(scroll)
+                    local top = (row.AbsolutePosition.Y-scroll.AbsolutePosition.Y)/scale
+                    local bottom = top + row.Size.Y.Offset
+                    local overflow = bottom - scroll.AbsoluteWindowSize.Y/scale + 4
+                    local shift = math.min(top-4, math.max(0,overflow))
+                    if shift > 0 then
+                        scroll.CanvasPosition += Vector2.new(0,math.ceil(shift))
+                    end
+                end)
+            end
             local listCorner = Instance.new("UICorner"); listCorner.CornerRadius = UDim.new(0, 5); listCorner.Parent = listContainer
             local listStroke = Instance.new("UIStroke"); listStroke.Color = PALETTE.Border; listStroke.Thickness = 1; listStroke.Parent = listContainer
 
-            local itemHost = listContainer
-            if needsScroll then
-                itemHost = Instance.new("ScrollingFrame")
-                itemHost.Size = UDim2.fromScale(1, 1)
-                itemHost.BackgroundTransparency = 1
-                itemHost.BorderSizePixel = 0
-                itemHost.CanvasSize = UDim2.new(0, 0, 0, 0)
-                itemHost.AutomaticCanvasSize = Enum.AutomaticSize.Y
-                itemHost.ZIndex = 36
-                itemHost.Parent = listContainer
-                styleScrollBar(itemHost, 3)
-            end
-            local layout = Instance.new("UIListLayout")
-            layout.SortOrder = Enum.SortOrder.LayoutOrder
-            layout.Parent = itemHost
-
             for i, opt in ipairs(optionsList) do
                 local btn = Instance.new("TextButton")
-                btn.Size = UDim2.new(1, needsScroll and -4 or 0, 0, itemH)
-                btn.LayoutOrder = i
+                btn.Position = UDim2.fromOffset(inset, inset + (i-1)*itemH)
+                btn.Size = UDim2.new(1, -2*inset, 0, itemH)
+                btn.TextXAlignment = Enum.TextXAlignment.Center
+                Instance.new("UICorner",btn).CornerRadius = UDim.new(0,3)
                 local selected = opt == dropBtn.Text
                 local surface = selected and PALETTE.BgPanel:Lerp(State.currentThemeColor, 0.18) or PALETTE.BgPanel
                 btn.BackgroundColor3 = surface
@@ -3039,11 +3034,12 @@ UI.addDropdownOption = function(parent, name, optionsList, defaultValIndex, call
                 btn.BorderSizePixel = 0; btn.AutoButtonColor = false
                 btn.Font = Enum.Font.GothamMedium; btn.TextSize = 10
                 btn.TextTruncate = Enum.TextTruncate.AtEnd
-                btn.TextColor3 = PALETTE.TextMain; btn.Text = opt; btn.ZIndex = 37; btn.Parent = itemHost
+                btn.TextColor3 = PALETTE.TextMain; btn.Text = opt; btn.Parent = popup
                 btn.MouseEnter:Connect(function() btn.BackgroundColor3 = PALETTE.BgHover; btn.TextColor3 = Color3.fromRGB(255, 255, 255) end)
                 btn.MouseLeave:Connect(function() btn.BackgroundColor3 = surface; btn.TextColor3 = PALETTE.TextMain end)
                 btn.Activated:Connect(function()
                     UI.playSound("click")
+                    if listContainer ~= popup then return end
                     dropBtn.Text = opt
                     toggleDropdown()
                     callback(i, opt)
@@ -3051,6 +3047,7 @@ UI.addDropdownOption = function(parent, name, optionsList, defaultValIndex, call
             end
         else
             dispose()
+            row.Size = UDim2.new(1,0,0,baseH)
         end
     end
     dropBtn.Activated:Connect(function()
@@ -3058,6 +3055,7 @@ UI.addDropdownOption = function(parent, name, optionsList, defaultValIndex, call
         toggleDropdown()
     end)
     return {
+        Row = row,
         Set = function(valText) dropBtn.Text = valText end,
         SetOptions = function(newList)
             optionsList = newList
