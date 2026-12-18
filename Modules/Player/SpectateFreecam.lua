@@ -13,6 +13,7 @@ local notify = Utils.notify
 local registerModule = UI.registerModule
 
 local addToggleOption = UI.addToggleOption
+local addDropdownOption = UI.addDropdownOption
 local addSliderOption = UI.addSliderOption
 local addButtonOption = UI.addButtonOption
 local addInfoRowOption = UI.addInfoRowOption
@@ -116,39 +117,10 @@ registerModule("Player", "Spectate & Freecam", 160, 50, false, false, nil, funct
     spectateStatsLabels.hp = rHp.Label
     spectateStatsLabels.team = rTeam.Label
 
-    local selector = addCustomFrameOption(drawer, 32)
-    local buttons = {}
-    local function selectMethod(method)
-        S.SpectateTPMethod = method
-        for name, button in pairs(buttons) do
-            local active = name == method
-            button.Text = (active and "[X] " or "[ ] ") .. name
-            button.BackgroundColor3 = active and (State.currentThemeColor or Color3.fromRGB(141, 47, 196)) or Color3.fromRGB(45, 45, 54)
-        end
-    end
-
-    local function addMethod(method, x)
-        local button = Instance.new("TextButton")
-        button.Name = method
-        button.Size = UDim2.new(0.5, -6, 0, 26)
-        button.Position = UDim2.new(x, x == 0 and 4 or 2, 0, 3)
-        button.BorderSizePixel = 0
-        button.Font = Enum.Font.GothamBold
-        button.TextSize = 11
-        button.TextColor3 = Color3.fromRGB(255, 255, 255)
-        button.ZIndex = selector.ZIndex + 2
-        button.Parent = selector
-        Instance.new("UICorner", button).CornerRadius = UDim.new(0, 4)
-        buttons[method] = button
-        button.Activated:Connect(function()
-            selectMethod(method)
-            saveConfig()
-        end)
-    end
-
-    addMethod("Normal TP", 0)
-    addMethod("Tween TP", 0.5)
-    selectMethod(S.SpectateTPMethod == "Tween TP" and "Tween TP" or "Normal TP")
+    addDropdownOption(drawer, "Teleport Method", { "Normal TP", "Tween TP" }, (S.SpectateTPMethod == "Tween TP") and 2 or 1, function(idx, opt)
+        S.SpectateTPMethod = opt
+        saveConfig()
+    end)
 
     addSliderOption(drawer, "Tween TP Speed", 25, 300, S.SpectateTweenSpeed or 100, function(v)
         S.SpectateTweenSpeed = v
