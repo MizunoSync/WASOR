@@ -126,6 +126,7 @@ end, function(drawer)
             end
         end)
     end
+    UI.addESPFriendOptions(drawer, "ESPBoxOutlines")
 end, false)
 
 if ESPSync then

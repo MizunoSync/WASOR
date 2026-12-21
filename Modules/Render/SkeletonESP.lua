@@ -18,10 +18,9 @@ registerModule("Render", "Skeleton ESP", 440, 50, true, S.SkeletonESP, function(
         S.SkeletonESP = v
         saveConfig()
     end
-    if not v and VH.Cleanup and VH.Cleanup.hideModuleESP then
-        pcall(VH.Cleanup.hideModuleESP, "SkeletonESP")
-    end
-end)
+end, function(drawer)
+    UI.addESPFriendOptions(drawer, "SkeletonESP")
+end, false)
 
 if ESPSync then
     ESPSync:Register("SkeletonESP", function(val, source)

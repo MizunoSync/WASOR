@@ -79,7 +79,7 @@ State.S = {
     BlinkDirection = "Camera Look", BlinkKey = Enum.KeyCode.Unknown,
     GhostMode = false, GhostOpacity = 55, GhostCFrame = nil, GhostDummy = nil,
     ESPBoxes = false, ESPTracers = false, ESPNames = false, ESPHealth = false, ESPDistances = false,
-    ESPTeamCheck = false, ESPIgnoreFriends = false, ESPTransparency = 0.8, ESPDistanceColor = false, SkeletonESP = false, Chams = false, ChamsColor = "Team Color", ESPBoxStyle = "Full",
+    ESPTeamCheck = false, ESPIgnoreFriends = false, ESPFriendsOnly = false, ESPUseFriendColor = false, ESPFriendColor = "Cyan", ESPPreviewFriend = true, ESPTransparency = 0.8, ESPDistanceColor = false, SkeletonESP = false, Chams = false, ChamsColor = "Team Color", ESPBoxStyle = "Full",
     LineOfSight = false, LineOfSightTeamCheck = false, LineOfSightFriendCheck = false, LineOfSightLength = 30,
     UltraInstinct = false, UltraInstinctRadius = 12, UltraInstinctAntiClip = false, UltraInstinctSolidGround = false, UltraInstinctTeamCheck = false, UltraInstinctCooldown = 0, UltraInstinctOnlyApproaching = false,
     OverheadInfo = false, OverheadTeamCheck = false, OverheadMaxDistance = 300,
@@ -160,7 +160,7 @@ State.S = {
     EulaAccepted = false,
     currentOptionsModule = "",
     OutOfViewIndicators = false, OutOfViewIndicatorRadius = 200, OutOfViewTeamCheck = false, OutOfViewMaxDistance = 300, OutOfViewSize = 10,
-    RadarActive = false, RadarSize = 320, RadarRange = 150, RadarOpacity = 74,
+    RadarActive = false, RadarSize = 320, RadarRange = 150, RadarFPS = 30, RadarGeometry = true, RadarOpacity = 74,
     MinimapActive = false, MinimapFPS = 60, MinimapKey = Enum.KeyCode.Unknown,
     AutoplayBotKey = Enum.KeyCode.Unknown,
     FirePromptsFilter = "", FirePromptsDistance = 500,
@@ -300,6 +300,10 @@ VH.ESPSync = {
         end
     end,
     Set = function(self, key, value, source)
+        if value == true then
+            if key == "ESPFriendsOnly" and State.S.ESPIgnoreFriends then self:Set("ESPIgnoreFriends", false, source) end
+            if key == "ESPIgnoreFriends" and State.S.ESPFriendsOnly then self:Set("ESPFriendsOnly", false, source) end
+        end
         State.S[key] = value
         if value == false and VH.Cleanup and VH.Cleanup.hideModuleESP then
             pcall(VH.Cleanup.hideModuleESP, key)

@@ -5,10 +5,8 @@ local UI = VH.UI
 
 local registerModule = UI.registerModule
 
-local addToggleOption = UI.addToggleOption
-
 local saveConfig = VH.Config.saveConfig
 
 registerModule("Render", "Skip Teammates", 440, 50, true, S.ESPTeamCheck, function(v) S.ESPTeamCheck = v; saveConfig() end, function(drawer)
-    addToggleOption(drawer, "Hide friends too", S.ESPIgnoreFriends, function(v) S.ESPIgnoreFriends = v; saveConfig() end)
+    UI.addESPFriendOptions(drawer, "SkipTeammates")
 end, false)

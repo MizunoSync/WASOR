@@ -1443,6 +1443,11 @@ local function initESPPreviewUI()
     colorLabel.Parent = controlsBar
 
     makeControlBtn("Next Color ►", 188, 74, 92, 20, function()
+        if S.ESPUseFriendColor and (S.ESPFriendsOnly or S.ESPPreviewFriend) then
+            local index = table.find(colorOptions, S.ESPFriendColor) or 1
+            ESPSync:Set("ESPFriendColor", colorOptions[index == #colorOptions and 2 or index + 1], "ESPPreviewHUD")
+            return
+        end
         local cur = table.find(colorOptions, S.ESPColor or "Team Color") or 1
         local nxt = (cur % #colorOptions) + 1
         local newColor = colorOptions[nxt]
@@ -1495,7 +1500,13 @@ local function updatePreviewRender(dt)
     if not hrp then return end
 
     local teamCol = Color3.fromRGB(80, 160, 255)
-    local espCol = espColorMapping[S.ESPColor] or teamCol
+    local friendSample = S.ESPUseFriendColor and (S.ESPFriendsOnly or S.ESPPreviewFriend)
+    local colorKey = friendSample and S.ESPFriendColor or S.ESPColor
+    local espCol = espColorMapping[colorKey] or teamCol
+    if hudColorLabel then
+        local caption = (friendSample and "Friend: " or "Color: ") .. (colorKey or "Team Color")
+        if hudColorLabel.Text ~= caption then hudColorLabel.Text = caption end
+    end
     local vpSize = viewport.AbsoluteSize
     if vpSize.X <= 0 or vpSize.Y <= 0 then return end
 
@@ -1853,6 +1864,7 @@ end, function(drawer)
     previewBoxStyleDropdown = addDropdownOption(drawer, "Preview & box style", allStyles, frameIndex(), function(index)
         selectFrame(index)
     end)
+    UI.addESPFriendOptions(drawer, "ESPPreview")
     previewColorDropdown = addDropdownOption(drawer, "Preview ESP Color", colorOptions, table.find(colorOptions, S.ESPColor) or 1, function(_, opt)
         if ESPSync then
             ESPSync:Set("ESPColor", opt, "ESPPreviewDrawer")

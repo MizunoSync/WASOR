@@ -296,6 +296,29 @@ end
 
 local networkTagsPool = State.networkTagsPool
 
+local espColorMapping = {
+    ["Red"] = Color3.fromRGB(220, 40, 40), ["Green"] = Color3.fromRGB(55, 200, 80), ["Blue"] = Color3.fromRGB(40, 120, 220),
+    ["Yellow"] = Color3.fromRGB(220, 175, 45), ["Cyan"] = Color3.fromRGB(45, 200, 220), ["White"] = Color3.fromRGB(255, 255, 255)
+}
+-- Never yield inside the render callback. Failed requests retry after a short delay.
+local friendStates = setmetatable({}, {__mode = "k"})
+local function espFriend(player, now)
+    local entry = friendStates[player]
+    if not entry then
+        entry = {expires = 0}
+        friendStates[player] = entry
+    end
+    if now >= entry.expires then
+        entry.expires = math.huge
+        task.defer(function()
+            local ok, result = pcall(function() return Services.LP:IsFriendsWith(player.UserId) end)
+            if ok then entry.value = result end
+            entry.expires = os.clock() + (ok and 60 or 8)
+        end)
+    end
+    return entry.value
+end
+
 local function updateESPAndAimbot()
     if not State.uiRunning then return end
     Camera = Services.Camera or Workspace.CurrentCamera or Workspace:FindFirstChildOfClass("Camera") or Camera
@@ -360,10 +383,6 @@ local function updateESPAndAimbot()
         end
     end)
 
-    local espColorMapping = {
-        ["Red"] = Color3.fromRGB(220, 40, 40), ["Green"] = Color3.fromRGB(55, 200, 80), ["Blue"] = Color3.fromRGB(40, 120, 220),
-        ["Yellow"] = Color3.fromRGB(220, 175, 45), ["Cyan"] = Color3.fromRGB(45, 200, 220), ["White"] = Color3.fromRGB(255, 255, 255)
-    }
     local localPlayer = Services.LP or Players.LocalPlayer
     local activePlayers = Players:GetPlayers()
     local activeSet = {}
@@ -442,6 +461,8 @@ local function updateESPAndAimbot()
 
     local espEnabled = (S.ESPBoxes or S.ESPTracers or S.ESPNames or S.ESPHealth or S.ESPDistances or S.SkeletonESP or S.LineOfSight or S.OutOfViewIndicators)
     if espEnabled then
+        local now = os.clock()
+        local needsFriend = S.ESPFriendsOnly or S.ESPUseFriendColor or S.ESPIgnoreFriends or (S.LineOfSight and S.LineOfSightFriendCheck)
         for _, p in ipairs(activePlayers) do
             if p == localPlayer or (localPlayer and p.UserId and localPlayer.UserId and p.UserId == localPlayer.UserId) or (localPlayer and p.Name and localPlayer.Name and p.Name == localPlayer.Name) then
                 if S.ESPPool[p] then
@@ -458,7 +479,11 @@ local function updateESPAndAimbot()
                 local valid = inWs and hrp and hum and head and hrp:IsDescendantOf(Workspace) and head:IsDescendantOf(char) and hum:IsDescendantOf(char) and hum.Health > 0 and (hum:GetState() ~= Enum.HumanoidStateType.Dead)
                 if valid then
                     local isTeammate = localPlayer and p.Team and localPlayer.Team and p.Team == localPlayer.Team
-                    local isFriend = checkFriendship(p.UserId)
+                    local isFriend = needsFriend and espFriend(p, now)
+                    if S.ESPFriendsOnly and not isFriend then
+                        if S.ESPPool[p] then hideESP(p) end
+                        return
+                    end
 
                     local espAllowed = true
                     if S.ESPTeamCheck and isTeammate then espAllowed = false end
@@ -484,7 +509,9 @@ local function updateESPAndAimbot()
 
                     local teamCol = p.Team and p.Team.TeamColor.Color or Color3.fromRGB(218, 38, 38)
                     local espDrawCol = espColorMapping[S.ESPColor] or teamCol
-                    if S.ESPDistanceColor then local pct = math.clamp(dist / 500, 0, 1); espDrawCol = Color3.fromRGB(255 * pct, 255 * (1 - pct), 0) end
+                    if isFriend and S.ESPUseFriendColor then
+                        espDrawCol = espColorMapping[S.ESPFriendColor] or espColorMapping.Cyan
+                    elseif S.ESPDistanceColor then local pct = math.clamp(dist / 500, 0, 1); espDrawCol = Color3.fromRGB(255 * pct, 255 * (1 - pct), 0) end
 
                     if not S.ESPPool[p] or not isDrawingValid(S.ESPPool[p].boxOutline) then
                         if S.ESPPool[p] then

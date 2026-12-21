@@ -58,8 +58,8 @@ local function start()
 		WAVE_DURATION = 1.10,
 		ECHO_PERSIST_TIME = 2.6,
 
-		MAP_SCAN_INTERVAL = 0.35,
-		GEOMETRY_RENDER_HZ = 30,
+		MAP_SCAN_INTERVAL = 0.5,
+		GEOMETRY_RENDER_HZ = 20,
 		MAX_STRUCTURES = 135,
 		LINE_POOL_SIZE = 720,
 
@@ -319,7 +319,7 @@ local function start()
 	local lineAlpha: {number} = {}
 	local lineThick: {number} = {}
 
-	for i = 1, CONFIG.LINE_POOL_SIZE do
+	local function allocateLine(i)
 		linePool[i] = newDraw("Line", {
 			Color = COLORS.STRUCT_3D_TOP,
 			Thickness = 1,
@@ -337,6 +337,7 @@ local function start()
 		lineThick[i] = 1
 	end
 
+	local lineBudget = 0
 	local activeLines = 0
 	local prevActiveLines = 0
 
@@ -355,7 +356,7 @@ local function start()
 		color: Color3, opacity: number, thickness: number,
 		xmin: number, ymin: number, xmax: number, ymax: number
 	)
-		if opacity <= 0.05 or activeLines >= CONFIG.LINE_POOL_SIZE then
+		if opacity <= 0.05 or activeLines >= lineBudget then
 			return
 		end
 
@@ -372,6 +373,7 @@ local function start()
 
 		activeLines += 1
 		local idx = activeLines
+		if not linePool[idx] then allocateLine(idx) end
 		local ln = linePool[idx]
 
 		if not lineVisible[idx] then
@@ -453,7 +455,8 @@ local function start()
 
 	local sharedOverlapParams = OverlapParams.new()
 	sharedOverlapParams.FilterType = Enum.RaycastFilterType.Exclude
-	sharedOverlapParams.RespectCanCollide = false
+	sharedOverlapParams.RespectCanCollide = true
+	sharedOverlapParams.MaxParts = 768
 
 	local sharedRaycastParams = RaycastParams.new()
 	sharedRaycastParams.FilterType = Enum.RaycastFilterType.Exclude
@@ -462,6 +465,7 @@ local function start()
 	local characterExcludeCache: {Instance} = {}
 	local regionalParts: {BasePart} = {}
 	local lastRegionalScan = 0
+	local scanPosition, scanMode, scanRange
 
 	local function rebuildCharacterCache()
 		table.clear(characterExcludeCache)
@@ -477,7 +481,8 @@ local function start()
 	local function scanWholeRegion(localRoot: BasePart)
 		rebuildCharacterCache()
 
-		local raw = Workspace:GetPartBoundsInRadius(localRoot.Position, CONFIG.REGION_SCAN_RADIUS, sharedOverlapParams)
+		local radius = math.min(CONFIG.REGION_SCAN_RADIUS, targetViewRadius * 1.35 + 20)
+		local raw = Workspace:GetPartBoundsInRadius(localRoot.Position, radius, sharedOverlapParams)
 		local candidates: {{part: BasePart, score: number}} = {}
 
 		local rootPos = localRoot.Position
@@ -573,6 +578,7 @@ local function start()
 			end
 
 			for _, part in ipairs(regionalParts) do
+				if activeLines >= lineBudget then break end
 				if not part or not part.Parent then
 					continue
 				end
@@ -645,6 +651,7 @@ local function start()
 			local pillarCutoff = viewRadius * 1.05
 
 			for _, part in ipairs(regionalParts) do
+				if activeLines >= lineBudget then break end
 				if not part or not part.Parent then
 					continue
 				end
@@ -1066,9 +1073,19 @@ local function start()
 			selfHeading.To = Vector2.new(cx, cy - 22)
 		end
 
-		if now - lastRegionalScan >= CONFIG.MAP_SCAN_INTERVAL then
-			lastRegionalScan = now
-			scanWholeRegion(localRoot)
+		local geometry = S.RadarGeometry ~= false
+		local scanAge = now - lastRegionalScan
+		if scanAge >= CONFIG.MAP_SCAN_INTERVAL then
+			local changed = scanMode ~= currentMode or scanRange ~= targetViewRadius or not scanPosition
+				or (localRoot.Position - scanPosition).Magnitude > 8
+			if geometry and (changed or scanAge >= 1.5) then
+				scanWholeRegion(localRoot)
+				scanPosition, scanMode, scanRange = localRoot.Position, currentMode, targetViewRadius
+				lastRegionalScan = now
+			elseif not geometry then
+				rebuildCharacterCache()
+				lastRegionalScan = now
+			end
 		end
 
 		local cycleId = math.floor(now / CONFIG.PULSE_INTERVAL)
@@ -1129,7 +1146,16 @@ local function start()
 		flatLook = (flatLook.Magnitude > 0.001) and flatLook.Unit or localRoot.CFrame.LookVector
 		local refCF = CFrame.lookAt(localRoot.Position, localRoot.Position + flatLook)
 
-		if now - lastGeoRenderTime >= geoInterval then
+		if not geometry then
+			if prevActiveLines > 0 then
+				activeLines = 0
+				flushUnusedLines()
+			end
+			scanPosition = nil
+			table.clear(regionalParts)
+		elseif now - lastGeoRenderTime >= geoInterval then
+			-- Grow the reusable pool gradually, even in a dense scene.
+			lineBudget = math.min(CONFIG.LINE_POOL_SIZE, #linePool + 32)
 			lastGeoRenderTime = now
 			renderArchitecture(localRoot, refCF, camCF, halfFovTan, aspect, vpX, vpY, vpW, vpH, cosTilt, sinTilt, currentViewRadius, currentWaveRadius, waveActive)
 		end
@@ -1141,7 +1167,7 @@ local function start()
 				continue
 			end
 
-			local pv = getOrCreatePlayerVisuals(targetPlayer)
+			local pv = playerVisuals[targetPlayer]
 			local targetChar = targetPlayer.Character
 			local targetRoot = targetChar and targetChar:FindFirstChild("HumanoidRootPart") :: BasePart?
 			local targetHum = targetChar and targetChar:FindFirstChildOfClass("Humanoid")
@@ -1150,10 +1176,11 @@ local function start()
 				local diff = targetRoot.Position - localRoot.Position
 				local horizDist = math.sqrt(diff.X * diff.X + diff.Z * diff.Z)
 
-				if not pv.detectedInCycle
+				if (not pv or not pv.detectedInCycle)
 					and horizDist <= CONFIG.REGION_SCAN_RADIUS
 					and (currentWaveRadius >= horizDist or horizDist > currentViewRadius) then
 
+					pv = pv or getOrCreatePlayerVisuals(targetPlayer)
 					pv.detectedInCycle = true
 					pv.lastDetectedTime = now
 					pv.rig = captureCharacterRig(targetChar, targetRoot)
@@ -1161,10 +1188,11 @@ local function start()
 				end
 			end
 
+			if not pv then continue end
 			local age = now - pv.lastDetectedTime
 			local rig = pv.rig
 			if not rig or pv.lastDetectedTime <= 0 or age > CONFIG.ECHO_PERSIST_TIME then
-				hidePlayerVisuals(pv)
+				if rig then hidePlayerVisuals(pv); pv.rig = nil end
 				continue
 			end
 
@@ -1366,8 +1394,15 @@ local function start()
 			pv.statusText.Transparency = alpha
 		end
 	end
+	local elapsed, budget = 0, 0
 	table.insert(connections, RunService.RenderStepped:Connect(function(dt)
-		local ok, err = pcall(render, dt)
+		elapsed += dt
+		budget += dt
+		local interval = 1 / math.clamp(tonumber(S.RadarFPS) or 30, 15, 60)
+		if budget + 1e-6 < interval then return end
+		budget = math.max(0, budget - interval) % interval
+		local ok, err = pcall(render, elapsed)
+		elapsed = 0
 		if not ok then fail(err) end
 	end))
 end
@@ -1381,6 +1416,14 @@ UI.registerModule("Render", "Radar", 440, 50, true, false, function(enabled)
 	end
 	save()
 end, function(drawer)
+	UI.addSliderOption(drawer, "Refresh limit (FPS)", 15, 60, S.RadarFPS or 30, function(v)
+		S.RadarFPS = v
+		save()
+	end, 30)
+	UI.addToggleOption(drawer, "Draw map geometry", S.RadarGeometry ~= false, function(v)
+		S.RadarGeometry = v
+		save()
+	end)
 	sizeControl = UI.addSliderOption(drawer, "Radar size (px)", 240, 720, S.RadarSize, function(v)
 		setSize(v)
 		save()

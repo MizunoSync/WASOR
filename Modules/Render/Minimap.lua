@@ -34,7 +34,6 @@ local CONFIG = {
     UI_ZIndex_Map = 1,
     UI_ZIndex_Controls = 100,
 
-    ShowOtherPlayers = true,
     ScanFolder = Workspace,
 }
 
@@ -60,23 +59,23 @@ local perspectiveBtn = nil
 local activeCharacterClones = {}
 local minimapInitialized = false
 local mapGui
-local session, connections, mirrors, localPose = 0, {}, {}, {}
+local session, connections, mirrors = 0, {}, {}
 local function watch(signal, fn)
     local token = session
     local conn = signal:Connect(function(...)
         if token == session then fn(...) end
     end)
-    table.insert(connections, conn)
+    connections[conn] = true
     return conn
 end
 
 local function stopMap()
     session = session + 1
     minimapInitialized, isDraggingAxis = false, false
-    for _, conn in ipairs(connections) do conn:Disconnect() end
+    for conn in pairs(connections) do conn:Disconnect() end
     table.clear(connections)
     table.clear(mirrors)
-    table.clear(localPose)
+    for _, entry in pairs(activeCharacterClones) do entry.model:Destroy() end
     table.clear(activeCharacterClones)
     if mapFrame then mapFrame:Destroy() end
     if mapGui then mapGui:Destroy() end
@@ -128,18 +127,20 @@ local function deepSanitizeAndClone(object)
     end
 end
 
-local function cleanAndMirrorCharacter(player, character)
-    if activeCharacterClones[player] then activeCharacterClones[player]:Destroy(); activeCharacterClones[player] = nil end
-    if player == localPlayer then table.clear(localPose) end
+local function removeAvatar(player)
+    local entry = activeCharacterClones[player]
+    if entry then entry.model:Destroy(); activeCharacterClones[player] = nil end
+end
 
+local function cleanAndMirrorCharacter(player, character)
+    removeAvatar(player)
     local wasArchivable = character.Archivable
     character.Archivable = true
     local ok, charClone = pcall(function() return character:Clone() end)
     character.Archivable = wasArchivable
     if not ok or not charClone then return end
-    if player == localPlayer then
-        Utils.linkAvatarParts(character, charClone, localPose)
-    end
+    local pose = {}
+    Utils.linkAvatarParts(character, charClone, pose)
     charClone.Name = "RenderEntity_" .. player.Name
 
     for _, desc in ipairs(charClone:GetDescendants()) do
@@ -154,10 +155,34 @@ local function cleanAndMirrorCharacter(player, character)
     end
 
     charClone.Parent = entitiesFolder
-    activeCharacterClones[player] = charClone
+    activeCharacterClones[player] = {model = charClone, pose = pose, character = character}
 end
 
-local function updateLayoutVisuals()
+local function syncAvatar(entry, root, focus, scale, isLocal)
+    local model = entry.model
+    local distance = root and (root.Position - focus).Magnitude
+    if not distance or (not isLocal and distance > scale * 1.5 + 40) then
+        if model.Parent then model.Parent = nil end
+        return
+    end
+    if not model.Parent then model.Parent = entitiesFolder end
+    if not isLocal and distance > 140 then
+        local pivot = model:FindFirstChild("HumanoidRootPart")
+        if pivot then model:PivotTo(root.CFrame * pivot.CFrame:ToObjectSpace(model:GetPivot())) end
+        return
+    end
+    for part, copy in pairs(entry.pose) do
+        if part.Parent and copy.Parent then
+            if copy.CFrame ~= part.CFrame then copy.CFrame = part.CFrame end
+            if copy.Transparency ~= part.Transparency then copy.Transparency = part.Transparency end
+        else
+            entry.pose[part] = nil
+        end
+    end
+end
+
+local function updateLayoutVisuals(keepZoom)
+    local previousScale = targetScale
     local targetSize, targetPos, targetAnchor
     if currentMapState == "Small" then
         targetSize = CONFIG.SizeSmall; targetPos = CONFIG.PosNormal; targetAnchor = Vector2.new(1, 0); targetScale = 180
@@ -170,12 +195,17 @@ local function updateLayoutVisuals()
         toggleBtn.Text = "[+]"; maxBtn.Text = "[X]"
     end
 
+    if keepZoom then targetScale = previousScale end
     if not mapFrame then return end
     local camera = Workspace.CurrentCamera
     if camera then
         local size = camera.ViewportSize
         local side = math.max(80, math.min(targetSize.X.Offset, size.X - (currentMapState == "Full" and 136 or 104), size.Y - 60))
         targetSize = UDim2.fromOffset(side, side)
+        local height = math.clamp(math.floor((size.Y - 76) / 5), 20, 36)
+        for _, button in ipairs(controlFrame:GetChildren()) do
+            if button:IsA("TextButton") then button.Size = UDim2.fromOffset(44, height) end
+        end
     end
     UI.Design.motion(mapFrame, 0.2, {Size = targetSize, Position = targetPos, AnchorPoint = targetAnchor})
 end
@@ -260,7 +290,7 @@ local function initMinimap()
     nameLabel.Parent = mapFrame
 
     controlFrame = Instance.new("Frame")
-    controlFrame.Size = UDim2.new(0, 50, 0, 160)
+    controlFrame.Size = UDim2.new(0, 50, 0, 200)
     controlFrame.Position = UDim2.new(0, -65, 0, 0)
     controlFrame.BackgroundTransparency = 1
     controlFrame.Parent = mapFrame
@@ -271,10 +301,27 @@ local function initMinimap()
 
     toggleBtn = Instance.new("TextButton"); styleButton(toggleBtn, "[+]", 1)
     maxBtn = Instance.new("TextButton"); styleButton(maxBtn, "[M]", 2)
-    perspectiveBtn = Instance.new("TextButton"); styleButton(perspectiveBtn, "2D", 3)
+    perspectiveBtn = Instance.new("TextButton"); styleButton(perspectiveBtn, mapPerspectiveMode, 3)
+    local function zoom(direction)
+        targetScale = math.clamp(targetScale + direction * CONFIG.ZoomIncrement, CONFIG.MinZoomScale, CONFIG.MaxZoomScale)
+    end
+    local closer, farther = Instance.new("TextButton"), Instance.new("TextButton")
+    styleButton(closer, "+", 4)
+    styleButton(farther, "-", 5)
+    closer.Activated:Connect(function() zoom(-1) end)
+    farther.Activated:Connect(function() zoom(1) end)
 
+    local resize
+    local function watchCamera(initial)
+        if resize then resize:Disconnect(); connections[resize] = nil; resize = nil end
+        if Workspace.CurrentCamera then
+            resize = watch(Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"), function() updateLayoutVisuals(true) end)
+            if not initial then updateLayoutVisuals(true) end
+        end
+    end
+    watch(Workspace:GetPropertyChangedSignal("CurrentCamera"), watchCamera)
     updateLayoutVisuals()
-    if Workspace.CurrentCamera then watch(Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"), updateLayoutVisuals) end
+    watchCamera(true)
     watch(CONFIG.ScanFolder.DescendantRemoving, function(obj)
         if mirrors[obj] then mirrors[obj]:Destroy(); mirrors[obj] = nil end
     end)
@@ -306,11 +353,7 @@ local function initMinimap()
 
     viewport.InputChanged:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseWheel then
-            if input.Position.Z > 0 then
-                targetScale = math.clamp(targetScale - CONFIG.ZoomIncrement, CONFIG.MinZoomScale, CONFIG.MaxZoomScale)
-            else
-                targetScale = math.clamp(targetScale + CONFIG.ZoomIncrement, CONFIG.MinZoomScale, CONFIG.MaxZoomScale)
-            end
+            zoom(input.Position.Z > 0 and -1 or 1)
         elseif isDraggingAxis and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
             if mapPerspectiveMode == "3D" then
                 orbitAngleX = orbitAngleX - (input.Delta.X * 0.4)
@@ -331,28 +374,32 @@ local function initMinimap()
         end
     end)
 
+    local watchers = {}
     local function onPlayerAdded(player)
+        if watchers[player] then return end
         local function refresh(char)
             if char and char == player.Character and player.Parent then cleanAndMirrorCharacter(player, char) end
         end
-        watch(player.CharacterRemoving, function()
-            if player == localPlayer then table.clear(localPose) end
-            if activeCharacterClones[player] then
-                activeCharacterClones[player]:Destroy()
-                activeCharacterClones[player] = nil
-            end
-        end)
-        watch(player.CharacterAdded, refresh)
-        watch(player.CharacterAppearanceLoaded, refresh)
+        watchers[player] = {
+            watch(player.CharacterRemoving, function() removeAvatar(player) end),
+            watch(player.CharacterAdded, refresh),
+            watch(player.CharacterAppearanceLoaded, refresh),
+        }
         refresh(player.Character)
     end
 
-    for _, p in ipairs(Players:GetPlayers()) do onPlayerAdded(p) end
     watch(Players.PlayerAdded, onPlayerAdded)
-    watch(Players.PlayerRemoving, function(p)
-        if activeCharacterClones[p] then activeCharacterClones[p]:Destroy(); activeCharacterClones[p] = nil end
+    watch(Players.PlayerRemoving, function(player)
+        for _, conn in ipairs(watchers[player] or {}) do
+            conn:Disconnect()
+            connections[conn] = nil
+        end
+        watchers[player] = nil
+        removeAvatar(player)
     end)
+    for _, p in ipairs(Players:GetPlayers()) do onPlayerAdded(p) end
 
+    local remoteElapsed = 0
     local elapsed, budget = 0, 0
     watch(RunService.RenderStepped, function(deltaTime)
         if not S.MinimapActive or not mapFrame or not mapFrame.Visible then return end
@@ -376,7 +423,7 @@ local function initMinimap()
 
         if mapPerspectiveMode == "2D" then
             local cameraHeight = (actualLerpedScale / 2) / math.tan(math.rad(mapCamera.FieldOfView / 2))
-            mapCamera.CFrame = CFrame.new(currentFocusPosition + Vector3.new(0, cameraHeight, 0), currentFocusPosition)
+            mapCamera.CFrame = CFrame.new(currentFocusPosition + Vector3.new(0, cameraHeight, 0)) * CFrame.Angles(-math.pi / 2, 0, 0)
         else
             local _, mainCamYaw, _ = mainCamera.CFrame:ToOrientation()
             local combinedYaw = mainCamYaw + math.rad(orbitAngleX)
@@ -392,33 +439,17 @@ local function initMinimap()
             mapCamera.CFrame = CFrame.new(currentFocusPosition + offsetVector, currentFocusPosition)
         end
 
-        for player, clonedModel in pairs(activeCharacterClones) do
-            local realCharacter = player.Character
-            local realRoot = realCharacter and realCharacter:FindFirstChild("HumanoidRootPart")
-            local realHumanoid = realCharacter and realCharacter:FindFirstChildOfClass("Humanoid")
-
-            if player == localPlayer then
-                for part, copy in pairs(localPose) do
-                    if part.Parent and copy.Parent then
-                        copy.CFrame = part.CFrame
-                        copy.Transparency = part.Transparency
-                    else
-                        localPose[part] = nil
-                    end
-                end
-            elseif realRoot and realHumanoid and realHumanoid.Health > 0 then
-                clonedModel.PrimaryPart = clonedModel:FindFirstChild("HumanoidRootPart")
-
-                if clonedModel.PrimaryPart then
-                    clonedModel:SetPrimaryPartCFrame(realRoot.CFrame)
-                    for _, limb in ipairs(clonedModel:GetChildren()) do
-                        if limb:IsA("BasePart") then limb.Transparency = 0 end
-                    end
-                end
-            else
-                for _, limb in ipairs(clonedModel:GetChildren()) do
-                    if limb:IsA("BasePart") then limb.Transparency = 1 end
-                end
+        local own = activeCharacterClones[localPlayer]
+        if own then syncAvatar(own, localRootPart, currentFocusPosition, actualLerpedScale, true) end
+        remoteElapsed += deltaTime
+        if remoteElapsed < 1 / 20 then return end
+        remoteElapsed %= 1 / 20
+        for player, entry in pairs(activeCharacterClones) do
+            if player ~= localPlayer then
+                local char = player.Character
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                local root = char == entry.character and hum and hum.Health > 0 and char:FindFirstChild("HumanoidRootPart")
+                syncAvatar(entry, root, currentFocusPosition, actualLerpedScale, false)
             end
         end
     end)

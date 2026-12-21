@@ -3391,6 +3391,32 @@ UI.addCustomFrameOption = function(parent, height)
     return row
 end
 
+function UI.addESPFriendOptions(drawer, source)
+    local sync, settings = VH.ESPSync, State.S
+    local function bind(key, control)
+        local unsubscribe = sync:Register(key, control.Set)
+        control.Row.Destroying:Connect(unsubscribe)
+    end
+    local function toggle(key, title)
+        bind(key, UI.addToggleOption(drawer, title, settings[key], function(value)
+            sync:Set(key, value, source)
+        end))
+    end
+    if source == "SkipTeammates" then
+        toggle("ESPIgnoreFriends", "Hide friends too")
+        return
+    end
+    UI.addSectionHeader(drawer, "Friends")
+    toggle("ESPFriendsOnly", "Show friends only")
+    toggle("ESPUseFriendColor", "Use friend color")
+    local colors = {"Cyan", "Green", "Blue", "Yellow", "Red", "White"}
+    bind("ESPFriendColor", UI.addDropdownOption(drawer, "Friend color", colors,
+        table.find(colors, settings.ESPFriendColor) or 1, function(_, color)
+            sync:Set("ESPFriendColor", color, source)
+        end))
+    if source == "ESPPreview" then toggle("ESPPreviewFriend", "Preview as friend") end
+end
+
 UI.addScrollFeedOption = function(parent, height)
     local row = Instance.new("Frame")
     row.Size = UDim2.new(1, -8, 0, height); row.Position = UDim2.new(0, 4, 0, 0)
