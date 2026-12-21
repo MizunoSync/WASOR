@@ -1,32 +1,14 @@
 -- BETTER FILTER FOR CHATHUB.
 
-
---[[
-    UniversalModeration.lua
-    Roblox Luau | Multilingual moderation keyword filter
-
-    Usage:
-        local Filter = require(path.To.UniversalModeration)
-        local blocked, matched = Filter.IsBlocked(message)
-
-    NOTE:
-        Supplemental keyword filter only.
-        Use Roblox TextService for official chat filtering.
-        Review matches before issuing account-level punishments.
-]]
-
 local Filter = {}
 
 local FilterWords = {
-    -- PORTUGUESE: RACIAL / ETHNIC HARASSMENT
     "preto imundo", "preto fedorento", "negro imundo",
     "filho de macaco", "volta pra senzala", "volte pra senzala",
     "macaco imundo", "macaco sujo", "negro sujo",
     "preto sujo", "raça inferior", "volta para a africa",
     "crioulo", "crioula", "crioulos", "macaco", "macacos",
     "macaca", "macacas",
-
-    -- PORTUGUESE: PROFANITY
     "filho da puta", "filha da puta", "filhos da puta",
     "filhas da puta", "filhodaputa", "filhadaputa",
     "vai tomar no seu cu", "vai tomar no cu",
@@ -43,29 +25,19 @@ local FilterWords = {
     "putaria", "corno", "corna", "babaca", "otário", "otario",
     "imbecil", "escroto", "escrota", "nojento", "nojenta",
     "fdp", "vtnc", "vsf", "tmnc", "tnc", "pqp", "krl", "crl",
-
-    -- PORTUGUESE: HOMOPHOBIC / TRANSPHOBIC SLURS
     "viadinho", "viadão", "viadao", "viado", "traveco",
     "boiola", "bicha", "bichinha", "baitola", "maricas",
     "sapatão", "sapatao",
-
-    -- PORTUGUESE: DISABILITY-RELATED INSULTS
     "retardado", "retardada", "retardados", "retardadas",
     "mongoloide", "débil mental", "debil mental",
     "aleijado", "aleijada",
-
-    -- ENGLISH: RACIAL / ETHNIC SLURS
     "nigger", "niggers", "nigga", "niggas",
     "n1gger", "n1gga", "ni99er", "ni99a",
     "chink", "gook", "kike", "wetback", "spic",
     "raghead", "towelhead", "cracker", "coon",
     "darkie", "darky", "sambo", "beaner", "honky",
-
-    -- ENGLISH: HOMOPHOBIC / TRANSPHOBIC SLURS
     "faggot", "faggots", "fag", "fags", "dyke",
     "tranny", "shemale", "homo trash",
-
-    -- ENGLISH: PROFANITY / HARASSMENT
     "motherfucker", "motherfuckers", "mother fucker",
     "fuck", "fucks", "fucked", "fucking", "fucker",
     "fuckers", "fuck off", "fuck you", "fuck u",
@@ -78,14 +50,10 @@ local FilterWords = {
     "jackass", "smartass", "dumb fuck", "dumbfuck",
     "cunt", "cunts", "twat", "wanker", "bellend",
     "prick", "piss off", "stfu", "gtfo",
-
-    -- ENGLISH: SEXUAL INSULTS
     "cockhead", "cock sucker", "cocksucker",
     "dick sucker", "dicksucker", "cumdump", "cumslut",
     "slut", "sluts", "whore", "whores", "skank",
     "hoes", "thots",
-
-    -- SPANISH
     "hijo de puta", "hija de puta", "hijos de puta",
     "hijas de puta", "chinga tu madre", "chingatumadre",
     "vete a la mierda", "vete al carajo",
@@ -97,16 +65,12 @@ local FilterWords = {
     "culero", "culera", "mierda", "verga", "chingada",
     "chingado", "malparido", "malparida", "gonorrea",
     "hdp", "ctm", "qliao",
-
-    -- FRENCH
     "putain", "putain de merde", "bordel", "connard",
     "connasse", "enculé", "encule", "enculée", "enculee",
     "salaud", "salopard", "salope", "ta gueule",
     "nique ta mère", "nique ta mere", "ntm", "fdp",
     "fils de pute", "fille de pute", "merde", "tapette",
     "gouine", "bâtard", "batard",
-
-    -- GERMAN
     "scheiße", "scheisse", "scheiss", "fick dich",
     "ficken", "gefickt", "wichser", "arschloch",
     "arschlöcher", "arschloecher", "hurensohn",
@@ -114,85 +78,53 @@ local FilterWords = {
     "schwuchtel", "kanake", "spast", "vollidiot",
     "missgeburt", "verpiss dich", "halt die fresse",
     "heil hitler",
-
-    -- ITALIAN
     "vaffanculo", "fanculo", "figlio di puttana",
     "figlia di puttana", "pezzo di merda", "stronzo",
     "stronza", "stronzi", "bastardo", "bastarda",
     "coglione", "coglioni", "minchione", "troia",
     "puttana", "puttane", "frocio", "ricchione", "finocchio",
-
-    -- DUTCH
     "kankerhoer", "kankerlijer", "kanker", "teringlijer",
     "godverdomme", "klootzak", "lul", "eikel", "kut",
     "hoer", "flikker", "tyfuslijer",
-
-    -- POLISH
     "kurwa", "kurwy", "chuj", "cipa", "pizda", "jebac",
     "jebać", "jebany", "jebana", "spierdalaj",
     "wypierdalaj", "skurwysyn", "sukinsyn", "pedał",
     "ciota", "debil", "pojeb",
-
-    -- RUSSIAN TRANSLITERATION
     "blyat", "blyad", "blyadi", "suka", "suki",
     "sukin syn", "mudak", "pidor", "pizda", "khuy",
     "hui", "ebat", "yebat", "eblan", "dolboeb",
     "zalupa", "shlyukha", "govno", "gandon", "ublyudok",
-
-    -- TURKISH
     "orospu", "orospu cocugu", "orospu çocuğu",
     "siktir", "sikik", "amk", "amina koyim",
     "amına koyayım", "piç", "ibne", "göt", "got",
     "yarrak", "kahpe", "pezevenk", "şerefsiz",
     "serefsiz", "gerizekalı", "gerizekali",
-
-    -- ARABIC TRANSLITERATION
     "sharmouta", "sharmuta", "ibn el kalb",
     "ibn al kalb", "khawal", "ahbal", "kuss ummak",
-
-    -- HINDI / URDU TRANSLITERATION
     "bhenchod", "behenchod", "madarchod", "chutiya",
     "chutiye", "gaand", "gandu", "randi", "harami",
     "haramzada", "bhosdike", "bhosdiwala", "lavde",
-
-    -- CHINESE
     "cao ni ma", "cao nima", "sha bi", "shabi",
     "ni ma de", "wang ba dan", "傻逼", "操你妈",
     "他妈的", "狗屎", "王八蛋",
-
-    -- JAPANESE
     "死ね", "しね", "くたばれ", "くそ", "クソ",
     "ばか", "バカ", "あほ", "アホ", "きもい",
     "きしょい", "ちんかす", "くそったれ", "ふざけんな",
-
-    -- KOREAN
     "씨발", "시발", "씨팔", "병신", "개새끼",
     "새끼", "좆", "지랄", "닥쳐", "꺼져", "엿먹어",
-
-    -- INDONESIAN / MALAY
     "kontol", "memek", "bangsat", "anjing", "babi",
     "asu", "jancok", "ngentot", "brengsek", "kampret",
     "keparat", "pukimak",
-
-    -- FILIPINO / TAGALOG
     "putang ina", "putangina", "tangina", "gago",
     "gaga", "ulol", "tarantado", "leche", "punyeta",
     "inutil", "hayop ka",
-
-    -- GREEK
     "malaka", "malakas", "skata", "poustis",
     "gamoto", "gamise", "katharma",
-
-    -- ROMANIAN
     "muie", "futu-ti", "fututi", "pizda", "cacat",
     "tampit", "curve",
-
-    -- NORDIC LANGUAGES
     "hora", "fitta", "kuk", "jævla", "jaevla",
     "helvete", "faen", "fitte", "röv", "rov",
     "skithuvud", "røvhul",
-
-    -- ADULT CONTENT / PORNOGRAPHY
     "porn", "porno", "p0rn", "pr0n", "pornography",
     "pornographic", "pornhub", "hentai", "rule34",
     "rule 34", "nsfw", "not safe for work",
@@ -202,14 +134,10 @@ local FilterWords = {
     "erotica", "onlyfans", "only fans", "camgirl",
     "sex tape", "porn site", "porn link", "free porn",
     "watch porn", "send nudes", "send me nudes",
-
-    -- ADULT IMAGE SITES
     "e621", "e926", "danbooru", "gelbooru",
     "rule34.xxx", "rule34.paheal", "realbooru",
     "safebooru", "konachan", "yande.re",
     "adult booru", "explicit booru",
-
-    -- SEXUAL ACTIVITY / SOLICITATION
     "blowjob", "blow job", "handjob", "hand job",
     "footjob", "foot job", "deepthroat", "deep throat",
     "cum", "cumming", "cumshot", "semen",
@@ -217,8 +145,6 @@ local FilterWords = {
     "masturbation", "orgasm", "fetish", "bdsm",
     "sex toy", "sexual services", "escort service",
     "hookup", "hook up", "send explicit pictures",
-
-    -- CHILD SAFETY / EXPLOITATION
     "children", "child", "minor", "minors", "underage",
     "under age", "under 18", "under eighteen",
     "child exploitation", "child abuse",
@@ -334,7 +260,6 @@ local function normalize(text)
         text = text:gsub(char, "")
     end
 
-    -- Common leetspeak substitutions
     text = text:gsub("0", "o")
     text = text:gsub("1", "i")
     text = text:gsub("3", "e")
@@ -343,8 +268,6 @@ local function normalize(text)
     text = text:gsub("7", "t")
     text = text:gsub("@", "a")
     text = text:gsub("%$", "s")
-
-    -- Replace punctuation with spaces
     text = text:gsub("[%p%c]", " ")
     text = text:gsub("%s+", " ")
     text = text:match("^%s*(.-)%s*$") or text
@@ -385,13 +308,10 @@ function Filter.IsBlocked(message)
     local padded = " " .. normalized .. " "
 
     for word in pairs(NormalizedWords) do
-        -- Exact word / phrase matching
         if padded:find(" " .. word .. " ", 1, true) then
             return true, word
         end
 
-        -- URL tokens and distinctive phrases can occur
-        -- within longer messages.
         if word:find("%.", 1, true)
             or word:find("://", 1, true)
             or word:find(" ", 1, true) then
@@ -402,7 +322,6 @@ function Filter.IsBlocked(message)
         end
     end
 
-    -- Detect selected terms with inserted spaces.
     local joined = compact(normalized)
 
     for phrase in pairs(CompactPhrases) do
