@@ -1,7 +1,9 @@
+-- ChatHub transport settings. The project-wide pause still takes priority.
 local USE_SECURE_RPC = false
 local ENABLE_REMOTE_HISTORY = false
 local CLIENT_SENDS_UPDATED_AT = false
 
+-- Suspend standalone launches as well as the WASOR entry points.
 if not _G.VoidHub or not _G.VoidHub.State or _G.VoidHub.State.networkPaused ~= false then
     if type(_G.ChatHub_Cleanup) == "function" then pcall(_G.ChatHub_Cleanup) end
     return
@@ -69,7 +71,12 @@ local HubTheme = nil
 local SUPABASE_URL = "https://nlavwcbdqcmoqmojraeu.supabase.co"
 local SUPABASE_KEY = "sb_publishable__HC4Z5_wV2Daf8o-mgt89Q_z_JH2cif"
 
-local BETTER_FILTER_URL = _G.BETTER_FILTER_URL or "https://raw.githubusercontent.com/MizunoSync/WASOR/refs/heads/main/ChatFilter/BetterFilter.lua"
+--------------------------------------------------------------------------------
+-- BETTER FILTER CONFIGURATION
+-- You can set _G.BETTER_FILTER_URL or edit this URL to host Betterfilter.lua
+-- in ANY separate repository (e.g. secondary GitHub repo, Gist, Pastebin).
+--------------------------------------------------------------------------------
+local BETTER_FILTER_URL = _G.BETTER_FILTER_URL or "https://raw.githubusercontent.com/MizunoSync/WASOR/main/Betterfilter.lua"
 local BETTER_FILTER_CACHE_FILE = "Betterfilter.lua"
 
 local KEY_FILENAME = "admin_key.txt"
@@ -321,6 +328,8 @@ local function getExecutor()
         end
     end
 
+    -- 1. If raw identity contains a known official executor, extract ONLY the real official name
+    -- (stripping any custom hub tampering like "ToxHub | Potassium" -> "Potassium")
     if raw and type(raw) == "string" then
         local low = string.lower(raw)
         for _, item in ipairs(CUI.KNOWN_EXECUTORS) do
