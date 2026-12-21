@@ -1,4 +1,4 @@
--- BETTER FILTER FOR CHATHUB.
+-- BETTER FILTER FOR CHATHUB. PROFANITY FILTER!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 
 local Filter = {}
 
@@ -145,16 +145,6 @@ local FilterWords = {
     "masturbation", "orgasm", "fetish", "bdsm",
     "sex toy", "sexual services", "escort service",
     "hookup", "hook up", "send explicit pictures",
-    "children", "child", "minor", "minors", "underage",
-    "under age", "under 18", "under eighteen",
-    "child exploitation", "child abuse",
-    "child sexual abuse", "child pornography",
-    "child porn", "csam", "grooming", "online grooming",
-    "sexual predator", "pedophile", "pedophilia",
-    "paedophile", "paedophilia", "sexualizing minors",
-    "minor nudes", "underage nudes", "jailbait",
-    "loli", "lolicon", "shota", "shotacon",
-
     -- URL SCHEMES / GENERAL LINKS
     "http://", "https://", "http:", "https:",
     "hxxp://", "hxxps://", "ttps://",
