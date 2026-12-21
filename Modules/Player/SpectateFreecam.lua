@@ -28,6 +28,38 @@ local disableFreecam = Utils.disableFreecam
 
 local spectateStatsLabels = State.spectateStatsLabels
 
+local cameraModes = {"Default", "Force First Person", "Force Third Person"}
+local cameraChoice, originalView = 1, nil
+local function restoreView()
+    if not originalView then return end
+    LP.CameraMode = originalView.mode
+    LP.CameraMinZoomDistance = originalView.min
+    if originalView.raisedMax and LP.CameraMaxZoomDistance == 12 then
+        LP.CameraMaxZoomDistance = originalView.max
+    end
+    originalView = nil
+    cameraChoice = 1
+end
+local function selectView(index)
+    restoreView()
+    if index == 1 then return end
+    resetCameraToSelf()
+    originalView = {mode = LP.CameraMode, min = LP.CameraMinZoomDistance, max = LP.CameraMaxZoomDistance}
+    cameraChoice = index
+    if index == 2 then
+        LP.CameraMinZoomDistance = 0.5
+        LP.CameraMode = Enum.CameraMode.LockFirstPerson
+    else
+        LP.CameraMode = Enum.CameraMode.Classic
+        if originalView.max < 4 then
+            originalView.raisedMax = true
+            LP.CameraMaxZoomDistance = 12
+        end
+        LP.CameraMinZoomDistance = math.max(4, originalView.min)
+    end
+end
+Utils.registerCleanup("CameraPerspective", restoreView)
+
 local pending, movingTarget, cancelRow, followToggle
 local function showCancel(visible)
     if cancelRow and cancelRow.Parent then cancelRow.Visible = visible end
@@ -245,6 +277,19 @@ registerModule("Player", "Spectate & Freecam", 160, 50, false, false, nil, funct
     end)
 
     addButtonOption(drawer, "Teleport Character to Freecam", Utils.teleportToCamera)
+
+    local perspective = UI.addDropdownOption(drawer, "Camera perspective", cameraModes, cameraChoice, function(index)
+        selectView(index)
+    end)
+    addButtonOption(drawer, "Fix Cam", function()
+        cancelTeleport()
+        restoreView()
+        perspective.Set(cameraModes[1])
+        resetCameraToSelf()
+        Services.UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+        Services.UserInputService.MouseIconEnabled = true
+        notify("Camera and mouse reset", Color3.fromRGB(50, 195, 75))
+    end)
 
     addButtonOption(drawer, "Reset Camera to Character", function()
         cancelTeleport()

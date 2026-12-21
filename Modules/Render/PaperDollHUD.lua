@@ -936,6 +936,43 @@ local portraitOffset, portraitTarget = Vector3.zero, Vector3.zero
 local buttonH = UserInputService.TouchEnabled and 34 or 25
 local viewModes = {"Front", "Back", "Follow Camera", "Follow Movement", "Spin 360"}
 
+local spinYaw = 0
+local function updatePortraitCamera(dt, root, localVel)
+    if not dollCamera or not viewport then return end
+    local mode = S.PaperDollViewMode or "Front"
+    local yaw = math.pi
+    if mode == "Back" then
+        yaw = 0
+    elseif mode == "Spin 360" then
+        spinYaw = (spinYaw + dt * 1.5) % (math.pi * 2)
+        yaw = spinYaw
+    elseif mode == "Follow Camera" and root and Workspace.CurrentCamera then
+        local look = root.CFrame:VectorToObjectSpace(Workspace.CurrentCamera.CFrame.LookVector)
+        yaw = math.atan2(-look.X, -look.Z)
+    elseif mode == "Follow Movement" and localVel and localVel.X^2 + localVel.Z^2 > 0.25 then
+        yaw = math.atan2(-localVel.X, -localVel.Z)
+    end
+    local target = portraitOffset + Vector3.new(0, fitCenter or 0, 0)
+    local offset = Vector3.new(math.sin(yaw), 0, math.cos(yaw)) * (fitDistance or 7.2)
+    dollCamera.CFrame = CFrame.lookAt(target + offset, target)
+    if viewport.CurrentCamera ~= dollCamera then viewport.CurrentCamera = dollCamera end
+end
+
+local function selectDollView(mode)
+    S.PaperDollViewMode = mode
+    if viewToggleBtn then viewToggleBtn.Text = mode end
+    if viewPicker and viewPicker.Row.Parent then viewPicker.Set(mode) end
+    fitDelay = 0
+    local char = localPlayer.Character
+    local root = char and (char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart)
+    updatePortraitCamera(0, root, root and root.CFrame:VectorToObjectSpace(root.AssemblyLinearVelocity))
+    saveConfig()
+end
+
+local function flipView()
+    selectDollView((S.PaperDollViewMode or "Front") == "Front" and "Back" or "Front")
+end
+
 local function initPaperDollHUD()
     if dollInitialized and hudFrame and hudFrame.Parent then return end
     dollInitialized = true
@@ -989,7 +1026,7 @@ local function initPaperDollHUD()
     dollCamera = Instance.new("Camera")
     dollCamera.FieldOfView = 42
     viewport.CurrentCamera = dollCamera
-    dollCamera.Parent = worldModel
+    dollCamera.Parent = viewport
 
     viewToggleBtn = Instance.new("TextButton")
     viewToggleBtn.Name = "ViewToggleBtn"
@@ -1028,13 +1065,10 @@ local function initPaperDollHUD()
         btnStroke.Transparency = 0.5
     end)
 
-    viewToggleBtn.Activated:Connect(function()
-        local cur = table.find(viewModes, S.PaperDollViewMode or "Front") or 1
-        local nxt = (cur % #viewModes) + 1
-        S.PaperDollViewMode = viewModes[nxt]
-        if viewPicker then viewPicker.Set(S.PaperDollViewMode) end
-        viewToggleBtn.Text = S.PaperDollViewMode
-        saveConfig()
+    viewToggleBtn.Activated:Connect(flipView)
+    viewToggleBtn.MouseButton2Click:Connect(function()
+        local current = table.find(viewModes, S.PaperDollViewMode) or 1
+        selectDollView(viewModes[current % #viewModes + 1])
     end)
 
     if UI and UI.registerClampTarget then UI.registerClampTarget(hudFrame) end
@@ -1061,7 +1095,6 @@ local function initPaperDollHUD()
     end)
 end
 
-local spinYaw = 0
 
 local function updateDollStep(dt)
     if not hudFrame or not hudFrame.Visible or not worldModel then return end
@@ -1136,32 +1169,6 @@ local function updateDollStep(dt)
 
     syncDollPose(realChar, dollCharClone, baseOffsetCF, velocitySwayCF)
 
-    local mode = S.PaperDollViewMode or "Front"
-    local yawAngle = math.pi
-
-    if mode == "Front" then
-        yawAngle = math.pi
-    elseif mode == "Back" then
-        yawAngle = 0
-    elseif mode == "Spin 360" then
-        spinYaw = (spinYaw + dt * 1.5) % (math.pi * 2)
-        yawAngle = spinYaw
-    elseif mode == "Follow Camera" then
-        local cam = Workspace.CurrentCamera
-        if cam and realHRP then
-            local _, camYaw, _ = cam.CFrame:ToOrientation()
-            local _, hrpYaw, _ = realHRP.CFrame:ToOrientation()
-            yawAngle = (camYaw - hrpYaw)
-        end
-    elseif mode == "Follow Movement" then
-        if realHRP and speed > 0.5 then
-            local moveDir = realHRP.AssemblyLinearVelocity.Unit
-            yawAngle = math.atan2(-moveDir.X, -moveDir.Z)
-        else
-            yawAngle = math.pi
-        end
-    end
-
     fitDelay -= dt
     if fitDelay <= 0 then
         fitDelay = 0.25
@@ -1182,11 +1189,8 @@ local function updateDollStep(dt)
         fitDistance += (fitTarget - fitDistance) * alpha
     end
     fitCenter = (fitCenter or centerTarget) + (centerTarget - (fitCenter or centerTarget)) * alpha
-    local dist, camHeight = fitDistance, fitCenter
-    local camX = math.sin(yawAngle) * dist
-    local camZ = math.cos(yawAngle) * dist
     portraitOffset = portraitOffset:Lerp(portraitTarget, alpha)
-    dollCamera.CFrame = CFrame.new(portraitOffset + Vector3.new(camX, camHeight, camZ), portraitOffset + Vector3.new(0, camHeight, 0))
+    updatePortraitCamera(dt, realHRP, localVel)
 end
 
 local function togglePaperDollHUD(v)
@@ -1229,7 +1233,7 @@ Utils.registerCleanup("PaperDollHUD", function()
     hudFrame = nil
 end)
 
-local viewModeOptions = {"Front", "Back", "Follow Camera", "Follow Movement", "Spin 360"}
+
 
 registerModule("Render", "Paper DollView", 440, 50, true, S.PaperDollActive, function(v)
     togglePaperDollHUD(v)
@@ -1240,10 +1244,8 @@ end, function(drawer)
         lightDoll()
         saveConfig()
     end)
-    viewPicker = addDropdownOption(drawer, "Doll View Mode", viewModeOptions, table.find(viewModeOptions, S.PaperDollViewMode or "Front") or 1, function(_, opt)
-        S.PaperDollViewMode = opt
-        if viewToggleBtn then viewToggleBtn.Text = opt end
-        saveConfig()
+    viewPicker = addDropdownOption(drawer, "Doll View Mode", viewModes, table.find(viewModes, S.PaperDollViewMode or "Front") or 1, function(_, opt)
+        selectDollView(opt)
     end)
     addToggleOption(drawer, "Fit full avatar", S.PaperDollFit ~= false, function(v)
         S.PaperDollFit = v
@@ -1266,16 +1268,7 @@ end, function(drawer)
         end
         saveConfig()
     end)
-    addButtonOption(drawer, "Toggle Front / Back View", function()
-        if S.PaperDollViewMode == "Front" then
-            S.PaperDollViewMode = "Back"
-        else
-            S.PaperDollViewMode = "Front"
-        end
-        if viewPicker then viewPicker.Set(S.PaperDollViewMode) end
-        if viewToggleBtn then viewToggleBtn.Text = S.PaperDollViewMode end
-        saveConfig()
-    end)
+    addButtonOption(drawer, "Toggle Front / Back View", flipView)
     addButtonOption(drawer, "Reset HUD Position (Bottom-Left)", function()
         S.PaperDollX = 16
         S.PaperDollY = -20

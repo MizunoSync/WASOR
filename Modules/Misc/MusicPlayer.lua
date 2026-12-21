@@ -374,7 +374,7 @@ end
 
 local function transport(drawer)
     local palette = UI.PALETTE
-    local card = UI.addCustomFrameOption(drawer, 106)
+    local card = UI.addCustomFrameOption(drawer, 150)
     card.BackgroundColor3 = palette.BgSurface
     card.BackgroundTransparency = 0.12
     Instance.new("UICorner", card).CornerRadius = UDim.new(0, 4)
@@ -392,16 +392,16 @@ local function transport(drawer)
         text.Parent = card
         return text
     end
-    local state = label(12, 8, UDim.new(1, -142))
-    state.TextTruncate = Enum.TextTruncate.AtEnd
+    local state = label(12, 6, UDim.new(1, -24))
+    local statusLabel = label(12, 25, UDim.new(1, -112))
     state.TextColor3 = palette.TextPrimary
-    local time = label(0, 8, UDim.new(0, 120), Enum.TextXAlignment.Right)
-    time.Position = UDim2.new(1, -132, 0, 8)
+    local time = label(0, 25, UDim.new(0, 92), Enum.TextXAlignment.Right)
+    time.Position = UDim2.new(1, -104, 0, 25)
     time.Font = Enum.Font.Code
-    local function action(x, width, title, fn)
+    local function action(side, title, fn)
         local b = Instance.new("TextButton")
-        b.Size = UDim2.fromOffset(width, 32)
-        b.Position = UDim2.fromOffset(x, 61)
+        b.Size = UDim2.new(0.5, -15, 0, 32)
+        b.Position = UDim2.new(side, side == 0 and 12 or 3, 0, 78)
         b.Text = title
         b.TextSize = 11
         b.Font = Enum.Font.GothamMedium
@@ -418,14 +418,14 @@ local function transport(drawer)
         end)
         return b
     end
-    local play = action(12, 64, "Play", function(sound)
+    local play = action(0, "Play", function(sound)
         local controls = sharedControls(sound)
         if controls then controls.Toggle(); return end
         if sound.IsPlaying then sound:Pause()
         elseif sound.IsPaused then sound:Resume()
         else sound:Play() end
     end)
-    action(81, 48, "Stop", function(sound)
+    action(0.5, "Stop", function(sound)
         local controls = sharedControls(sound)
         if controls then controls.Stop() else sound:Stop() end
     end)
@@ -457,20 +457,21 @@ local function transport(drawer)
         UI.bindPointer(hit, Services.UserInputService, change, change, finish)
         return fill
     end
-    local seek = slider(12, 27, 24, function(sound, value)
+    local seek = slider(12, 45, 24, function(sound, value)
         local controls = sharedControls(sound)
         if controls then controls.Seek(value)
         elseif sound.TimeLength > 0 then sound.TimePosition = value * sound.TimeLength end
     end)
-    local volume = slider(144, 62, 198, function(sound, value)
+    label(12, 119, UDim.new(0, 45)).Text = "Volume"
+    local volume = slider(61, 114, 115, function(sound, value)
         local controls = sharedControls(sound)
         if controls then controls.Volume(value) else sound.Volume = value * 2 end
     end, function()
         local controls = sharedControls(getMusicSound())
         if controls then controls.CommitVolume() end
     end)
-    local percent = label(0, 67, UDim.new(0, 40), Enum.TextXAlignment.Right)
-    percent.Position = UDim2.new(1, -10, 0, 67)
+    local percent = label(0, 119, UDim.new(0, 40), Enum.TextXAlignment.Right)
+    percent.Position = UDim2.new(1, -12, 0, 119)
     percent.AnchorPoint = Vector2.new(1, 0)
     volume.BackgroundColor3 = palette.TextMuted
     local function refresh()
@@ -479,13 +480,15 @@ local function transport(drawer)
         local duration = ready and sound.TimeLength or 0
         local position = ready and sound.TimePosition or 0
         local playing = ready and sound.IsPlaying
+        statusLabel.Text = ""
         state.Text = isLoading and "Opening player…" or (not ready and "No track loaded" or
             (playing and "Playing" or (sound.IsPaused and "Paused" or "Stopped")))
         local controls = ready and sharedControls(sound)
         if controls then
             local status, current, title = controls.Status()
             ready, playing, position = status ~= "Idle", status == "Playing", current
-            state.Text = ready and (title and status .. "  /  " .. title or status) or "No track loaded"
+            state.Text = ready and (title or status) or "No track loaded"
+            statusLabel.Text = ready and title and status or ""
         end
         play.Text = playing and "Pause" or "Play"
         play.TextTransparency = ready and 0 or 0.55

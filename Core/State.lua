@@ -133,7 +133,7 @@ State.S = {
     AntiKnockbackActive = false, AntiKnockbackCapMult = 1.6, AntiKnockbackMaxY = 90,
     AntiTripActive = false,
     BackpackCarryActive = false, BackpackCarryTargetName = "",
-    BlackholeActive = false, BlackholeHeight = 10, BlackholeSpinSpeed = 45, BlackholePullStrength = 4,
+    BlackholeActive = false, BlackholeReverse = false, BlackholeLimit = 0, BlackholeHeight = 10, BlackholeSpinSpeed = 45, BlackholePullStrength = 4,
     ChatEditCover = ".",
     DashActive = false, DashPower = 1.0, DashKey = Enum.KeyCode.X,
     DriftActive = false, DriftSpeed = 1.0,

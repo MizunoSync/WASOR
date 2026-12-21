@@ -1956,7 +1956,7 @@ Utils.spectatePlayer = function(target)
     if target and target.Character then
         local hum = target.Character:FindFirstChildOfClass("Humanoid")
         if hum then
-            local cam = Services.Camera or (Services.Workspace and Services.Workspace.CurrentCamera)
+            local cam = (Services.Workspace and Services.Workspace.CurrentCamera) or Services.Camera
             if cam then
                 cam.CameraType = Enum.CameraType.Custom
                 cam.CameraSubject = hum
@@ -2085,12 +2085,12 @@ Utils.spectatePlayer = function(target)
         end
     end
 
-    local cam = Services.Camera or (Services.Workspace and Services.Workspace.CurrentCamera)
+    local cam = (Services.Workspace and Services.Workspace.CurrentCamera) or Services.Camera
     if cam then
         cam.CameraType = Enum.CameraType.Custom
         local myChar = Services.LP.Character
         local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
-        if myHum then cam.CameraSubject = myHum end
+        if myHum then cam.CameraSubject = State.ghostCameraTarget or myHum end
     end
     State.currentSpectateTarget = nil
     State.S.FollowTarget = nil
@@ -2241,14 +2241,36 @@ Utils.enableFreecam = function()
 
     local UIS = Services.UserInputService
 
-    local function clearMovement()
-        for key in pairs(moveInputs) do moveInputs[key] = 0 end
+    local looking, lastPointer = false, nil
+    local function releaseLook()
+        looking, lastPointer = false, nil
         if State.freecamBefore then UIS.MouseBehavior = State.freecamBefore.mouse end
+    end
+    State.freecamMouseConn = UIS.InputChanged:Connect(function(input)
+        if not looking or input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
+        local delta = input.Delta
+        if lastPointer and delta.X == 0 and delta.Y == 0 and UIS.MouseBehavior == Enum.MouseBehavior.Default then
+            delta = input.Position - lastPointer
+        end
+        lastPointer = input.Position
+        yaw -= delta.X * 0.003
+        pitch = math.clamp(pitch - delta.Y * 0.003, -math.rad(88), math.rad(88))
+    end)
+    local function clearMovement()
+        releaseLook()
+        for key in pairs(moveInputs) do moveInputs[key] = 0 end
     end
     State.freecamBlur = UIS.WindowFocusReleased:Connect(clearMovement)
     State.freecamTyping = UIS.TextBoxFocused:Connect(clearMovement)
     State.freecamInputBeganConn = UIS.InputBegan:Connect(function(input, gpe)
-        if gpe or UIS:GetFocusedTextBox() then return end
+        if UIS:GetFocusedTextBox() or State.isBindingKey then return end
+        -- Roblox can mark the camera drag as processed even without Shift Lock.
+        if input.UserInputType == Enum.UserInputType.MouseButton2 then
+            looking, lastPointer = true, input.Position
+            UIS.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
+            return
+        end
+        if gpe then return end
         local key = input.KeyCode
         if key == Enum.KeyCode.W then moveInputs.W = 1
         elseif key == Enum.KeyCode.S then moveInputs.S = 1
@@ -2261,6 +2283,7 @@ Utils.enableFreecam = function()
     end)
 
     State.freecamInputEndedConn = UIS.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton2 then releaseLook() end
         local key = input.KeyCode
         if key == Enum.KeyCode.W then moveInputs.W = 0
         elseif key == Enum.KeyCode.S then moveInputs.S = 0
@@ -2297,15 +2320,12 @@ Utils.enableFreecam = function()
             curCam.CameraType = Enum.CameraType.Scriptable
         end
 
-        local isRmbDown = not UIS:GetFocusedTextBox() and UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
-        if isRmbDown then
-            UIS.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
-            local delta = UIS:GetMouseDelta()
-            local sens = 0.003
-            yaw = yaw - delta.X * sens
-            pitch = math.clamp(pitch - delta.Y * sens, -math.rad(88), math.rad(88))
-        else
-            UIS.MouseBehavior = State.freecamBefore.mouse
+        if looking then
+            if UIS:GetFocusedTextBox() or not UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
+                releaseLook()
+            elseif UIS.MouseBehavior ~= Enum.MouseBehavior.LockCurrentPosition then
+                UIS.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
+            end
         end
 
         local rotCFrame = CFrame.fromOrientation(pitch, yaw, 0)
@@ -2350,6 +2370,7 @@ Utils.disableFreecam = function()
     if State.freecamConnection then State.freecamConnection:Disconnect(); State.freecamConnection = nil end
     if State.freecamInputBeganConn then State.freecamInputBeganConn:Disconnect(); State.freecamInputBeganConn = nil end
     if State.freecamInputEndedConn then State.freecamInputEndedConn:Disconnect(); State.freecamInputEndedConn = nil end
+    if State.freecamMouseConn then State.freecamMouseConn:Disconnect(); State.freecamMouseConn = nil end
     if State.freecamTouchConn then State.freecamTouchConn:Disconnect(); State.freecamTouchConn = nil end
 
     if State.freecamBlur then State.freecamBlur:Disconnect(); State.freecamBlur = nil end
@@ -2729,6 +2750,7 @@ end
 
 Utils.enableGhostMode = function()
     if ghostSession then return end
+    if State.isFreecam or State.currentSpectateTarget then Utils.resetCameraToSelf() end
     local S = State.S
     local myChar = Services.LP.Character
     local myHRP = myChar and (myChar:FindFirstChild("HumanoidRootPart") or myChar:FindFirstChild("Torso") or myChar.PrimaryPart)
@@ -2736,7 +2758,7 @@ Utils.enableGhostMode = function()
     if not myHRP or not myHum or myHum.Health <= 0 then cancelGhost(); return end
     local camera = Services.Workspace.CurrentCamera or Services.Camera
     if not camera then cancelGhost(); return end
-    local session = {root = myHRP, anchored = myHRP.Anchored, surfaces = {}, subject = camera.CameraSubject}
+    local session = {root = myHRP, anchored = myHRP.Anchored, surfaces = {}, subject = camera.CameraSubject, mode = camera.CameraType}
     ghostSession = session
 
     S.GhostParkedCFrame = myHRP.CFrame
@@ -2777,7 +2799,6 @@ Utils.enableGhostMode = function()
         end
 
         local ghostHRP = ghost:FindFirstChild("HumanoidRootPart") or ghost.PrimaryPart or ghost:FindFirstChild("Torso")
-        local ghostHum = ghost:FindFirstChildOfClass("Humanoid")
         assert(ghostHRP)
         -- Cache the avatar links once. Accessories follow the same animated pose as their limbs.
         local links = {}
@@ -2788,20 +2809,31 @@ Utils.enableGhostMode = function()
         Utils.setGhostOpacity(S.GhostOpacity)
         ghost.Parent = Services.Workspace
 
-        if ghostHum then
-            camera.CameraSubject = ghostHum
-        elseif ghostHRP then
-            camera.CameraSubject = ghostHRP
+        -- The anchored clone's Humanoid may never acquire a RootPart.
+        State.ghostCameraTarget = ghostHRP
+        local function followGhost()
+            if camera.CameraType ~= Enum.CameraType.Custom then camera.CameraType = Enum.CameraType.Custom end
+            if camera.CameraSubject ~= ghostHRP then camera.CameraSubject = ghostHRP end
         end
+        followGhost()
 
         local UIS = Services.UserInputService
         State.ghostStepConn = Services.RunService.RenderStepped:Connect(function(dt)
             if ghostSession ~= session then return end
-            if not S.GhostMode or not State.uiRunning or Services.Workspace.CurrentCamera ~= camera or not ghost.Parent or not ghostHRP.Parent
+            if not S.GhostMode or not State.uiRunning or not ghost.Parent or not ghostHRP.Parent
                 or Services.LP.Character ~= myChar or not myHRP.Parent or myHum.Health <= 0 then
                 cancelGhost()
                 return
             end
+            if State.isFreecam or State.currentSpectateTarget then return end
+            local current = Services.Workspace.CurrentCamera
+            if not current then return end
+            if current ~= camera then
+                camera = current
+                session.mode = current.CameraType
+                session.subject = current.CameraSubject ~= ghostHRP and current.CameraSubject or myHum
+            end
+            followGhost()
             for part, copy in pairs(links) do
                 if part.Parent and copy.Parent then
                     copy.CFrame = ghostHRP.CFrame * myHRP.CFrame:ToObjectSpace(part.CFrame)
@@ -2845,6 +2877,7 @@ Utils.disableGhostMode = function(cancelled)
     local session = ghostSession
     if not session then return end
     ghostSession = nil
+    State.ghostCameraTarget = nil
     local S = State.S
     local myHRP = session.root
     if State.ghostStepConn then
@@ -2855,11 +2888,20 @@ Utils.disableGhostMode = function(cancelled)
     local ghost = State.activeGhostModel
     State.activeGhostModel = nil
     local ghostEndCF = session.ghostRoot and session.ghostRoot.CFrame
-    if myHRP.Parent then myHRP.Anchored = session.anchored end
+    local before = State.freecamBefore
+    if before and before.root == myHRP then
+        before.anchored = session.anchored
+    elseif myHRP.Parent then
+        myHRP.Anchored = session.anchored
+    end
     local camera = Services.Workspace.CurrentCamera or Services.Camera
-    if ghost and camera and camera.CameraSubject and camera.CameraSubject:IsDescendantOf(ghost) then
-        local subject = session.subject
-        if subject and subject.Parent then camera.CameraSubject = subject end
+    local subject = session.subject
+    if not subject or not subject.Parent then subject = Utils.getHum() end
+    if before and before.subject == session.ghostRoot then
+        before.subject, before.mode = subject, session.mode
+    elseif camera and session.ghostRoot and camera.CameraSubject == session.ghostRoot then
+        if subject then camera.CameraSubject = subject end
+        camera.CameraType = session.mode
     end
     if ghost then ghost:Destroy() end
     if not cancelled and myHRP.Parent and myHRP.Parent == Services.LP.Character then
@@ -2888,7 +2930,7 @@ visRaycastParams.IgnoreWater = true
 
 Utils.isPartVisible = function(part, char)
     if not part or not part.Parent then return false end
-    local cam = Services.Camera or (Services.Workspace and Services.Workspace.CurrentCamera)
+    local cam = (Services.Workspace and Services.Workspace.CurrentCamera) or Services.Camera
     if not cam then return false end
     local origin = cam.CFrame.Position
     local destination = part.Position
@@ -2925,7 +2967,7 @@ end
 
 Utils.getAimbotTarget = function()
     local S = State.S
-    local cam = Services.Camera or (Services.Workspace and Services.Workspace.CurrentCamera)
+    local cam = (Services.Workspace and Services.Workspace.CurrentCamera) or Services.Camera
     if not cam then return nil end
     local bestTarget = nil
     local closestDist = S.AimbotFOV
@@ -2956,7 +2998,7 @@ Utils.getBoundingBox = function(char)
     if not char then return nil end
     local hrp = char.PrimaryPart or char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso")
     if not hrp then return nil end
-    local cam = Services.Camera or (Services.Workspace and Services.Workspace.CurrentCamera)
+    local cam = (Services.Workspace and Services.Workspace.CurrentCamera) or Services.Camera
     if not cam then return nil end
     local hrPos = hrp.Position
     local topSp, topOnScreen = cam:WorldToViewportPoint(hrPos + Vector3.new(0, 3, 0))

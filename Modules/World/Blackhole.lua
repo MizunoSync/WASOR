@@ -15,6 +15,7 @@ local addSliderOption = UI.addSliderOption
 local saveConfig = VH.Config.saveConfig
 
 local bhConn = nil
+local paused, pauseToggle = false, nil
 
 local function isPartOwned(part)
     if type(isnetworkowner) == "function" then
@@ -44,6 +45,8 @@ local function gatherLooseParts()
 end
 
 local function stopBlackhole()
+    paused = false
+    if pauseToggle and pauseToggle.Row.Parent then pauseToggle.Set(false) end
     if bhConn then
         pcall(function() bhConn:Disconnect() end)
         bhConn = nil
@@ -69,6 +72,7 @@ local function startBlackhole()
             stopBlackhole()
             return
         end
+        if paused then return end
         local root = getHRP()
         if not root then return end
 
@@ -79,12 +83,15 @@ local function startBlackhole()
         end
 
         local height = S.BlackholeHeight or 10
-        local spinSpeed = S.BlackholeSpinSpeed or 45
+        local spinSpeed = (S.BlackholeSpinSpeed or 45) * (S.BlackholeReverse and -1 or 1)
         local pullStrength = S.BlackholePullStrength or 4
         local center = root.Position + Vector3.new(0, height, 0)
 
+        local limit, count = S.BlackholeLimit or 0, 0
         for _, part in ipairs(parts) do
-            if part and part.Parent and not part.Anchored then
+            if limit > 0 and count >= limit then break end
+            if part and part.Parent and not part.Anchored and part.AssemblyRootPart == part and isPartOwned(part) then
+                count += 1
                 local off = part.Position - center
                 local flat = Vector3.new(off.X, 0, off.Z)
                 local spin = (flat.Magnitude > 0.1) and (Vector3.yAxis:Cross(flat).Unit * spinSpeed) or (Vector3.xAxis * spinSpeed)
@@ -105,6 +112,21 @@ registerModule("World", "Part Orbit", 580, 50, true, S.BlackholeActive, function
     end
     saveConfig()
 end, function(drawer)
+    pauseToggle = UI.addToggleOption(drawer, "Pause orbit", paused, function(v)
+        paused = v and S.BlackholeActive
+        if v and not paused then
+            pauseToggle.Set(false)
+            notify("Enable Part Orbit first", Color3.fromRGB(241, 196, 15))
+        end
+    end)
+    UI.addToggleOption(drawer, "Reverse spin", S.BlackholeReverse, function(v)
+        S.BlackholeReverse = v
+        saveConfig()
+    end)
+    addSliderOption(drawer, "Part limit (0 = all)", 0, 100, S.BlackholeLimit or 0, function(v)
+        S.BlackholeLimit = v
+        saveConfig()
+    end)
     addSliderOption(drawer, "Orbit Height (studs)", 4, 40, S.BlackholeHeight or 10, function(v)
         S.BlackholeHeight = v
         saveConfig()
