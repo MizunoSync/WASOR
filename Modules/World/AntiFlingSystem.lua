@@ -51,7 +51,6 @@ local function startAntiFling()
                     if hrp then
                         local dist = (hrp.Position - myPos).Magnitude
                         if dist <= maxDist then
-                            -- Fling is physically caused by parts colliding with high impulse.
                             -- Disabling collision on nearby characters completely prevents impulse transfer.
                             for _, child in ipairs(char:GetChildren()) do
                                 if child:IsA("BasePart") then
@@ -62,7 +61,6 @@ local function startAntiFling()
                                 end
                             end
 
-                            -- Only zero velocity if the character is actively flinging/spinning at abnormal speed.
                             -- This prevents violent replication/physics-solver conflicts for peaceful nearby players.
                             local linMag = hrp.AssemblyLinearVelocity.Magnitude
                             local angMag = hrp.AssemblyAngularVelocity.Magnitude

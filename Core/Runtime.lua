@@ -1495,7 +1495,6 @@ task.spawn(function()
                     end
                 end
 
-                -- Keep character upright and non-spinning (damping collision-induced angular recoil).
                 if root.AssemblyAngularVelocity.Magnitude > 25 then
                     root.AssemblyAngularVelocity = Vector3.zero
                 end

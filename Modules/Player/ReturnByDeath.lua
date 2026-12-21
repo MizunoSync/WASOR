@@ -147,7 +147,6 @@ local function playReturnSound()
         end
     end)
 
-    -- Play once. Roblox starts playback after loading if the sound is still active.
     pcall(function() s:Play() end)
 end
 
@@ -344,7 +343,6 @@ local function resetLocalCharacterForEasterEgg()
         hum.Health = 0
     end)
 
-    -- Fallback in case a game intercepts local Humanoid.Health = 0.
     local triggerVersion = bindVersion
     task.delay(0.08, function()
         if not State.uiRunning or not S.ReturnByDeath or triggerVersion ~= bindVersion or char ~= LP.Character then return end

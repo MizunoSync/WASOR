@@ -103,7 +103,6 @@ local function purgePlayerGuis(includeCurrent)
     end
 end
 
--- Keep the external player's artwork and round playback controls intact.
 local function stylePlayer(gui)
     local root = gui:FindFirstChild("xzypRoot", true)
     local card = root and root:FindFirstChild("ClientPlayerCard")

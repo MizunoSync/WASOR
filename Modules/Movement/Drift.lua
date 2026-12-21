@@ -238,7 +238,6 @@ local function startDrift()
         end
     end
 
-    -- Restore clean baseline character collisions before recording pre-drift CanCollide state.
     if Utils.restoreCharacterCollisions then
         Utils.restoreCharacterCollisions(char)
     else
@@ -335,7 +334,6 @@ local function startDrift()
             stopDrift(true)
             return
         end
-        -- Prevent Roblox Seated physics from leaving core body parts non-collidable.
         enforceCoreCollisions(curChar)
     end)
 

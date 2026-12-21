@@ -1154,7 +1154,6 @@ local function start()
 			scanPosition = nil
 			table.clear(regionalParts)
 		elseif now - lastGeoRenderTime >= geoInterval then
-			-- Grow the reusable pool gradually, even in a dense scene.
 			lineBudget = math.min(CONFIG.LINE_POOL_SIZE, #linePool + 32)
 			lastGeoRenderTime = now
 			renderArchitecture(localRoot, refCF, camCF, halfFovTan, aspect, vpX, vpY, vpW, vpH, cosTilt, sinTilt, currentViewRadius, currentWaveRadius, waveActive)

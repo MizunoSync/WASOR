@@ -133,9 +133,6 @@ local function getViewportSize()
     return Vector2.new(1280, 720)
 end
 
--- ============================================================================
--- FULL KEY-ACTION & VIRTUAL HOLD SHORTCUT CATALOG (DOES PRACTICALLY EVERYTHING)
--- ============================================================================
 local ACTION_LIST = {
     {
         id = "Action: Toggle WASOR UI", label = "WASOR", icon = LUCIDE.Misc, hold = false,
@@ -266,7 +263,6 @@ for _, def in ipairs(ACTION_LIST) do
     ACTION_MAP[def.id] = def
 end
 
--- Map normal UI keybind option labels -> exact Mobile Shortcut entries
 local KEYBIND_TO_MOBILE = {
     ["Menu Toggle Key"]    = { target = "Action: Toggle WASOR UI", label = "WASOR", hold = false },
     ["Panic (Disable All)"]= { target = "Action: Panic Disable All", label = "PANIC", hold = false },
@@ -1009,9 +1005,6 @@ rebuildFloatingButtons = function()
     syncAllVisuals()
 end
 
--- ============================================================================
--- COMPACT CENTERED PILL DOCK + WASOR GALAXY/CARBON POP-UP SHEET
--- ============================================================================
 local DOCK_EXPANDED_WIDTH = {
     Home = 84,
     Modules = 98,
@@ -1248,7 +1241,6 @@ renderSheetPage = function()
             rebuildFloatingButtons(); renderSheetPage()
         end)
 
-        -- Compact Experimental Warning Strip (visible on PC & Mobile; clickable on PC to view full warning)
         local isPCMode = (not isMobileDevice() and not isArceusOrDelta())
         local expBanner = Instance.new("TextButton"); expBanner.Size = UDim2.new(1, 0, 0, 24)
         expBanner.BackgroundColor3 = Color3.fromRGB(36, 26, 12); expBanner.BackgroundTransparency = math.max(0.35, getCardTrans(0))
@@ -1266,7 +1258,6 @@ renderSheetPage = function()
             end)
         end
 
-        -- 3-Way Input Mode Selector (Keyboard | Modules Only | Both)
         local curMode = getCurrentMobileModeId()
         local modeCard = makeCardBox(pageScroll, 50)
         local mHdr = Instance.new("TextLabel"); mHdr.Size = UDim2.new(1, -110, 0, 16); mHdr.Position = UDim2.new(0, 10, 0, 3)
@@ -1308,7 +1299,6 @@ renderSheetPage = function()
             end)
         end
 
-        -- Enable / Disable + Quick WASOR Toggle inside Mobile Sheet
         local ctrlRow = Instance.new("Frame"); ctrlRow.Size = UDim2.new(1, 0, 0, 30); ctrlRow.BackgroundTransparency = 1; ctrlRow.ZIndex = 44; ctrlRow.Parent = pageScroll
         local ctrlLay = Instance.new("UIListLayout", ctrlRow); ctrlLay.FillDirection = Enum.FillDirection.Horizontal; ctrlLay.Padding = UDim.new(0, 5)
 
@@ -1364,7 +1354,6 @@ renderSheetPage = function()
             if isDockModePC then renderSheetPage() end
         end)
 
-        -- 1-Tap Touch Packs (adds Flight / Key Actions bundles instantly!)
         local kitsRow = Instance.new("Frame"); kitsRow.Size = UDim2.new(1, 0, 0, 28); kitsRow.BackgroundTransparency = 1; kitsRow.ZIndex = 44; kitsRow.Parent = pageScroll
         local kitLay = Instance.new("UIListLayout", kitsRow); kitLay.FillDirection = Enum.FillDirection.Horizontal; kitLay.Padding = UDim.new(0, 6)
         local function makeKitBtn(label, packTbl)

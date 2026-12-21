@@ -18,7 +18,7 @@ local saveConfig = VH.Config and VH.Config.saveConfig
 local notify = Utils.notify
 
 S.OptifineZoomEnabled = (S.OptifineZoomEnabled == true)
-S.OptifineZoomMode = S.OptifineZoomMode or "Hold Key" -- "Hold Key" | "Toggle Key" | "Direct On/Off"
+S.OptifineZoomMode = S.OptifineZoomMode or "Hold Key"
 S.OptifineZoomKey = (typeof(S.OptifineZoomKey) == "EnumItem" and S.OptifineZoomKey) or Enum.KeyCode.C
 S.OptifineZoomFOV = math.clamp(tonumber(S.OptifineZoomFOV) or 18, 1, 65)
 S.OptifineZoomSmoothness = math.clamp(tonumber(S.OptifineZoomSmoothness) or 14, 4, 30)

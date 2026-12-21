@@ -1,9 +1,7 @@
--- ChatHub transport settings. The project-wide pause still takes priority.
 local USE_SECURE_RPC = false
 local ENABLE_REMOTE_HISTORY = false
 local CLIENT_SENDS_UPDATED_AT = false
 
--- Suspend standalone launches as well as the WASOR entry points.
 if not _G.VoidHub or not _G.VoidHub.State or _G.VoidHub.State.networkPaused ~= false then
     if type(_G.ChatHub_Cleanup) == "function" then pcall(_G.ChatHub_Cleanup) end
     return
@@ -71,11 +69,6 @@ local HubTheme = nil
 local SUPABASE_URL = "https://nlavwcbdqcmoqmojraeu.supabase.co"
 local SUPABASE_KEY = "sb_publishable__HC4Z5_wV2Daf8o-mgt89Q_z_JH2cif"
 
---------------------------------------------------------------------------------
--- BETTER FILTER CONFIGURATION
--- You can set _G.BETTER_FILTER_URL or edit this URL to host Betterfilter.lua
--- in ANY separate repository (e.g. secondary GitHub repo, Gist, Pastebin).
---------------------------------------------------------------------------------
 local BETTER_FILTER_URL = _G.BETTER_FILTER_URL or "https://raw.githubusercontent.com/MizunoSync/WASOR/main/Betterfilter.lua"
 local BETTER_FILTER_CACHE_FILE = "Betterfilter.lua"
 
@@ -328,8 +321,6 @@ local function getExecutor()
         end
     end
 
-    -- 1. If raw identity contains a known official executor, extract ONLY the real official name
-    -- (stripping any custom hub tampering like "ToxHub | Potassium" -> "Potassium")
     if raw and type(raw) == "string" then
         local low = string.lower(raw)
         for _, item in ipairs(CUI.KNOWN_EXECUTORS) do
@@ -339,7 +330,6 @@ local function getExecutor()
         end
     end
 
-    -- 2. Fallback to direct environment global verification
     local genv = (type(getgenv) == "function" and getgenv()) or _G
     if genv.volt or genv.VOLT or genv.Volt then return "Volt"
     elseif genv.potassium or genv.POTASSIUM or genv.Potassium then return "Potassium"
@@ -546,9 +536,6 @@ table.sort(FilterWords, function(a, b)
     return #a > #b
 end)
 
---------------------------------------------------------------------------------
--- BETTER FILTER INTEGRATION (MODULAR / SEPARATE REPO SUPPORT)
---------------------------------------------------------------------------------
 local BetterFilter = nil
 
 local function loadBetterFilter()
@@ -590,7 +577,6 @@ local function loadBetterFilter()
         end
     end
 
-    -- 1. Fetch fresh remote repository URL (GitHub raw, cache-busted) and replace cache if changed
     local fetchedCode = nil
     local freshFilterUrl = (type(BETTER_FILTER_URL) == "string" and BETTER_FILTER_URL ~= "")
         and (BETTER_FILTER_URL .. (BETTER_FILTER_URL:find("?", 1, true) and "&t=" or "?t=") .. tostring(os.time()))
@@ -627,7 +613,6 @@ local function loadBetterFilter()
         end
     end
 
-    -- 2. Fallback to local cached files if offline
     local localCandidates = {
         BETTER_FILTER_CACHE_FILE,
         "WASOR/Betterfilter.lua",
@@ -882,7 +867,6 @@ if not ScreenGui.Parent then
     ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
 end
 
--- Only update text when the outline style or its actual accent changes.
 CUI.outlineLabels = setmetatable({}, { __mode = "k" })
 function CUI.refreshOutlines(settings)
     local mode = (settings and settings.UITextOutlineMode) or "Black Outline"
@@ -1603,9 +1587,6 @@ local SendBtn = Instance.new("TextButton")
 local sendChatMessage
 local handleSendMessage
 
---------------------------------------------------------------------------------
--- REPLY SYSTEM STATE & HELPERS
---------------------------------------------------------------------------------
 local activeReply = nil
 local ReplyPreviewBar = nil
 local ReplyPreviewText = nil
@@ -1682,7 +1663,6 @@ do
     layout.SortOrder = Enum.SortOrder.LayoutOrder
     layout.Padding = UDim.new(0, 4)
 
-    -- Bao sticker exclusively in the picker bar
     local baoBarBtn = Instance.new("ImageButton")
     baoBarBtn.Size = UDim2.new(0, 28, 0, 22)
     baoBarBtn.BackgroundColor3 = HubTheme.cardBg
@@ -1745,7 +1725,6 @@ do
     inputC.BackgroundTransparency = 1
     inputC.Parent = ChatView
 
-    -- TextBox takes clean full width up to the Send button
     TextBox.Size = UDim2.new(1, -86, 1, 0)
     TextBox.Position = UDim2.new(0, 0, 0, 0)
     TextBox.BackgroundColor3 = Color3.fromRGB(11, 12, 18)
@@ -1776,7 +1755,6 @@ do
         end
     end)
 
-    -- Vibrant green Send button with crisp gradient & contrast
     SendBtn.Size = UDim2.new(0, 80, 1, 0)
     SendBtn.Position = UDim2.new(1, -80, 0, 0)
     SendBtn.BackgroundColor3 = Color3.fromRGB(46, 204, 113)
@@ -3715,7 +3693,6 @@ refreshChatUI = function(messages, adminPool)
             showToast(admin and "Message deleted" or "Hidden locally", HubTheme.accent)
         end)
 
-        -- Parse reply header if present: [reply:@user:snippet] body
         local isReply, replyUser, replySnippet, msgBody = false, nil, nil, displayMsg
         local rUser, rSnip, rText = string.match(displayMsg, "^%[reply:@([^:]+):([^%]]-)%]%s*(.*)$")
         if rUser and rSnip then
@@ -3888,7 +3865,6 @@ function Net.visible()
     return running and WindowFrame.Visible and BodyFrame.Visible and ScreenGui.Enabled
 end
 
--- Incremental chat, with one independent cursor per channel.
 fetchChat = function(force)
     local channel=Net.channel()
     if not channel or not Net.visible() then return end
@@ -4074,7 +4050,6 @@ SendBtn.MouseButton1Click:Connect(function()
     handleSendMessage()
 end)
 
--- This client has no remote execution or forced player actions.
 for _,button in ipairs({BringBtn,TeleportToMeBtn,RemoteKillBtn,RemoteExplodeBtn,RemoteExecuteCodeBtn}) do
     button.AutoButtonColor=false
     button.TextTransparency=0.45
@@ -4321,7 +4296,6 @@ WindowFrame:GetPropertyChangedSignal("Visible"):Connect(Net.refreshVisibleTab)
 BodyFrame:GetPropertyChangedSignal("Visible"):Connect(Net.refreshVisibleTab)
 ScreenGui:GetPropertyChangedSignal("Enabled"):Connect(Net.refreshVisibleTab)
 
--- No table-wide background refresh. Presence is independent of the visible tab.
 Net.spawn(function()
     local ok,info=pcall(function() return MarketplaceService:GetProductInfo(PlaceId) end)
     if not running then return end
@@ -4372,7 +4346,6 @@ local function syncWithWasorTheme()
     HubTheme.accent = c1
     HubTheme.accentGradient = c2
 
-    -- 1.1 Sidebar active accent & Carbon visibility / transparency sync
     for _, b in ipairs({ ChannelUsers, ChannelServerChat, ChannelGlobalChat, ChannelHistory, ChannelExecPanel }) do
         local acc = b and b:FindFirstChild("TabAccent")
         if acc and acc.Visible then
@@ -4400,7 +4373,6 @@ local function syncWithWasorTheme()
         CUI.refreshOutlines(curS)
     end
 
-    -- 2. Keep Send button green
     if SendBtn and SendBtn.Parent then
         SendBtn.BackgroundColor3 = Color3.fromRGB(46, 204, 113)
         local sg = SendBtn:FindFirstChild("SendGradient")
@@ -4409,19 +4381,16 @@ local function syncWithWasorTheme()
         end
     end
 
-    -- 2.1 Reply preview accent bar
     if replyAccentBar and replyAccentBar.Parent then
         replyAccentBar.BackgroundColor3 = c1
     end
 
-    -- 3. Resize Handle
     if ResizeHandle and ResizeHandle.Parent then
         for _, ch in ipairs(ResizeHandle:GetChildren()) do
             if ch:IsA("Frame") then ch.BackgroundColor3 = c1 end
         end
     end
 
-    -- 4. Spectate HUD
     if SpectateHud and SpectateHud.Parent then
         local st = SpectateHud:FindFirstChildOfClass("UIStroke")
         if st then st.Color = c1 end

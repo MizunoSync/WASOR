@@ -22,7 +22,6 @@ for _, info in ipairs(I18n.Languages) do
 end
 
 local RAW_DICTIONARY = {
-    -- Categories & Top Tabs
     ["Combat"]   = { PT = "Combate", ES = "Combate", RU = "Бой", IT = "Combattimento", JA = "戦闘", KO = "전투", ZH = "战斗", FR = "Combat", DE = "Kampf" },
     ["Player"]   = { PT = "Jogador", ES = "Jugador", RU = "Игрок", IT = "Giocatore", JA = "プレイヤー", KO = "플레이어", ZH = "玩家", FR = "Joueur", DE = "Spieler" },
     ["Movement"] = { PT = "Movimento", ES = "Movimiento", RU = "Движение", IT = "Movimento", JA = "移動", KO = "이동", ZH = "移动", FR = "Mouvement", DE = "Bewegung" },
@@ -34,7 +33,6 @@ local RAW_DICTIONARY = {
     ["(Chat)"]   = { PT = "(Chat)", ES = "(Chat)", RU = "(Чат)", IT = "(Chat)", JA = "(チャット)", KO = "(채팅)", ZH = "(聊天)", FR = "(Chat)", DE = "(Chat)" },
     ["Binds"]    = { PT = "Teclas", ES = "Atajos", RU = "Бинды", IT = "Tasti", JA = "キー設定", KO = "단축키", ZH = "快捷键", FR = "Raccourcis", DE = "Tasten" },
 
-    -- TopBar & Global UI
     ["Search modules..."]  = { PT = "Buscar módulos...", ES = "Buscar módulos...", RU = "Поиск модулей...", IT = "Cerca moduli...", JA = "モジュール検索...", KO = "모듈 검색...", ZH = "搜索模块...", FR = "Rechercher...", DE = "Module suchen..." },
     ["   Anims: ON"]       = { PT = "   Anims: ON", ES = "   Anims: ON", RU = "   Аним: ВКЛ", IT = "   Anim: ON", JA = "   アニメ: ON", KO = "   애니: ON", ZH = "   动画: 开", FR = "   Anims: ON", DE = "   Anims: AN" },
     ["   Anims: OFF"]      = { PT = "   Anims: OFF", ES = "   Anims: OFF", RU = "   Аним: ВЫКЛ", IT = "   Anim: OFF", JA = "   アニメ: OFF", KO = "   애니: OFF", ZH = "   动画: 关", FR = "   Anims: OFF", DE = "   Anims: AUS" },
@@ -45,7 +43,6 @@ local RAW_DICTIONARY = {
     ["UI Animations: Disabled"] = { PT = "Animações: Desativadas", ES = "Animaciones: Desactivadas", RU = "Анимации: Выкл", IT = "Animazioni: Spente", JA = "アニメーション: 無効", KO = "애니메이션: 꺼짐", ZH = "动画已禁用", FR = "Animations: Désactivées", DE = "Animationen: Aus" },
     ["Hide Mode Disabled"] = { PT = "Modo Ocultar desativado", ES = "Modo Ocultar desactivado", RU = "Режим скрытия выкл", IT = "Modalità nascondi spenta", JA = "非表示モード無効", KO = "숨김 모드 끔", ZH = "隐藏模式已关", FR = "Masquage désactivé", DE = "Ausblenden aus" },
 
-    -- Startup Modals: Language, EULA, Style Chooser
     ["WASOR v5.5  •  Select Language"] = {
         PT = "WASOR v5.5  •  Escolher Idioma", ES = "WASOR v5.5  •  Elegir Idioma", RU = "WASOR v5.5  •  Выбор языка",
         IT = "WASOR v5.5  •  Seleziona Lingua", JA = "WASOR v5.5  •  言語を選択", KO = "WASOR v5.5  •  언어 선택",
@@ -148,12 +145,10 @@ local RAW_DICTIONARY = {
     ["SELECTED"] = { PT = "ATIVO", ES = "ELEGIDO", RU = "ВЫБРАНО", IT = "SCELTO", JA = "選択中", KO = "선택됨", ZH = "已选", FR = "CHOISI", DE = "AKTIV" },
     ["Confirm Style & Continue  >"] = { PT = "Confirmar e Continuar  >", ES = "Confirmar y Continuar  >", RU = "Подтвердить  >", IT = "Conferma Stile  >", JA = "確定して続行  >", KO = "확인 및 계속  >", ZH = "确认并继续  >", FR = "Confirmer  >", DE = "Bestätigen & Weiter  >" },
 
-    -- Panels & Headers
     ["Client Settings - WASOR v5.5"] = { PT = "Configurações - WASOR v5.5", ES = "Ajustes - WASOR v5.5", RU = "Настройки - WASOR v5.5", IT = "Impostazioni - WASOR v5.5", JA = "設定 - WASOR v5.5", KO = "설정 - WASOR v5.5", ZH = "客户端设置 - WASOR v5.5", FR = "Paramètres - WASOR v5.5", DE = "Einstellungen - WASOR v5.5" },
     ["Network Chat & Server Users"] = { PT = "Chat de Rede e Jogadores", ES = "Chat de Red y Jugadores", RU = "Сетевой чат и игроки", IT = "Chat di Rete e Utenti", JA = "ネットチャット & ユーザー", KO = "네트워크 채팅 및 유저", ZH = "网络聊天与用户", FR = "Chat Réseau & Joueurs", DE = "Netzwerk-Chat & Spieler" },
     ["Keybind Manager"] = { PT = "Gerenciador de Teclas", ES = "Gestor de Atajos", RU = "Менеджер биндов", IT = "Gestore Tasti", JA = "キー設定", KO = "단축키 관리", ZH = "快捷键管理", FR = "Raccourcis Clavier", DE = "Tastenbelegung" },
 
-    -- Settings Sidebar & Core Options
     ["Profiles"]          = { PT = "Perfis", ES = "Perfiles", RU = "Профили", IT = "Profili", JA = "プロファイル", KO = "프로필", ZH = "预设档案", FR = "Profils", DE = "Profile" },
     ["UI Customization"]  = { PT = "Aparência UI", ES = "Apariencia UI", RU = "Внешний вид", IT = "Aspetto UI", JA = "UI外観", KO = "UI 외관", ZH = "界面外观", FR = "Apparence UI", DE = "UI-Design" },
     ["HUD Settings"]      = { PT = "HUD", ES = "HUD", RU = "HUD", IT = "HUD", JA = "HUD設定", KO = "HUD 설정", ZH = "HUD 设置", FR = "HUD", DE = "HUD" },
@@ -180,7 +175,6 @@ local RAW_DICTIONARY = {
     ["No modules are currently hidden."] = { PT = "Nenhum módulo oculto.", ES = "Sin módulos ocultos.", RU = "Нет скрытых модулей.", IT = "Nessun modulo nascosto.", JA = "非表示はありません。", KO = "숨겨진 모듈 없음.", ZH = "当前没有隐藏模块。", FR = "Aucun module masqué.", DE = "Keine Module versteckt." },
     ["Restore"] = { PT = "Restaurar", ES = "Restaurar", RU = "Вернуть", IT = "Ripristina", JA = "復元", KO = "복원", ZH = "恢复", FR = "Restaurer", DE = "Wiederherstellen" },
 
-    -- Binds Toolbar
     ["Search binds..."] = { PT = "Buscar atalhos...", ES = "Buscar atajos...", RU = "Поиск биндов...", IT = "Cerca tasti...", JA = "検索...", KO = "검색...", ZH = "搜索...", FR = "Rechercher...", DE = "Suchen..." },
     ["Save Binds"] = { PT = "Salvar", ES = "Guardar", RU = "Сохранить", IT = "Salva", JA = "保存", KO = "저장", ZH = "保存", FR = "Sauver", DE = "Speichern" },
     ["Clear Mod Binds"] = { PT = "Limpar", ES = "Limpiar", RU = "Очистить", IT = "Pulisci", JA = "クリア", KO = "초기화", ZH = "清除", FR = "Effacer", DE = "Leeren" },
@@ -188,7 +182,6 @@ local RAW_DICTIONARY = {
     ["Bound"]  = { PT = "Definidos", ES = "Asignados", RU = "Занятые", IT = "Assegnati", JA = "設定済", KO = "지정됨", ZH = "已绑定", FR = "Liés", DE = "Belegt" },
     ["System"] = { PT = "Sistema", ES = "Sistema", RU = "Система", IT = "Sistema", JA = "システム", KO = "시스템", ZH = "系统", FR = "Système", DE = "System" },
 
-    -- Mobile Floating Binds & Dock Tabs
     ["Home"]   = { PT = "Início", ES = "Inicio", RU = "Главная", IT = "Home", JA = "ホーム", KO = "홈", ZH = "主页", FR = "Accueil", DE = "Start" },
     ["Style"]  = { PT = "Estilo", ES = "Estilo", RU = "Стиль", IT = "Stile", JA = "スタイル", KO = "스타일", ZH = "样式", FR = "Style", DE = "Stil" },
     ["Themes"] = { PT = "Temas", ES = "Temas", RU = "Темы", IT = "Temi", JA = "テーマ", KO = "테마", ZH = "主题", FR = "Thèmes", DE = "Themen" },
@@ -206,7 +199,6 @@ local RAW_DICTIONARY = {
     ["Built for Mobile (Experimental)"] = { PT = "Feito para Mobile (Experimental)", ES = "Hecho para Móvil (Experimental)", RU = "Для моб. (Эксперимент)", IT = "Per Mobile (Sperimentale)", JA = "モバイル用 (実験的)", KO = "모바일 전용 (실험적)", ZH = "移动端专用 (实验性)", FR = "Pour Mobile (Expérimental)", DE = "Für Mobil (Experimentell)" },
 
     ["Mobile"] = { PT = "Mobile", ES = "Móvil", RU = "Моб.", IT = "Mobile", JA = "モバイル", KO = "모바일", ZH = "移动端", FR = "Mobile", DE = "Mobil" },
-    -- Essential Checkpoints & Logs UI controls (keep feature names universal)
     ["Save Checkpoint"] = { PT = "Salvar Ponto", ES = "Guardar Punto", RU = "Сохранить", IT = "Salva Punto", JA = "保存", KO = "저장", ZH = "保存", FR = "Sauver", DE = "Speichern" },
     ["Save Changes"] = { PT = "Salvar", ES = "Guardar", RU = "Сохранить", IT = "Salva", JA = "保存", KO = "저장", ZH = "保存", FR = "Enregistrer", DE = "Speichern" },
     ["Cancel"] = { PT = "Cancelar", ES = "Cancelar", RU = "Отмена", IT = "Annulla", JA = "キャンセル", KO = "취소", ZH = "取消", FR = "Annuler", DE = "Abbrechen" },
@@ -214,7 +206,6 @@ local RAW_DICTIONARY = {
     ["This Server"] = { PT = "Este Servidor", ES = "Este Servidor", RU = "Этот сервер", IT = "Questo Server", JA = "このサーバー", KO = "현재 서버", ZH = "当前服务器", FR = "Ce Serveur", DE = "Dieser Server" },
     ["All Sessions"] = { PT = "Todas Sessões", ES = "Todas Sesiones", RU = "Все сессии", IT = "Tutte Sessioni", JA = "全セッション", KO = "모든 세션", ZH = "全部会话", FR = "Toutes Sessions", DE = "Alle Sitzungen" },
 
-    -- Essential Settings & System UI Controls
     ["UI Scale Multiplier (%)"] = { PT = "Escala UI (%)", ES = "Escala UI (%)", RU = "Масштаб (%)", IT = "Scala UI (%)", JA = "UIスケール (%)", KO = "UI 배율 (%)", ZH = "UI 缩放 (%)", FR = "Échelle (%)", DE = "Skalierung (%)" },
     ["Search settings"] = { PT = "Buscar configurações" },
     ["Copy notification history"] = { PT = "Copiar histórico de avisos" },
@@ -261,7 +252,6 @@ local RAW_DICTIONARY = {
     ["Reset All Settings to Default"] = { PT = "Resetar Tudo", ES = "Reiniciar Todo", RU = "Сбросить всё", IT = "Ripristina Tutto", JA = "全てリセット", KO = "모두 초기화", ZH = "全部重置", FR = "Réinitialiser", DE = "Zurücksetzen" },
     ["Destruct Client GUI Completely"] = { PT = "Fechar WASOR", ES = "Cerrar WASOR", RU = "Закрыть WASOR", IT = "Chiudi WASOR", JA = "WASORを終了", KO = "WASOR 종료", ZH = "关闭 WASOR", FR = "Fermer WASOR", DE = "WASOR schließen" },
 
-    -- Unified Mobile Compatibility Setup Prompt (Experimental + Remember/Forget/Ignore + Double-Check)
     ["WASOR v5.5  •  Mobile Compatibility & Setup"] = {
         PT = "WASOR v5.5  •  Compatibilidade Mobile", ES = "WASOR v5.5  •  Configuración Móvil",
         RU = "WASOR v5.5  •  Настройка для моб.", IT = "WASOR v5.5  •  Setup Mobile",
@@ -364,7 +354,6 @@ local RAW_DICTIONARY = {
     ["Hide Mobile Floating Binds (PC)"] = { PT = "Esconder Mobile Binds (PC)", ES = "Ocultar Mobile Binds (PC)", RU = "Скрыть Mobile Binds (ПК)", IT = "Nascondi Mobile Binds (PC)", JA = "Mobile Bindsを隠す (PC)", KO = "Mobile Binds 숨기기 (PC)", ZH = "在 PC 隐藏 Mobile Binds", FR = "Masquer Mobile Binds (PC)", DE = "Mobile Binds (PC) ausblenden" },
     ["Off"] = { PT = "Desl.", ES = "Apagar", RU = "Выкл", IT = "Off", JA = "オフ", KO = "끄기", ZH = "关闭", FR = "Off", DE = "Aus" },
 
-    -- Settings, Customization, HUD, Binds & Chat Missing Keys
     ["Left-click a key button to bind  •  Right-click or press Backspace/Delete to clear  •  Esc to cancel"] = {
         PT = "Clique esq. para definir tecla  •  Clique dir. ou Backspace/Delete para limpar  •  Esc cancela",
         ES = "Clic izq. para asignar tecla  •  Clic der. o Backspace/Delete para limpiar  •  Esc cancela",
@@ -464,7 +453,6 @@ local RAW_DICTIONARY = {
     ["Greyish"] = { PT = "Acinzentado", ES = "Grisáceo", RU = "Серые", IT = "Grigio", JA = "グレー表示", KO = "회색 처리", ZH = "灰暗显示", FR = "Grisé", DE = "Ausgegraut" },
     ["Currently Hidden Modules"] = { PT = "Módulos Ocultos no Momento", ES = "Módulos Ocultos", RU = "Скрытые модули", IT = "Moduli Nascosti", JA = "現在非表示のモジュール", KO = "숨겨진 모듈 목록", ZH = "当前已隐藏模块", FR = "Modules Masqués", DE = "Versteckte Module" },
 
-    -- Checkpoints & Player Logs controls (keeping feature names clear)
     ["Current Place Coords"] = { PT = "Coords deste Place", ES = "Coords de este Place", RU = "Координаты места", IT = "Coordinate Luogo", JA = "現在地座標", KO = "현재 장소 좌표", ZH = "当前位置坐标", FR = "Coords Lieu", DE = "Aktuelle Koordinaten" },
     ["Spawn Places"] = { PT = "Spawn nos Locais", ES = "Spawn en Puntos", RU = "Точки спавна", IT = "Punti Spawn", JA = "リスポーン地点", KO = "자동 스폰 위치", ZH = "重生位置", FR = "Points Spawn", DE = "Spawn-Punkte" },
     ["Open Checkpoints Manager"] = { PT = "Abrir Gerenciador de Checkpoints", ES = "Abrir Gestor de Checkpoints", RU = "Открыть Checkpoints", IT = "Apri Gestore Checkpoint", JA = "チェックポイント管理", KO = "체크포인트 관리자 열기", ZH = "打开检查点管理器", FR = "Ouvrir Checkpoints", DE = "Checkpoints öffnen" },
@@ -476,7 +464,6 @@ local RAW_DICTIONARY = {
     ["Flush / Save JSON Now"] = { PT = "Salvar JSON Agora", ES = "Guardar JSON Ahora", RU = "Сохранить JSON", IT = "Salva JSON Ora", JA = "JSONを今すぐ保存", KO = "JSON 즉시 저장", ZH = "立即保存 JSON", FR = "Sauver JSON", DE = "JSON speichern" },
     ["Clear Saved Logs"] = { PT = "Limpar Logs Salvos", ES = "Limpiar Logs Guardados", RU = "Очистить логи", IT = "Svuota Log", JA = "保存ログを消去", KO = "저장된 로그 지우기", ZH = "清空已保存日志", FR = "Effacer Journaux", DE = "Gespeicherte Logs leeren" },
 
-    -- Mobile Floating Binds missing keys + 3-Way Mode Selector + PC Easter Egg Warning + v5.5 Changelog
     ["Notice: Mobile Floating Binds is built for Mobile and is EXPERIMENTAL (allowed on PC for testing)."] = {
         PT = "Aviso: Mobile Floating Binds é feito para Celular e é EXPERIMENTAL (liberado no PC para testes).",
         ES = "Aviso: Mobile Floating Binds es para Móvil y es EXPERIMENTAL (permitido en PC para pruebas).",

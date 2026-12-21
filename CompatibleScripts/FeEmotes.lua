@@ -333,7 +333,6 @@ function CTheme.getCarbonAsset()
 	end
 	return nil
 end
--- Only update text when the outline style or its actual accent changes.
 CTheme.outlineLabels = setmetatable({}, { __mode = "k" })
 function CTheme.refreshOutlines(settings)
     local mode = (settings and settings.UITextOutlineMode) or "Black Outline"
@@ -479,7 +478,6 @@ CloseBtn.Activated:Connect(function()
 	MainFrame.Visible = false
 end)
 
--- Standalone copies can run without the WASOR UI module.
 local bindPointer = (VH and VH.UI and VH.UI.bindPointer) or function(handle, service, begin, move, finish)
     local owner, motion, release, blur
     local function stop(cancelled)
@@ -839,7 +837,6 @@ local function GetRawEmoteId(catalogId, name)
 		end
 	end
 
-	-- Fallback for direct custom dance/animation IDs
 	local directId = "rbxassetid://" .. tostring(catalogId)
 	EmoteCache[catalogId] = directId
 	return directId

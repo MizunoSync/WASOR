@@ -274,9 +274,6 @@ local function styleScrollBar(sf, thickness)
 end
 UI.styleScrollBar = styleScrollBar
 
--- ============================================================================
--- SMOOTH TWEEN ENGINE (CANCELS OVERLAPPING TWEENS FOR SILKY FLUIDITY)
--- ============================================================================
 local function cancelTween(obj)
     if not obj then return end
     local prev = activeTweens[obj]
@@ -327,8 +324,6 @@ local function playTween(obj, duration, props, style, dir)
     return tw
 end
 
--- ============================================================================
--- Shared presentation for the main UI and independently loaded companion windows.
 UI.Design = { motion = playTween, settingsHeight = 560 }
 do
     local Design = UI.Design
@@ -349,7 +344,6 @@ do
         end
     end
 
-    -- Animate only the trim. The user's saved window size and position stay intact.
     function Design.header(header, window, bright)
         local line = Instance.new("Frame")
         line.Name = "WASORTrim"
@@ -516,7 +510,6 @@ do
 end
 
 -- UI CLICK & INTERACTION SOUNDS
--- ============================================================================
 local SOUND_IDS = {
     click = "rbxassetid://6895079853",
     toggle_on = "rbxassetid://6895079853",
@@ -612,9 +605,6 @@ function UI.bindDestroyAction(owner)
     end
 end
 
--- ============================================================================
--- DEVICE & VIEWPORT RESPONSIVE SCALING HELPERS
--- ============================================================================
 local function getViewportSize()
     local cam = (Services.Workspace and Services.Workspace.CurrentCamera) or Services.Camera
     local vp = cam and cam.ViewportSize
@@ -692,9 +682,6 @@ local function getUIScale()
     return 1
 end
 
--- ============================================================================
--- GUI PARENTING & MODULE STATE HELPERS
--- ============================================================================
 local function getGuiContainers()
     local containers = {}
     pcall(function()
@@ -913,9 +900,6 @@ UI.revertAllDisabled = function()
     end
 end
 
--- ============================================================================
--- TOAST NOTIFICATIONS
--- ============================================================================
 do
 local function forgetToast(item)
     if item.timer then task.cancel(item.timer); item.timer = nil end
@@ -996,7 +980,6 @@ function UI.clearToasts()
 end
 
 UI.warnNetworkPaused = function(name)
-    -- Direct feedback on a blocked action, even when passive notifications are muted.
     UI.showToast(name .. " - Disabled temporarily", Color3.fromRGB(241, 196, 15), nil, true)
 end
 
@@ -1155,9 +1138,6 @@ UI.showToast = function(message, color, iconOrUserId, directFeedback)
 end
 end
 
--- ============================================================================
--- HUD ARRAYLIST
--- ============================================================================
 local lastHUDArrayListSig = ""
 local lastHUDThemeColor = nil
 local hudRows = {}
@@ -1442,9 +1422,7 @@ do
     end
 end
 
--- ============================================================================
 -- FONT & RESPONSIVE SCALE APPLICATION
--- ============================================================================
 local function applyTextOutlineStyle(obj)
     if not obj or (not obj:IsA("TextLabel") and not obj:IsA("TextButton")) then return end
     if obj:GetAttribute("KeepOutline") then return end
@@ -1717,7 +1695,6 @@ UI.relayoutCategoryWindows = function()
         end
     end
 
-    -- Lock & clamp Settings / Chat / Binds / Tutorial panels centered inside viewport
     local usable = UI.panelHeight(vp,s)
     if isMobileDevice() then
         pcall(function()
@@ -1828,9 +1805,6 @@ local function formatVal(val)
     return tostring(val)
 end
 
--- ============================================================================
--- THEME & GALAXY ENGINE
--- ============================================================================
 local function getGradientAngle(angleStr)
     if angleStr == "Horizontal (0°)" then return 0
     elseif angleStr == "Diagonal (45°)" then return 45
@@ -2339,9 +2313,6 @@ UI.applyTransparencyMode = function(mode)
     for _, fn in ipairs(themeToggles) do pcall(fn) end
 end
 
--- ============================================================================
--- DRAG & RESIZE HELPERS (AUTO-CLAMP + SNAP BACK INTO VIEWPORT)
--- ============================================================================
 local registeredClampTargets = {}
 local visibleClampHooked = setmetatable({}, { __mode = "k" })
 
@@ -2489,7 +2460,6 @@ local function makeDraggable(frame, handle, onDragEnd, keepInBounds)
                     local nextY = startPos.Y.Offset + delta.Y / scaleFactor
                     frame.Position = UDim2.new(startPos.X.Scale, nextX, startPos.Y.Scale, nextY)
                     if enforceBounds then
-                        -- Give gentle 12px slack while dragging, then smoothly pull back into screen on drop
                         clampFrameToViewport(frame, false, scaleFactor, 12)
                     end
                 end
@@ -2628,9 +2598,6 @@ local function styleCardRow(row, parent, height)
     end
 end
 
--- ============================================================================
--- OPTION WIDGET BUILDERS
--- ============================================================================
 UI.addToggleOption = function(parent, name, defaultVal, callback)
     local isCard = (parent and parent:GetAttribute("UseCardSurface") == true)
     local row = Instance.new("Frame")
@@ -2682,7 +2649,6 @@ UI.addToggleOption = function(parent, name, defaultVal, callback)
     end
     table.insert(themeToggles, function() updateToggle(false) end)
 
-    -- Use one focus target across the whole row.
     label.Size = UDim2.new(1, isCard and -56 or -44, 1, 0)
     local hit = Instance.new("TextButton")
     hit.Name = "ToggleHitArea"
@@ -2875,7 +2841,6 @@ UI.addSliderOption = function(parent, name, min, max, defaultVal, callback, defa
     }
 end
 
--- Consume clicks on padding and empty space as well as on controls.
 function UI.capturePanel(panel)
     panel.Active = true
     local surface = Instance.new("TextButton")
@@ -2988,7 +2953,6 @@ UI.addDropdownOption = function(parent, name, optionsList, defaultValIndex, call
             popup.CanvasSize = UDim2.fromOffset(0,#optionsList*itemH + 2*inset)
             popup.ScrollingEnabled = #optionsList > visible
             popup.ScrollBarThickness = popup.ScrollingEnabled and 3 or 0
-            -- Reserve space in the existing layout before showing the choices.
             row.Size = UDim2.new(1,0,0,listTop+listH+6)
             popup.Parent = row
 
@@ -3066,7 +3030,6 @@ end
 
 do
 local keybindRegistry = {}
--- The settings page and manager use different localized titles for these controls.
 local sharedKeys = {
     ["Sprint Speed Boost"] = "SprintKey",
     ["Panic (Disable All)"] = "PanicKey", ["Panic Button (Disable All)"] = "PanicKey",
@@ -3472,7 +3435,6 @@ UI.addScrollFeedOption = function(parent, height)
     return feed
 end
 
--- Search, clipboard and incoming messages all use the same filtered history.
 function UI.historyLines(history, query, format)
     local lines, colors = {}, {}
     local filter = query:lower():match("^%s*(.-)%s*$")
@@ -3545,9 +3507,6 @@ function UI.historyPanel(parent, slot, history, format, clear, filterLabel, copy
     return feed
 end
 
--- ============================================================================
--- CATEGORY WINDOWS (CLASSIC V4.9 LOOK + SHARP BOTTOM-RIGHT EDGE + SCROLL)
--- ============================================================================
 UI.getOrCreateWindow = function(catName, defaultX, defaultY)
     if UI.windows[catName] and UI.windows[catName].Frame and UI.windows[catName].Frame.Parent then
         return UI.windows[catName]
@@ -3623,7 +3582,6 @@ UI.getOrCreateWindow = function(catName, defaultX, defaultY)
         playTween(collapseBtn, 0.15, {TextTransparency = 0})
     end
 
-    -- Asymmetric body: rounded bottom-left, sharp 90° bottom-right with white corner tips
     local bodyFrame = Instance.new("Frame")
     bodyFrame.Name = "Body"
     bodyFrame.Size = UDim2.new(1, 0, 1, -22)
@@ -3675,7 +3633,6 @@ UI.getOrCreateWindow = function(catName, defaultX, defaultY)
     bottomRightSquare.Parent = bodyFrame
     registerTransparencyTarget(bottomRightSquare, 0.05, 0.32)
 
-    -- Pure white sharp L-tip ONLY at bottom-right corner
     local sharpEdgeH = Instance.new("Frame")
     sharpEdgeH.Name = "SharpEdgeH"
     sharpEdgeH.Size = UDim2.new(0, 12, 0, 2)
@@ -3703,7 +3660,6 @@ UI.getOrCreateWindow = function(catName, defaultX, defaultY)
         if colCarbon then colCarbon.Size = UDim2.new(1, 0, 1, -4) end
     end
 
-    -- Minimalist aesthetic corner micro-particle emitter at SharpEdge
     task.spawn(function()
         while bodyFrame and bodyFrame.Parent do
             task.wait(0.55 + math.random() * 0.65)
@@ -3762,7 +3718,7 @@ UI.getOrCreateWindow = function(catName, defaultX, defaultY)
     local function computeDesiredWinHeight()
         local headerH = 22
         if winData.Collapsed then return headerH end
-        local listExtraH = 6 -- 2px PaddingTop + 4px bottom margin for list (1,-4), matches canvas height 1:1
+        local listExtraH = 6
         local totalH = listExtraH
         local visCount = 0
         for _, child in ipairs(list:GetChildren()) do
@@ -3873,10 +3829,6 @@ UI.getOrCreateWindow = function(catName, defaultX, defaultY)
     return winData
 end
 
--- ============================================================================
--- FLOATING WINDOWS (FOR COMPLEX MODULES LIKE CHATHUB / VCBOOSTER / CHATEDIT)
--- ============================================================================
--- Refit paged windows after scale changes, rotation, or a change of tab.
 UI.fitOptionsWindow = function(win)
     local pageHeight = win:GetAttribute("FitPageHeight")
     if not pageHeight or not win.Parent or win:GetAttribute("Folded") then return end
@@ -4015,9 +3967,6 @@ UI.createFloatingWindow = function(title, width, height, defaultX, defaultY)
     return win, content
 end
 
--- ============================================================================
--- MODULE REGISTRATION
--- ============================================================================
 UI.registerModule = function(catName, name, defaultX, defaultY, isToggle, defaultState, callback, populateOptionsFunc, useSeparateWindow, winWidth, winHeight)
     local win = UI.getOrCreateWindow(catName, defaultX, defaultY)
     local oldContainer = win.List:FindFirstChild("Mod_" .. name)
@@ -4294,7 +4243,6 @@ UI.registerModule = function(catName, name, defaultX, defaultY, isToggle, defaul
                 end
                 if populateOptionsFunc then populateOptionsFunc(drawer) end
                 if name == "Fun" then
-                    -- Use rendered content height once, then respect manual resizing.
                     task.defer(function()
                         if not floatingWin.Parent then return end
                         local list = drawer:FindFirstChildOfClass("UIListLayout")
@@ -4569,9 +4517,6 @@ UI.registerModule = function(catName, name, defaultX, defaultY, isToggle, defaul
     return itemObj
 end
 
--- ============================================================================
--- TAB SWITCHING WITH SMOOTH SCALE/SLIDE TRANSITIONS
--- ============================================================================
 local function animatePanelIn(panel)
     if not panel then return end
     panel.Visible = true
@@ -4762,9 +4707,6 @@ UI.openModuleSettingsInUI = function(modName, focusInput)
     return true
 end
 
--- ============================================================================
--- PANEL SHELL BUILDER WITH LAYERED NEBULA BACKGROUND
--- ============================================================================
 local function createPanel(title, width, height, lockPosition)
     local win = Instance.new("Frame")
     UI.capturePanel(win)
@@ -4851,9 +4793,6 @@ local function makeColumnScroller(parent)
     return sf
 end
 
--- ============================================================================
--- SHARED CACHED ASSET LOADER (LOGO & CARBON PANEL TEXTURE)
--- ============================================================================
 local function loadCachedImageAsync(url, localPaths, onReady)
     if not url or not onReady then return end
     if loadedAssetCache[url] then
@@ -5073,9 +5012,6 @@ local function loadClientLogoAsync(imgLabel, fallbackBadge)
     end)
 end
 
--- ============================================================================
--- INITIALIZE UI
--- ============================================================================
 UI.InitializeUI = function()
     if UI._isInitializing then return end
     UI._isInitializing = true
@@ -5233,9 +5169,6 @@ UI.InitializeUI = function()
     end
 
 
-    -- ========================================================================
-    -- CLIENT LOGO CENTERED ABOVE BLACK TOP BAR
-    -- ========================================================================
     clientLogoFrame = Instance.new("Frame")
     clientLogoFrame.Name = "ClientLogoHolder"
     clientLogoFrame.AnchorPoint = Vector2.new(0.5, 1)
@@ -5268,9 +5201,6 @@ UI.InitializeUI = function()
     fallbackLogo.Parent = clientLogoFrame
     loadClientLogoAsync(logoImg, fallbackLogo)
 
-    -- ========================================================================
-    -- TOP BAR (CLEAN V4.9 AESTHETIC + 3-ZONE RESPONSIVE ORGANIZATION)
-    -- ========================================================================
     topBar = Instance.new("Frame")
     topBar.Name = "TopBar"
     topBar.Size = UDim2.new(1, 0, 0, cachedTopBarH)
@@ -5294,7 +5224,6 @@ UI.InitializeUI = function()
     end
     local executorName = getExecutorName()
 
-    -- Left Zone: Classic Brand Identity
     local leftZone = Instance.new("Frame")
     leftZone.Name = "LeftZone"
     leftZone.Size = UDim2.new(0, 270, 1, 0); leftZone.Position = UDim2.new(0, 10, 0, 0)
@@ -5320,7 +5249,6 @@ UI.InitializeUI = function()
         syncBrand()
     end
 
-    -- Right Zone: Clean FPS/Ping text + Refresh + Hide + Destroy UI
     local rightZone = Instance.new("Frame")
     rightZone.Name = "RightZone"
     rightZone.AnchorPoint = Vector2.new(1, 0.5)
@@ -5458,7 +5386,6 @@ UI.InitializeUI = function()
     end
     refreshBtn.Activated:Connect(triggerReload)
 
-    -- Center Nav Zone (Clean text tabs + compact utility controls)
     navBar = Instance.new("ScrollingFrame")
     navBar.Name = "CenterNavBar"
     navBar.AnchorPoint = Vector2.new(0, 0.5)
@@ -5778,7 +5705,6 @@ UI.InitializeUI = function()
     guideBtn.MouseEnter:Connect(function() playTween(gs, 0.12, {Color = State.currentThemeColor}, Enum.EasingStyle.Quad) end)
     guideBtn.MouseLeave:Connect(function() playTween(gs, 0.12, {Color = Color3.fromRGB(45, 45, 52)}, Enum.EasingStyle.Quad) end)
 
-    -- Mobile / Touch floating reopen button (visible when UI hidden & ShowMobileToggle == true)
     mobileToggleBtn = Instance.new("TextButton")
     mobileToggleBtn.Name = "MobileUIToggle"
     mobileToggleBtn.Size = UDim2.new(0, 74, 0, 26)
@@ -5804,9 +5730,6 @@ UI.InitializeUI = function()
         UI.updateMenuBlur()
     end)
 
-    -- ========================================================================
-    -- TOASTS & NETWORK USERS HUD & WATERMARK
-    -- ========================================================================
     toastContainer = Instance.new("Frame")
     toastContainer.Name = "Notifications"
     toastContainer.ZIndex = 30
@@ -5873,17 +5796,11 @@ UI.InitializeUI = function()
         hudServerAge = hudLine("ServerAge", "Server Age: —", S.ServerAgeHUD, hudBaseY + 26)
     end
 
-    -- ============================================================================
-    -- PANELS: SETTINGS, (CHAT), BINDS (LOCKED POSITION SO NEVER LOST OFF-SCREEN)
-    -- ========================================================================
     settingsPanel, settingsContent = createPanel("Settings", 740, UI.Design.settingsHeight, true)
     chatPanel, chatContent = createPanel("Network Chat & Server Users", State.networkPaused and 390 or 680, State.networkPaused and 180 or 405, true)
     chatPanel:SetAttribute("MinResizeW", 360); chatPanel:SetAttribute("MinResizeH", 260)
     bindsPanel, bindsContent = createPanel("Keybind Manager", 740, 455, true)
 
-    -- ------------------------------------------------------------------------
-    -- (CHAT) TAB: 2-COLUMN BALANCED DESIGN
-    -- ------------------------------------------------------------------------
     local chatGrid = Instance.new("Frame")
     chatGrid.Size = UDim2.new(1, -16, 1, -14)
     chatGrid.Position = UDim2.new(0, 8, 0, 7)
@@ -6134,9 +6051,6 @@ UI.InitializeUI = function()
     refreshChatPanelUsers()
     end
 
-    -- ------------------------------------------------------------------------
-    -- BINDS TAB: TOOLBAR + FILTER + 2-COLUMN COMPACT KEYBIND GRID
-    -- ------------------------------------------------------------------------
     local bindsToolbar = Instance.new("Frame")
     bindsToolbar.Size = UDim2.new(1, -16, 0, 70)
     bindsToolbar.Position = UDim2.new(0, 8, 0, 8)
@@ -6503,9 +6417,6 @@ UI.InitializeUI = function()
         refreshBindsFilter()
     end)
 
-    -- ------------------------------------------------------------------------
-    -- SETTINGS TAB: SIDEBAR + 2-COLUMN STRUCTURED PAGES (ZERO WASTED SPACE)
-    -- ------------------------------------------------------------------------
     local sidebar = Instance.new("Frame")
     sidebar.Size = UDim2.new(0, 148, 1, -12); sidebar.Position = UDim2.new(0, 6, 0, 6)
     sidebar.BackgroundColor3 = PALETTE.BgSidebar; registerTransparencyTarget(sidebar, 0.34, 0.52); sidebar.BorderSizePixel = 0; sidebar.ZIndex = 4
@@ -6831,7 +6742,6 @@ UI.InitializeUI = function()
     table.insert(themeToggles, function() selectSettingsTab(currentSelectedSettingsTabName) end)
     selectSettingsTab("UI Customization")
 
-    -- PAGE 1: PROFILES (3 Rich Cards Side-by-Side + Overview)
     UI.addSectionHeader(pageProfiles, "Quick Configuration Profiles")
     local profileCardsGrid = Instance.new("Frame")
     profileCardsGrid.Size = UDim2.new(1, 0, 0, 146); profileCardsGrid.BackgroundTransparency = 1; profileCardsGrid.Parent = pageProfiles
@@ -6948,7 +6858,6 @@ UI.InitializeUI = function()
         VH.Config.saveConfig(); UI.showToast("Profile state saved!", Color3.fromRGB(46, 204, 113))
     end)
 
-    -- PAGE 2: UI CUSTOMIZATION (2-COLUMN LAYOUT)
     local uiLeft, uiRight = createTwoColRow(pageUI)
     UI.addSectionHeader(uiLeft, "Theme & Galaxy Style")
     do
@@ -7121,7 +7030,6 @@ UI.InitializeUI = function()
         UI.applyThemeColor("Galaxy"); UI.applyCarbonTint(); VH.Config.saveConfig(); VH.Utils.notify("Theme reset to Galaxy!", Color3.fromRGB(50, 195, 75))
     end)
 
-    -- PAGE 3: HUD SETTINGS (2-COLUMN: TOGGLES + CONTROLS)
     local hudLeft, hudRight = createTwoColRow(pageHUD)
     UI.addTextboxOption(hudLeft, "Watermark text", "WASOR v5.5", function(text)
         text = text:match("^%s*(.-)%s*$")
@@ -7293,7 +7201,6 @@ UI.InitializeUI = function()
     UI.addKeybindOption(inRight, "Panic Button (Disable All)", S.PanicKey or Enum.KeyCode.End, function(k) S.PanicKey = k; VH.Config.saveConfig() end)
     UI.addKeybindOption(inRight, "Grab User ID (Hover)", S.UserIDGrabKey or Enum.KeyCode.K, function(k) S.UserIDGrabKey = k; VH.Config.saveConfig() end)
 
-    -- PAGE 5: SYSTEM & CONFIG (2-COLUMN)
     local cfgLeft, cfgRight = createTwoColRow(pageConfig)
     UI.addSectionHeader(cfgLeft, "Executor Capabilities")
     local capsList = {
@@ -7352,7 +7259,6 @@ UI.InitializeUI = function()
     end)
     UI.addButtonOption(cfgRight, "Destruct Client GUI Completely", destroyWithSound)
 
-    -- PAGE 6: MODULE MANAGER
     UI.addSectionHeader(pageModules, "Module Visibility & Exclusion")
     local mmLeft, mmRight = createTwoColRow(pageModules)
     UI.addToggleOption(mmLeft, "Enable Hide Selection Mode", S.ModuleDisableMode, function(v)
@@ -7429,9 +7335,6 @@ UI.InitializeUI = function()
     refreshDisabledList()
     UI.syncPCMobileConfigVisibility()
 
-    -- ========================================================================
-    -- EXPERIMENTAL TUTORIAL MODAL (BINDS, HIDE MODULES, ARRAYLIST, WATERMARK)
-    -- ========================================================================
     tutorialBackdrop = Instance.new("TextButton")
     tutorialBackdrop.Name = "TutorialBlurBackdrop"
     tutorialBackdrop.Size = UDim2.new(1, 0, 1, 0)
@@ -7690,7 +7593,6 @@ UI.InitializeUI = function()
             if renderTutStep then renderTutStep() end
         end)
 
-        -- Tutorial UI Scaling quick bar
         local function makeTutScaleBtn(txt, wFrac, xFrac, col, fn)
             local b = Instance.new("TextButton")
             b.Size = UDim2.new(wFrac, -3, 1, 0); b.Position = UDim2.new(xFrac, 0, 0, 0)
@@ -8047,9 +7949,6 @@ UI.InitializeUI = function()
         initTutorialPanel()
     end
 
-    -- ========================================================================
-    -- SEARCH FILTERING
-    -- ========================================================================
     local function filterModules(query)
         query = query:lower():match("^%s*(.-)%s*$")
         local total = 0
@@ -8084,7 +7983,6 @@ UI.InitializeUI = function()
         filterModules(searchBox.Text)
     end)
 
-    -- Listen to Viewport changes for live PC/Mobile auto-scaling!
     local camConn = nil
     local function hookCameraViewport()
         if camConn then
@@ -8494,7 +8392,6 @@ UI.InitializeUI = function()
             end)
         end
 
-        -- Read initial selection defaults cleanly
         local legacyDelta = nil
         pcall(function()
             if readfile and isfile and isfile("WASOR_Cache/delta_kb_prompt.txt") then
@@ -8528,7 +8425,6 @@ UI.InitializeUI = function()
         end
         local openMenuAfterConfirm = wantFloatingBinds
 
-        -- Screen 1 Container
         local step1Frame = Instance.new("Frame")
         step1Frame.Size = UDim2.new(1, 0, 1, -38); step1Frame.Position = UDim2.new(0, 0, 0, 38)
         step1Frame.BackgroundTransparency = 1; step1Frame.ZIndex = 72; step1Frame.Parent = mobFrame
@@ -8567,7 +8463,6 @@ UI.InitializeUI = function()
             or "⚠ WARNING (PC): Mobile Floating Binds is made for Mobile & EXPERIMENTAL — it CAN BREAK on PC. Keyboard is strongly recommended on PC!")
         expTxt.ZIndex = 74; expTxt.Parent = expBanner
 
-        -- 3-Way Input Mode Selector (Keyboard | Modules Only | Both)
         local modeRow = Instance.new("Frame")
         modeRow.Size = UDim2.new(1, 0, 0, 32); modeRow.BackgroundTransparency = 1; modeRow.ZIndex = 73; modeRow.Parent = bodyScroll
         local mrLay = Instance.new("UIListLayout", modeRow); mrLay.FillDirection = Enum.FillDirection.Horizontal; mrLay.Padding = UDim.new(0, 6)
@@ -8684,7 +8579,6 @@ UI.InitializeUI = function()
             syncModeFromToggles()
         end)
 
-        -- Checkbox row: Open Mobile Menu after confirming
         local openAfterRow = Instance.new("TextButton")
         openAfterRow.Size = UDim2.new(1, 0, 0, 26); openAfterRow.BackgroundColor3 = Color3.fromRGB(16, 18, 28); openAfterRow.BackgroundTransparency = 0.2
         openAfterRow.BorderSizePixel = 0; openAfterRow.AutoButtonColor = false; openAfterRow.Text = ""; openAfterRow.ZIndex = 73; openAfterRow.Parent = bodyScroll
@@ -8718,7 +8612,6 @@ UI.InitializeUI = function()
         bindTr(editHintLbl, "Text", "Edit / Remember / Forget anytime later in Misc -> Mobile Floating Binds or Settings -> System & Config.")
         editHintLbl.ZIndex = 74; editHintLbl.Parent = editHintBox
 
-        -- Step 1 Footer Buttons
         local footerFrame = Instance.new("Frame")
         footerFrame.Size = UDim2.new(1, -24, 0, 78); footerFrame.Position = UDim2.new(0, 12, 1, -86)
         footerFrame.BackgroundTransparency = 1; footerFrame.ZIndex = 72; footerFrame.Parent = step1Frame
@@ -8733,7 +8626,6 @@ UI.InitializeUI = function()
             return b
         end
 
-        -- Screen 2 Container (Double-Check Confirmation)
         local step2Frame = Instance.new("Frame")
         step2Frame.Size = UDim2.new(1, -24, 1, -48); step2Frame.Position = UDim2.new(0, 12, 0, 42)
         step2Frame.BackgroundTransparency = 1; step2Frame.Visible = false; step2Frame.ZIndex = 72; step2Frame.Parent = mobFrame
@@ -9476,9 +9368,6 @@ UI.updateNetworkUsersHUD = function(activeInServer)
     UI.netHeader.Text = string.format("Network Users (%d)", #names)
 end
 
--- ============================================================================
--- FLUID UI OPEN / CLOSE ANIMATION
--- ============================================================================
 UI.animateToggleUI = function(targetVisible, onComplete)
     if not mainUIContainer or not mainUIContainer.Parent then return end
     local animsEnabled = (State and State.S and State.S.UIAnimations ~= false) and (Services.TweenService ~= nil)

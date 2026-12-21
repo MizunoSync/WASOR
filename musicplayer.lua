@@ -1071,9 +1071,6 @@ local function searchYoutubeTracks(query)
     return results
 end
 
--- ============================================================================
--- MULTI-SOURCE LYRICS, CREATOR DESCRIPTION, TRANSLATION & STT ENGINE
--- ============================================================================
 
 local Lyrics = {}
 
@@ -1325,9 +1322,6 @@ function Lyrics.stripTitleNoise(raw)
     return s
 end
 
--- ============================================================================
--- 1. EXTRACT METADATA & EMBEDDED LYRICS DIRECTLY FROM THE AUDIO FILE ITSELF
--- ============================================================================
 
 function Lyrics.extractEmbeddedAudioMeta(filePath)
     if not filePath or not isfile(filePath) then
@@ -1341,7 +1335,6 @@ function Lyrics.extractEmbeddedAudioMeta(filePath)
     local result = {}
     local head = bytes:sub(1, math.min(#bytes, 65536))
 
-    -- ID3v2 Tag Parser (MP3)
     if head:sub(1, 3) == "ID3" then
         local ver = head:byte(4) or 3
         local b6, b7, b8, b9 = head:byte(7) or 0, head:byte(8) or 0, head:byte(9) or 0, head:byte(10) or 0
@@ -1383,7 +1376,6 @@ function Lyrics.extractEmbeddedAudioMeta(filePath)
         end
     end
 
-    -- ID3v1 Fallback (last 128 bytes of MP3)
     if not result.title and #bytes >= 128 then
         local tail = bytes:sub(-128)
         if tail:sub(1, 3) == "TAG" then
@@ -1398,7 +1390,6 @@ function Lyrics.extractEmbeddedAudioMeta(filePath)
         end
     end
 
-    -- OGG Vorbis Comments Parser
     if head:sub(1, 4) == "OggS" then
         local lowHead = head:lower()
         local tStart = lowHead:find("title=", 1, true)
@@ -1454,7 +1445,6 @@ function Lyrics.parseTrackIdentity(songObj)
         end
     end
 
-    -- Enrich from embedded audio file tags (ID3 / Vorbis) if available
     local embedded = Lyrics.extractEmbeddedAudioMeta(songObj.path)
     if embedded then
         if embedded.title and #embedded.title >= 2 then
@@ -1482,9 +1472,6 @@ function Lyrics.parseTrackIdentity(songObj)
     }
 end
 
--- ============================================================================
--- CONCISE LINE SPLITTER & AUTO-TRANSLATION HELPER
--- ============================================================================
 
 function Lyrics.makeConciseLines(cues)
     if type(cues) ~= "table" or #cues == 0 then
@@ -1501,7 +1488,6 @@ function Lyrics.makeConciseLines(cues)
                     text = txt,
                 }
             else
-                -- Split long sentences into 2 punchy, rhythmic phrases
                 local words = {}
                 for w in txt:gmatch("%S+") do
                     words[#words + 1] = w
@@ -1593,9 +1579,6 @@ function Lyrics.translateCues(cues, targetLang)
     return Lyrics.makeConciseLines(out)
 end
 
--- ============================================================================
--- VISUAL FEEDBACK & NON-DESTRUCTIVE BUTTON STATE
--- ============================================================================
 
 function Lyrics.showSubtleNotice(msg)
     if not UI.SubtleLyricNotice or not msg or msg == "" then
@@ -1628,7 +1611,6 @@ function Lyrics.syncButtonVisual()
     local stroke = UI.LyricsBtn:FindFirstChildOfClass("UIStroke")
 
     if not Opts.lyrics then
-        -- Explicitly turned OFF by user
         UI.LyricsBtn.BackgroundColor3 = CLR.BG_SURFACE
         UI.LyricsBtn.TextColor3 = CLR.TEXT_MUTED
         if stroke then
@@ -1638,7 +1620,6 @@ function Lyrics.syncButtonVisual()
         return
     end
 
-    -- Opts.lyrics is ON (never auto-disabled!)
     if RT.cur == nil or #RT.lyricCues > 0 then
         UI.LyricsBtn.BackgroundColor3 = getAccent()
         UI.LyricsBtn.TextColor3 = getAccentText()
@@ -1654,7 +1635,6 @@ function Lyrics.syncButtonVisual()
             stroke.Transparency = 0.35
         end
     else
-        -- Lyrics ON, but current song has no lyrics: dark gray pill with subtle accent border so user knows it's still ON
         UI.LyricsBtn.BackgroundColor3 = CLR.BG_SURFACE
         UI.LyricsBtn.TextColor3 = CLR.TEXT_SECONDARY
         if stroke then
@@ -1812,9 +1792,6 @@ function Lyrics.reset()
     Lyrics.syncButtonVisual()
 end
 
--- ============================================================================
--- DYNAMIC & CUSTOMIZABLE LYRIC FONT STYLES
--- ============================================================================
 
 Lyrics.FONT_ORDER = {
     "modern",
@@ -1868,16 +1845,13 @@ function Lyrics.resolveLineFont(text, isPauseCue)
         return preset.font, preset.scale
     end
 
-    -- Auto Mix: picks a fitting font style based on the line's expression & structure
     RT.lyricLineCounter = (RT.lyricLineCounter or 0) + 1
     local raw = tostring(text or "")
 
-    -- Whispered / backing vocals inside parentheses -> Handwritten
     if raw:match("^%(.+%)$") then
         return Enum.Font.IndieFlower, 1.12
     end
 
-    -- Intense / shout / exclamation lines -> Street Marker or Heavy Impact
     local lettersOnly = raw:gsub("[^%a]", "")
     local isShout = (#lettersOnly >= 4 and lettersOnly == lettersOnly:upper()) or raw:find("!", 1, true) ~= nil
     if isShout then
@@ -1887,7 +1861,6 @@ function Lyrics.resolveLineFont(text, isPauseCue)
         return Enum.Font.GothamBlack, 0.96
     end
 
-    -- Rotating curated mix for normal verses (Modern, Anime Pop, Poetic Serif, Cyber Mono)
     local autoPool = {
         { font = Enum.Font.BuilderSansBold, scale = 1.0 },
         { font = Enum.Font.FredokaOne, scale = 1.04 },
@@ -1898,9 +1871,6 @@ function Lyrics.resolveLineFont(text, isPauseCue)
     return pick.font, pick.scale
 end
 
--- ============================================================================
--- DYNAMIC LYRIC VISUAL & ANIMATION STYLES ENGINE
--- ============================================================================
 
 Lyrics.STYLE_ORDER = {
     "kinetic",
@@ -2072,9 +2042,6 @@ function Lyrics.updateCinemaBackdrop(showBackdrop, lineCount, maxLineWidth)
     end
 end
 
--- ============================================================================
--- MISIDE DIEGETIC 3D WORLD-SPACE SUBTITLE & PLAYER TRACKER
--- ============================================================================
 
 function Lyrics.ensureWorldBillboard()
     if RT.worldLyricsBillboard and RT.worldLyricsBillboard.Parent and RT.worldLyricsPart and RT.worldLyricsPart.Parent then
@@ -2482,10 +2449,8 @@ function Lyrics.updateWorldAnchor(dt)
     if root then
         local camDist = (cam.CFrame.Position - root.Position).Magnitude
         if camDist < 2.0 then
-            -- First person view: floats comfortably in front of the camera in 3D world space
             targetPos = cam.CFrame.Position + (cam.CFrame.LookVector * 4.4) + Vector3.new(0, -0.3, 0)
         else
-            -- Third person view: floats over/in front of the character, smoothly following in world
             local head = (char:FindFirstChild("Head") and char.Head.Position) or (root.Position + Vector3.new(0, 2.5, 0))
             local forwardDir = root.CFrame.LookVector
             local upOffset = isWasor and 2.6 or 2.4
@@ -2501,7 +2466,6 @@ function Lyrics.updateWorldAnchor(dt)
     else
         local distDiff = (targetPos - RT.worldLyricsCurrentPos).Magnitude
         if distDiff > 40 then
-            -- Instant snap on respawn or teleport
             RT.worldLyricsCurrentPos = targetPos
         else
             local lagSpeed = math.min(1, dt * 10)
@@ -2509,7 +2473,6 @@ function Lyrics.updateWorldAnchor(dt)
         end
     end
 
-    -- MiSide eerie floating oscillation & spatial micro-jitter
     local t = os.clock()
     local hoverY = math.sin(t * 2.4) * 0.14
     local hoverX = math.cos(t * 1.8) * 0.10
@@ -2611,7 +2574,6 @@ function Lyrics.spawnLine(text, isPauseCue, nextLineText)
         return
     end
 
-    -- Count non-space glyphs first for exact Karaoke / Typewriter progress fractions
     local totalGlyphs = 0
     local maxLinePx = 0
     local lineWidths = {}
@@ -2628,7 +2590,6 @@ function Lyrics.spawnLine(text, isPauseCue, nextLineText)
         end
     end
 
-    -- Configure style-specific backdrop & next-line preview
     if styleKey == "miside_trail" then
         if RT.trailNodes then
             for _, n in ipairs(RT.trailNodes) do
@@ -2795,9 +2756,6 @@ function Lyrics.spawnLine(text, isPauseCue, nextLineText)
     end
 end
 
--- ============================================================================
--- TIMELINE BUILDER, LRC / SRT / VTT PARSERS & PLAIN-LYRIC ALIGNER
--- ============================================================================
 
 function Lyrics.buildTimeline(rawCues, totalDuration)
     local timeline = {}
@@ -2964,7 +2922,6 @@ function Lyrics.parseSrtOrVtt(rawText, totalDuration)
     return Lyrics.buildTimeline(rawCues, totalDuration)
 end
 
--- Align plain lyrics (from Creator Description / ID3 USLT / Lyrics.ovh) onto vocal windows
 function Lyrics.alignPlainLyrics(rawPlain, totalDuration, vocalAnchorCues)
     local lines = {}
     for ln in tostring(rawPlain or ""):gmatch("[^\r\n]+") do
@@ -2977,7 +2934,6 @@ function Lyrics.alignPlainLyrics(rawPlain, totalDuration, vocalAnchorCues)
         return {}, "TOO_FEW_LINES"
     end
 
-    -- If we have real spoken/vocal anchor cues from the video's STT/captions, map plain lines onto those active windows
     if type(vocalAnchorCues) == "table" and #vocalAnchorCues >= 3 then
         local firstStart = vocalAnchorCues[1].time
         local lastEnd = vocalAnchorCues[#vocalAnchorCues].endTime or (vocalAnchorCues[#vocalAnchorCues].time + 2.5)
@@ -3035,9 +2991,6 @@ function Lyrics.cuesToLrcString(cues, sourceTag)
     return table.concat(out, "\n")
 end
 
--- ============================================================================
--- SOURCE 2 & 3: YOUTUBE PLAYER INFO, CREATOR DESCRIPTION LYRICS & CAPTIONS
--- ============================================================================
 
 function Lyrics.extractDescriptionLyrics(desc)
     if type(desc) ~= "string" or #desc < 40 then
@@ -3090,7 +3043,6 @@ function Lyrics.extractDescriptionLyrics(desc)
         elseif #ln >= 2 and #ln <= 72 then
             collected[#collected + 1] = ln
         elseif #ln == 0 and #collected >= 12 then
-            -- Keep verse breaks inside lyric block
         end
     end
 
@@ -3326,9 +3278,6 @@ function Lyrics.fetchYoutubeCaptionTrack(videoId, totalDuration, preloadedInfo, 
     return nil
 end
 
--- ============================================================================
--- SOURCE 4, 5 & 6: NETEASE CLOUD MUSIC + KUGOU + LYRICS.OVH
--- ============================================================================
 
 function Lyrics.fetchFromNetEase(ident, audioDur)
     if not httpRequest or #ident.title < 2 then
@@ -3486,9 +3435,6 @@ function Lyrics.fetchFromLyricsOvh(ident)
     return nil
 end
 
--- ============================================================================
--- EXTRA LYRIC SOURCES EXPANSION (QQ MUSIC, MEGALOBIZ, VAGALUME, GENIUS, CHARTLYRICS)
--- ============================================================================
 
 function Lyrics.decodeHtmlEntities(str)
     local s = tostring(str or "")
@@ -3514,7 +3460,6 @@ function Lyrics.decodeHtmlEntities(str)
     return s
 end
 
--- 1. QQ Music Synced LRC
 function Lyrics.fetchFromQQMusic(ident, audioDur)
     if not httpRequest or #ident.title < 2 then
         return nil
@@ -3588,7 +3533,6 @@ function Lyrics.fetchFromQQMusic(ident, audioDur)
     return nil
 end
 
--- 2. Megalobiz Public Synced LRC Database
 function Lyrics.fetchFromMegalobiz(ident, audioDur)
     if not httpRequest or #ident.title < 2 then
         return nil
@@ -3643,7 +3587,6 @@ function Lyrics.fetchFromMegalobiz(ident, audioDur)
     return nil
 end
 
--- 3. Vagalume API (Brazilian Portuguese, Funk, MPB, Pop + Official PT-BR Translations)
 function Lyrics.fetchFromVagalume(ident)
     if not httpRequest or #ident.title < 2 then
         return nil
@@ -3685,7 +3628,6 @@ function Lyrics.fetchFromVagalume(ident)
     return nil
 end
 
--- 4. Genius Search + Lyric Container Scraper (Great for Rap, Trap, Phonk & Underground)
 function Lyrics.fetchFromGenius(ident)
     if not httpRequest or #ident.title < 2 then
         return nil
@@ -3759,7 +3701,6 @@ function Lyrics.fetchFromGenius(ident)
     return nil
 end
 
--- 5. ChartLyrics XML API
 function Lyrics.fetchFromChartLyrics(ident)
     if not httpRequest or not ident.artistReliable or #ident.artist < 2 or #ident.title < 2 then
         return nil
@@ -3782,7 +3723,6 @@ function Lyrics.fetchFromChartLyrics(ident)
     return nil
 end
 
--- 6. LyricFind Official API (Typeahead search + lyric display / metadata)
 function Lyrics.fetchFromLyricFind(ident, audioDur)
     if not httpRequest or #ident.title < 2 then
         return nil
@@ -3844,12 +3784,10 @@ function Lyrics.fetchFromLyricFind(ident, audioDur)
 
     local rawLyrics = nil
 
-    -- Check if search track object itself contains full lyrics
     if type(targetTrack.lyrics) == "string" and #targetTrack.lyrics > 25 then
         rawLyrics = targetTrack.lyrics
     end
 
-    -- Query /lyric endpoint using lfid
     if not rawLyrics then
         local lfid = targetTrack.lfid or targetTrack.id
         if lfid then
@@ -3896,7 +3834,6 @@ function Lyrics.fetchFromLyricFind(ident, audioDur)
     }
 end
 
--- Unified Dispatcher for All Extra Synced & Plain Sources
 function Lyrics.fetchExtraSyncedSources(ident, audioDur)
     local lf = Lyrics.fetchFromLyricFind(ident, audioDur)
     if lf and lf.isSynced and lf.cues and #lf.cues >= 4 then
@@ -3933,9 +3870,6 @@ function Lyrics.fetchExtraPlainSources(ident)
     return nil, nil
 end
 
--- ============================================================================
--- SOURCE 7: MULTILINGUAL YOUTUBE LYRIC-VIDEO SEARCH (LYRICS / LETRA / ETC.)
--- ============================================================================
 
 function Lyrics.detectNativeScriptTag(str)
     for _, cp in utf8.codes(tostring(str or "")) do
@@ -4023,9 +3957,6 @@ function Lyrics.findMultilingualLyricVideos(ident, audioDur, skipVideoId)
     return rankedVideos
 end
 
--- ============================================================================
--- SOURCE 8: DIRECT AUDIO-FILE SPEECH-TO-TEXT (WHISPER / GROQ / OPENAI STT)
--- ============================================================================
 
 function Lyrics.transcribeAudioWithWhisper(songObj, totalDuration)
     if not httpRequest or Opts.sttKey == "" or not songObj or not isfile(songObj.path) then
@@ -4037,7 +3968,6 @@ function Lyrics.transcribeAudioWithWhisper(songObj, totalDuration)
         return nil
     end
 
-    -- Auto-detect Groq vs OpenAI endpoint based on key prefix
     local endpoint = "https://api.openai.com/v1/audio/transcriptions"
     local modelName = "whisper-1"
     if Opts.sttKey:sub(1, 4) == "gsk_" then
@@ -4115,9 +4045,6 @@ function Lyrics.transcribeAudioWithWhisper(songObj, totalDuration)
     return nil
 end
 
--- ============================================================================
--- LRCLIB CANDIDATE SCORING & MAIN ORCHESTRATOR
--- ============================================================================
 
 function Lyrics.getCacheKey(songObj)
     return songObj.path:match("([^/\\]+)%.%w+$") or cleanFileName(songObj.name) or "track"
@@ -4288,7 +4215,6 @@ function Lyrics.loadForSong(songObj, forceRefresh)
         end
     end
 
-    -- 1. Check local sidecar files (.lrc, .srt, .vtt, .txt)
     local sidecarCues, sidecarBadge = Lyrics.findLocalSidecarLyrics(songObj, Sound.TimeLength)
     if sidecarCues and #sidecarCues >= 3 then
         if Opts.lyricTranslate ~= "off" then
@@ -4301,7 +4227,6 @@ function Lyrics.loadForSong(songObj, forceRefresh)
         return syncHandle
     end
 
-    -- 2. Check negative cache
     if State.noLyrics[cacheKey] then
         local cachedReason = tostring(State.noLyrics[cacheKey])
         local subtleMsg = "\u{266A}  No lyrics available for this track"
@@ -4340,7 +4265,6 @@ function Lyrics.loadForSong(songObj, forceRefresh)
         local finalBadge = ""
         local finalTag = "sync"
 
-        -- Enrich track identity using authoritative YouTube Topic / Creator metadata
         local ytPlayerInfo = nil
         if songObj.ytId and httpRequest then
             ytPlayerInfo = Lyrics.fetchYoutubePlayerInfo(songObj.ytId)
@@ -4356,7 +4280,6 @@ function Lyrics.loadForSong(songObj, forceRefresh)
         local dur = math.floor(Sound.TimeLength + 0.5)
         local plainLyricsBackup = ident.embeddedLyrics
 
-        -- SOURCE A: LRCLIB (Synced + Plain)
         if httpRequest then
             local rawCandidates = {}
             local seenKeys = {}
@@ -4450,7 +4373,6 @@ function Lyrics.loadForSong(songObj, forceRefresh)
             return
         end
 
-        -- SOURCE B: NetEase Cloud Music LRC
         if not finalCues and httpRequest then
             local neHit = Lyrics.fetchFromNetEase(ident, Sound.TimeLength)
             if neHit and #neHit.cues >= 4 then
@@ -4465,7 +4387,6 @@ function Lyrics.loadForSong(songObj, forceRefresh)
             return
         end
 
-        -- SOURCE C: Kugou LRC
         if not finalCues and httpRequest then
             local kgHit = Lyrics.fetchFromKugou(ident, Sound.TimeLength)
             if kgHit and #kgHit.cues >= 4 then
@@ -4480,7 +4401,6 @@ function Lyrics.loadForSong(songObj, forceRefresh)
             return
         end
 
-        -- SOURCE C2: Extra Synced LRC Databases (QQ Music + Megalobiz)
         if not finalCues and httpRequest then
             local extraSync = Lyrics.fetchExtraSyncedSources(ident, Sound.TimeLength)
             if extraSync and #extraSync.cues >= 4 then
@@ -4495,7 +4415,6 @@ function Lyrics.loadForSong(songObj, forceRefresh)
             return
         end
 
-        -- SOURCE D: Manual YouTube Closed Captions (on original video or multilingual LYRICS/letra videos)
         local ytAsrBackup = nil
         if not finalCues and httpRequest then
             if songObj.ytId then
@@ -4535,7 +4454,6 @@ function Lyrics.loadForSong(songObj, forceRefresh)
             return
         end
 
-        -- SOURCE E: Creator Description + Vagalume + Genius + Lyrics.ovh + ChartLyrics (aligned to vocal windows)
         if not finalCues then
             local plainSourceBadge = "Creator Text"
             if ytPlayerInfo and ytPlayerInfo.creatorDescLyrics then
@@ -4596,7 +4514,6 @@ function Lyrics.loadForSong(songObj, forceRefresh)
             return
         end
 
-        -- Apply concise formatting + optional translation
         if finalCues and #finalCues >= 3 then
             finalCues = Lyrics.makeConciseLines(finalCues)
             if Opts.lyricTranslate ~= "off" and not finalBadge:find("%[" .. Opts.lyricTranslate:upper() .. "%]") then
@@ -4614,7 +4531,6 @@ function Lyrics.loadForSong(songObj, forceRefresh)
             return
         end
 
-        -- Truly no lyrics or STT possible -> keep Opts.lyrics ON, keep button gray with accent border, and warn subtly
         State.noLyrics[cacheKey] = "UNKNOWN"
         saveState()
         Lyrics.setStatus("UNKNOWN", "No Lyrics", "\u{266A}  No lyrics available for this track", CLR.TEXT_SECONDARY, true)
@@ -4661,8 +4577,6 @@ local function layoutSubPanels()
     local scale, x, y, above = UI.fitPlayer(size.X, size.Y, Opts.scale,
         pos and pos.X or size.X - CFG.PLAYER_W * Opts.scale - 20,
         pos and pos.Y or size.Y - CFG.FULL_H * Opts.scale - 20, h)
-    -- Keep the grab point fixed. On short screens fit the open panel in the
-    -- larger space above/below the bar instead of snapping the bar across it.
     local mini = UI.MiniPill.Visible
     if pos then
         local w = mini and 278 or CFG.PLAYER_W
@@ -4761,7 +4675,6 @@ local function applyThemeAccent()
     syncFilterChips()
 end
 
--- Library membership is independent of the files and of the playback queue.
 RT.library = State.library or {}
 if type(RT.library) ~= "table" then RT.library = {} end
 State.library = RT.library
@@ -4841,9 +4754,6 @@ local function refreshPlayStateUI()
     refreshQueueVisuals()
 end
 
--- ============================================================================
--- SMOOTH UI ANIMATIONS & MICRO-INTERACTIONS MODULE
--- ============================================================================
 
 local UIAnim = {}
 
@@ -4994,14 +4904,12 @@ function UIAnim.updateBeatVisuals(dt, rawLoud)
 end
 
 function UIAnim.initAll()
-    -- Entrance animation for the main root card
     if UI.RootScale then
         local targetScale = RT.layoutScale or Opts.scale
         UI.RootScale.Scale = targetScale * 0.88
         RT.scaleTween = tween(UI.RootScale, 0.28, { Scale = targetScale }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
     end
 
-    -- Attach tactile hover & click squish/bounce to all interactive controls
     local pills = { UI.LyricsBtn, UI.AddBtn, UI.QueueBtn, UI.CfgBtn, UI.MiniBtn, UI.CloseBtn, UI.DownloadBtn }
     for _, b in ipairs(pills) do
         UIAnim.attachButtonJuice(b, 1.05, 0.92)
@@ -5183,7 +5091,6 @@ local function togglePlay()
     refreshPlayStateUI()
 end
 
--- Both player surfaces share one transport, including paused seeks.
 function UI.seekTo(frac)
     if RT.disposed or not RT.cur or Sound.TimeLength <= 0 then return end
     local t = math.clamp(frac * Sound.TimeLength, 0, math.max(0, Sound.TimeLength - 0.05))

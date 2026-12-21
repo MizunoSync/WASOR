@@ -1600,7 +1600,6 @@ local function updatePreviewRender(dt)
     previewBoxOutline.Transparency = (showBoxes and showFull) and 0 or 1
 
     if showBoxes and drawLocalFrame(boxStyle, minX, minY, boxW, boxH, espCol) then
-        -- All strokes have been updated.
     elseif showBoxes and showCorners then
         local len = math.clamp(math.min(boxW, boxH) * 0.22, 6, 18)
         local c = previewCorners

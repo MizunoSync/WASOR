@@ -158,7 +158,6 @@ local ThemeFontSemibold = StudioTheme.fontSemibold or Enum.Font.GothamMedium
 local ThemeFontBold = StudioTheme.fontBold or Enum.Font.GothamBold
 
 
--- Popular bundle IDs for instant fallback loading (All animation data & metadata is pulled live from Roblox)
 local DEFAULT_POPULAR_BUNDLE_IDS = {
 	24,  -- Ninja Animation Package
 	38,  -- Mage Animation Package
@@ -364,7 +363,6 @@ function CTheme.getCarbonAsset()
 	end
 	return nil
 end
--- Only update text when the outline style or its actual accent changes.
 CTheme.outlineLabels = setmetatable({}, { __mode = "k" })
 function CTheme.refreshOutlines(settings)
     local mode = (settings and settings.UITextOutlineMode) or "Black Outline"
@@ -510,7 +508,6 @@ CloseBtn.Activated:Connect(function()
 	MainFrame.Visible = false
 end)
 
--- Standalone copies can run without the WASOR UI module.
 local bindPointer = (VH and VH.UI and VH.UI.bindPointer) or function(handle, service, begin, move, finish)
     local owner, motion, release, blur
     local function stop(cancelled)
@@ -771,7 +768,6 @@ StatusLabel.TextXAlignment = Enum.TextXAlignment.Left
 StatusLabel.ZIndex = 2
 StatusLabel.Parent = Footer
 
--- Dynamically pulls and extracts animation data from Roblox for ANY bundle ID or asset ID
 local function ResolvePackAnimations(packId)
 	packId = tonumber(packId)
 	if not packId then return nil end
@@ -783,12 +779,10 @@ local function ResolvePackAnimations(packId)
 	local anims = {}
 	local idleList = {}
 
-	-- Step 1: Try resolving as an Animation Bundle via AssetService
 	local bundleSucc, bundleDetails = pcall(function()
 		return AssetService:GetBundleDetailsAsync(packId)
 	end)
 
-	-- Fallback to Roblox Catalog API if AssetService is restricted
 	if (not bundleSucc or not bundleDetails or not bundleDetails.Items or #bundleDetails.Items == 0) then
 		local webJson = httpGetSafe("https://catalog.roproxy.com/v1/bundles/" .. tostring(packId) .. "/details")
 		if not webJson then
@@ -843,7 +837,6 @@ local function ResolvePackAnimations(packId)
 				detectedSlot = "pose"
 			end
 
-			-- Load asset objects to extract raw AnimationId properties
 			local extractedIds = {}
 			local getSucc, objs = pcall(function()
 				return game:GetObjects("rbxassetid://" .. tostring(assetId))
@@ -878,7 +871,6 @@ local function ResolvePackAnimations(packId)
 		end
 	end
 
-	-- Step 2: If packId was directly an Asset ID or bundle unpack returned nothing, extract directly
 	if next(anims) == nil and #idleList == 0 then
 		local getSucc, objs = pcall(function()
 			return game:GetObjects("rbxassetid://" .. tostring(packId))
@@ -920,7 +912,6 @@ local function ResolvePackAnimations(packId)
 		anims.idle = idleList
 	end
 
-	-- Fallbacks for complementary slots
 	if anims.swim and not anims.swimidle then
 		anims.swimidle = anims.swim
 	end
@@ -966,10 +957,8 @@ local function EquipAnimationPack(packData)
 		currentEquippedPackId = tonumber(packData.id)
 		if updateAllSelectionVisuals then updateAllSelectionVisuals() end
 
-		-- 1. Disable Animate script to unload active internal listeners
 		animate.Disabled = true
 
-		-- 2. Flush currently playing tracks
 		local animator = humanoid:FindFirstChildOfClass("Animator")
 		if animator then
 			for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
@@ -977,7 +966,6 @@ local function EquipAnimationPack(packData)
 			end
 		end
 
-		-- 3. Overwrite asset IDs inside the Animate script structure
 		for stateName, animValue in pairs(anims) do
 			local container = animate:FindFirstChild(stateName)
 			if container then
@@ -1000,7 +988,6 @@ local function EquipAnimationPack(packData)
 			end
 		end
 
-		-- 4. Re-enable the script and force a clean state refresh that retains jump capability
 		animate.Disabled = false
 		humanoid:ChangeState(Enum.HumanoidStateType.Landed)
 
@@ -1310,7 +1297,6 @@ local function FetchCatalog(keyword)
 	StatusLabel.Text = "Searching Roblox Catalog for animation packages..."
 
 	task.spawn(function()
-		-- Check if keyword is a direct numeric bundle or asset ID
 		local numId = tonumber(keyword and keyword:match("^%s*(%d+)%s*$"))
 		if numId then
 			local meta = FetchBundleMeta(numId)
@@ -1345,7 +1331,6 @@ local function FetchCatalog(keyword)
 			end
 		end
 
-		-- If catalog search returned no results, populate from popular Roblox bundle IDs dynamically
 		if not hasResults and (not keyword or keyword == "") then
 			for _, bundleId in ipairs(DEFAULT_POPULAR_BUNDLE_IDS) do
 				local meta = FetchBundleMeta(bundleId)

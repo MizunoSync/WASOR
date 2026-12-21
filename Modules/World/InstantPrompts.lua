@@ -80,7 +80,6 @@ local function startInstantPrompts()
             end
         end))
 
-        -- Incremental time-budgeted traversal so already-existing prompts update without frame spikes.
         task.spawn(function()
             local stack = Workspace:GetChildren()
             local sp = #stack

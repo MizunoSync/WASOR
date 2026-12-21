@@ -169,7 +169,6 @@ local function sanitizeCharacterForDoll(char)
     return clone
 end
 
--- Cover the horizontal diagonal while rotating and leave space for the nearest edge.
 local function portraitDistance(size, aspect, fov, padding)
     local radius = math.sqrt(size.X * size.X + size.Z * size.Z) / 2
     local span = math.max(size.Y / 2, radius / math.max(0.1, aspect))

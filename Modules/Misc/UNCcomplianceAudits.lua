@@ -154,7 +154,6 @@ registerModule("Misc", "Map and Executor tests", 720, 50, false, false, nil, fun
     local refresh, stop = buildDiagnostics(diagnostics, drawer)
     buildExistingTests(tests)
 
-    -- Keep headings full-width. Group consecutive controls without changing callbacks.
     local function arrange(page, metrics)
         local left, total, order = nil, 0, 0
         local function append(row, height)
@@ -233,7 +232,6 @@ registerModule("Misc", "Map and Executor tests", 720, 50, false, false, nil, fun
         local body = window.Size.Y.Offset - 34 - tabHeight - 4
         local width = math.max(1, window.Size.X.Offset - 12)
         if selected == 2 then
-            -- On short landscape screens, reduce vertical padding before scaling the type.
             local compact = body < height * 0.95
             local buttonHeight = compact and 32 or (touch and 42 or 36)
             local titleHeight = compact and 16 or 21
@@ -246,7 +244,6 @@ registerModule("Misc", "Map and Executor tests", 720, 50, false, false, nil, fun
                 end
             end
         end
-        -- Keep a readable minimum. A scroll range remains available on tiny displays.
         local factor = math.clamp(math.min(body / height, width / 310), 0.76, 1)
         local pixels = math.ceil(height * factor - 0.0001)
         page.Controls.Fit.Scale = factor

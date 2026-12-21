@@ -287,11 +287,8 @@ if LP then
     end))
 end
 
--- ============================================================================
--- NATIVE WASOR-MATCHED PLACE CHECKPOINTS WINDOW + INLINE EDITOR
--- ============================================================================
 local gui, mainWin = nil, nil
-local activeTab = "Checkpoints" -- "Checkpoints" | "Places"
+local activeTab = "Checkpoints"
 local editingCheckpointId = nil
 local refreshUI = nil
 
@@ -354,7 +351,6 @@ local function buildWindow()
     if UI._attachCarbonBg then UI._attachCarbonBg(mainWin, 2, 0.02, 0.24, 26) end
     if UI.attachGalaxyTarget then UI.attachGalaxyTarget(mainWin, 18, 0.25) end
 
-    -- WASOR Native Signature Header
     local isGal = (S.ThemeColor == "Galaxy")
     local galBg = (UI.getGalaxyBgColor and UI.getGalaxyBgColor()) or Color3.fromRGB(10, 11, 16)
     local header = Instance.new("Frame")
@@ -394,7 +390,6 @@ local function buildWindow()
     body.Size = UDim2.new(1, 0, 1, -26); body.Position = UDim2.new(0, 0, 0, 26)
     body.BackgroundTransparency = 1; body.ZIndex = 4; body.Parent = mainWin
 
-    -- Top Toolbar (Tabs + AutoSpawn Pill)
     local subHeader = Instance.new("Frame")
     subHeader.Size = UDim2.new(1, -16, 0, 32); subHeader.Position = UDim2.new(0, 8, 0, 8)
     subHeader.BackgroundColor3 = PALETTE.BgSidebar; regTrans(subHeader, 0.36, 0.52)
@@ -420,7 +415,6 @@ local function buildWindow()
     autoSpawnBtn.TextColor3 = Color3.fromRGB(255, 255, 255); autoSpawnBtn.ZIndex = 6; autoSpawnBtn.Parent = subHeader
     Instance.new("UICorner", autoSpawnBtn).CornerRadius = UDim.new(0, 5)
 
-    -- Create Bar
     local inputBar = Instance.new("Frame")
     inputBar.Size = UDim2.new(1, -16, 0, 34); inputBar.Position = UDim2.new(0, 8, 0, 46)
     inputBar.BackgroundColor3 = PALETTE.BgSidebar; regTrans(inputBar, 0.36, 0.52)
@@ -602,7 +596,6 @@ local function buildWindow()
                     rebuildWorldMarkers(); refreshUI()
                 end)
 
-                -- INLINE CUSTOMIZATION & RENAME EDITOR PANEL
                 if isEditing then
                     local edPanel = Instance.new("Frame")
                     edPanel.Size = UDim2.new(1, -18, 0, 84); edPanel.Position = UDim2.new(0, 9, 0, 54)
@@ -631,7 +624,6 @@ local function buildWindow()
                     Instance.new("UICorner", edCoordsBox).CornerRadius = UDim.new(0, 4)
                     Instance.new("UIPadding", edCoordsBox).PaddingLeft = UDim.new(0, 6)
 
-                    -- Color tag selector row
                     local selectedHex = cp.colorHex or "#8D2FC4"
                     local swatchBtns = {}
                     for cIdx, tInfo in ipairs(TAG_COLORS) do

@@ -1186,7 +1186,6 @@ Utils.toggleGraphicsReducer = function(v)
             end
         end)
 
-        -- Restore any specific property categories that were unchecked while Lag Reducer stays active.
         for obj, saved in pairs(store.instances) do
             if not obj or not obj.Parent then
                 store.instances[obj] = nil
@@ -2800,7 +2799,6 @@ Utils.enableGhostMode = function()
 
         local ghostHRP = ghost:FindFirstChild("HumanoidRootPart") or ghost.PrimaryPart or ghost:FindFirstChild("Torso")
         assert(ghostHRP)
-        -- Cache the avatar links once. Accessories follow the same animated pose as their limbs.
         local links = {}
         Utils.linkAvatarParts(myChar, ghost, links, myHRP)
         session.ghostRoot = ghostHRP

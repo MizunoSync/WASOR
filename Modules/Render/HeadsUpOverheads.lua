@@ -26,7 +26,6 @@ end, function(drawer)
     addSliderOption(drawer, "Max Distance (studs)", 50, 1000, S.OverheadMaxDistance or 300, function(v)
         if v == S.OverheadMaxDistance then return end
         S.OverheadMaxDistance = v
-        -- Runtime reads the range each frame. Batch writes during slider drags.
         rangeRevision += 1
         local revision = rangeRevision
         task.delay(0.18, function()

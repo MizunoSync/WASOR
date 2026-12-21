@@ -90,7 +90,6 @@ local function stopFollow()
     saveConfig()
 end
 
--- Both freecam shortcuts move directly to the camera, keeping freecam open.
 Utils.teleportToCamera = function()
     local camera = Services.Camera
     if not camera or not getHRP() then
@@ -206,7 +205,6 @@ registerModule("Player", "Spectate & Freecam", 160, 50, false, false, nil, funct
     spectateStatsLabels.hp = rHp.Label
     spectateStatsLabels.team = rTeam.Label
 
-    -- Keep both methods visible, even on small screens or with an old saved method.
     S.SpectateTPMethod = S.SpectateTPMethod == "Tween TP" and "Tween TP" or "Normal TP"
     S.SpectateTweenSpeed = math.clamp(tonumber(S.SpectateTweenSpeed) or 100, 25, 300)
     local selector = addCustomFrameOption(drawer, 40)

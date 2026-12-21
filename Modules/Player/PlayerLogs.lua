@@ -243,11 +243,8 @@ local function startLogging()
     end))
 end
 
--- ============================================================================
--- NATIVE WASOR-MATCHED PLAYER LOGS VIEWER UI
--- ============================================================================
 local viewerGui, viewerWin = nil, nil
-local activeViewTab = "Current" -- "Current" | "All" | "JSON"
+local activeViewTab = "Current"
 local searchBoxRef, listHostRef, metaBannerRef = nil, nil, nil
 local tabCurrentBtn, tabAllBtn, tabJsonBtn, headerTitleRef = nil, nil, nil, nil
 

@@ -145,7 +145,6 @@ function OUI.getCarbonAsset()
 	return nil
 end
 
--- Only update text when the outline style or its actual accent changes.
 OUI.outlineLabels = setmetatable({}, { __mode = "k" })
 function OUI.refreshOutlines(settings)
     local mode = (settings and settings.UITextOutlineMode) or "Black Outline"
@@ -236,7 +235,6 @@ if Theme.isModern then
 	end)
 end
 
--- Header bar (draggable)
 local HeaderBar = Instance.new("Frame")
 HeaderBar.Name = "HeaderBar"
 HeaderBar.Size = UDim2.new(1, 0, 0, 48)
@@ -248,7 +246,6 @@ HeaderBar.Parent = MainFrame
 if Theme.isModern and VH and VH.UI and VH.UI.attachGalaxyTarget then
     VH.UI.attachGalaxyTarget(HeaderBar, 7, 1, 2)
 end
--- Keep Atelier independent of the loader's Design version.
 local fit = Instance.new("UIScale", MainFrame)
 local function fitAtelier()
     local view = ScreenGui.AbsoluteSize
@@ -269,7 +266,6 @@ if Theme.isModern then
 	OUI.trim = hbDivider; hbDivider.BackgroundColor3 = Theme.accent; hbDivider.BackgroundTransparency = 0.28; hbDivider.BorderSizePixel = 0; hbDivider.ZIndex = 4; hbDivider.Parent = HeaderBar
 end
 
--- Standalone copies can run without the WASOR UI module.
 local function bindPointer(handle, service, begin, move, finish)
     local owner, motion, release, blur
     local function stop(cancelled)
@@ -399,7 +395,6 @@ BodyWrap.BackgroundTransparency = 1
 BodyWrap.ZIndex = 2
 BodyWrap.Parent = MainFrame
 
--- Outfit summary
 local SummaryCard = Instance.new("Frame")
 SummaryCard.Size = UDim2.new(1, -24, 0, 74)
 SummaryCard.Position = UDim2.new(0, 12, 0, 10)
@@ -478,7 +473,6 @@ AssetCountPill.ZIndex = 4
 AssetCountPill.Parent = SummaryCard
 Instance.new("UICorner", AssetCountPill).CornerRadius = UDim.new(1, 0)
 
--- Search bar + Server / Global lookup controls
 local SearchFrame = Instance.new("Frame")
 SearchFrame.Size = UDim2.new(1, -24, 0, 34)
 SearchFrame.Position = UDim2.new(0, 12, 0, 92)
@@ -554,7 +548,6 @@ GlobalBtn.AutoButtonColor = false
 GlobalBtn.ZIndex = 4
 GlobalBtn.Parent = SearchFrame
 Instance.new("UICorner", GlobalBtn).CornerRadius = UDim.new(0, 4)
--- Scrolling Catalog Container
 local ListShell = Instance.new("Frame")
 ListShell.Size = UDim2.new(1, -24, 1, -226)
 ListShell.Position = UDim2.new(0, 12, 0, 134)
@@ -596,7 +589,6 @@ ListPadding.PaddingLeft = UDim.new(0, 6)
 ListPadding.PaddingRight = UDim.new(0, 8)
 ListPadding.Parent = ScrollingList
 
--- Outfit actions
 local BottomFrame = Instance.new("Frame")
 BottomFrame.Size = UDim2.new(1, -24, 0, 78)
 BottomFrame.Position = UDim2.new(0, 12, 1, -86)
@@ -1020,7 +1012,6 @@ local function lookup(global)
     local function current()
         return OUI.running and request == OUI.request
     end
-    -- Clear the previous selection before any lookup can yield.
     renderItems({}, "Loading outfit...")
     PortraitImg.Image = ""
     Title.Text = "Loading outfit..."

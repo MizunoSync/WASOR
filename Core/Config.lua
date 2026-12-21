@@ -133,7 +133,6 @@ local function decodeEnumValue(v)
     return v, false
 end
 
--- Skip runtime handles and bad saved entries without discarding other settings.
 local function applySetting(S, key, value)
     if key == "FollowTarget" or key == "Connections" then return end
     local decoded, isEnum = decodeEnumValue(value)
@@ -493,7 +492,6 @@ local function migrateLegacyConfig(rawConfig)
     if type(S.ModuleBinds) ~= "table" then S.ModuleBinds = {} end
     if type(S.DisabledModules) ~= "table" then S.DisabledModules = {} end
 
-    -- Migrate renamed/removed module keys from v4.9 -> v5.0
     if S.ModuleBinds["BlackHole"] ~= nil then
         if S.ModuleBinds["Part Orbit"] == nil then
             S.ModuleBinds["Part Orbit"] = S.ModuleBinds["BlackHole"]
