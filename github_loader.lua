@@ -447,7 +447,6 @@ if loadingScreenMode ~= "Fully Hidden" then
         VigGrad.Parent = Vignette
     end
 
-    -- The loader runs before Core.UI. Keep its layout independent of the module cache.
     local function reveal(object, seconds, properties)
         if not loaderMotion then
             for property, value in pairs(properties) do object[property] = value end
@@ -550,7 +549,6 @@ if loadingScreenMode ~= "Fully Hidden" then
         reveal(item, 0.14 + i * 0.03, {TextTransparency = 0})
     end
 
-    -- Non-blocking asynchronous wallpaper hydration & fade-in
     if BgImage and chosenUrl then
         task.spawn(function()
             local function active()
@@ -581,7 +579,6 @@ if loadingScreenMode ~= "Fully Hidden" then
         end)
     end
 
-    -- Keep the dark fallback until the wallpaper can actually be drawn.
     local waitingForImage = BgImage ~= nil and chosenUrl ~= nil
     local function revealWallpaper()
         if not BgImage.Parent or BgImage.Image == "" or not BgImage.IsLoaded then return end
@@ -621,7 +618,6 @@ if loadingScreenMode ~= "Fully Hidden" then
         end
     end)
 
-    -- Allow first frame of loading screen to paint immediately before blocking HTTP/cache work
     task.wait()
 end
 
@@ -980,7 +976,6 @@ end
 
 local downloadFailed = false
 
--- Keep playback on the same revision as the overlay, even after a branch update.
 _G.VoidHub.readMusicPlayer = function()
     local url = latestSHA and string.format("https://raw.githubusercontent.com/%s/%s/%s/musicplayer.lua",
         GITHUB_USERNAME, GITHUB_REPO, latestSHA) or (BASE_URL .. "musicplayer.lua")
@@ -1091,7 +1086,7 @@ local function updateLoaderProgress(name)
             end
         end
     end
-    -- Yield briefly on cached batches so Roblox renders smooth progress without freezing frames
+
     if useCache and (currentLoaded % 8 == 0) then
         task.wait()
     end
