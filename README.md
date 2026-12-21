@@ -1,6 +1,6 @@
 <div align="center">
 
-  <img src="https://i.imgur.com/1TRhoD4.png" alt="WASOR v5.0 Banner" width="480" style="border-radius: 12px; box-shadow: 0 8px 32px rgba(0,0,0,0.6);" />
+  <img src="https://i.imgur.com/1TRhoD4.png" alt="WASOR v5.5 Banner" width="480" style="border-radius: 12px; box-shadow: 0 8px 32px rgba(0,0,0,0.6);" />
 
   # ⚡ WASOR v5.5
   ### *We Are Skidding On Roblox*
