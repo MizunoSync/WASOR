@@ -4252,7 +4252,7 @@ fetchUsers = function(force,offline)
     if offline and (query~="" or Net.offlineDone) then return end
     if query=="" and not offline then
         if os.clock()<(Net.nextUsers or 0) then return end
-        Net.nextUsers=os.clock()+60
+        Net.nextUsers=os.clock()+(VH.State.S.NetworkTags and 15 or 60)
     end
     isFetchingUsers=true
     Net.offlineBusy=offline==true

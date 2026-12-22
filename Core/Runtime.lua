@@ -2149,12 +2149,15 @@ local function hookPlayerCharacter(p)
         end)
     end
     hooks.removing = p.CharacterRemoving:Connect(function()
+        local tag=networkTagsPool[p.Name]
+        if tag then tag:Destroy(); networkTagsPool[p.Name]=nil end
         clearDeath()
         hideESP(p)
         destroyESP(p)
         if Utils.removeOverhead then pcall(Utils.removeOverhead, p) end
     end)
     hooks.added = p.CharacterAdded:Connect(function(char)
+        if S.NetworkTags and VH.runNetworkTagsSync then task.defer(VH.runNetworkTagsSync) end
         hideESP(p)
         destroyESP(p)
         setupChar(char)
@@ -2168,6 +2171,7 @@ end
 
 table.insert(S.Connections, Players.PlayerAdded:Connect(function(p)
     hookPlayerCharacter(p)
+    if S.NetworkTags and VH.runNetworkTagsSync then task.defer(VH.runNetworkTagsSync) end
     if S.JoinLeaveToasts then notify(p.DisplayName .. " joined the server.", Color3.fromRGB(50, 195, 75), p.UserId) end
 end))
 
@@ -2223,20 +2227,35 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
         pcall(function() if UI.refreshChatPanelUsers then UI.refreshChatPanelUsers() end end)
     end
 
+    State.clearNetworkTags = VH.clearNetworkTags
+
     local function updateNetworkTags(activeUsers)
         local activeInServer = {}
         for _, u in ipairs(activeUsers) do
-            local id = tonumber(u.user_id)
-            local player = id and id > 0 and Players:GetPlayerByUserId(id)
-            if player and player ~= LP and player.Name == u.username then
-                activeInServer[player.Name] = u
+            local sessionId = tonumber(u.user_id)
+            local id = tonumber(u.profile_id) or sessionId
+            local name = u.username
+            if id and type(name)=="string" and name~="" then
+                local player
+                if id>0 then
+                    player=Players:GetPlayerByUserId(id)
+                elseif sessionId and sessionId<0 and not name:match("^Guest%d+$") then
+                    -- A pending public lookup may only supply the exact Roblox username.
+                    local candidate=Players:FindFirstChild(name)
+                    if candidate and candidate:IsA("Player") then player=candidate end
+                end
+                if player and player~=LP and player.Name==name then
+                    if id>0 then
+                        activeInServer[name]=u
+                    elseif not activeInServer[name] then
+                        activeInServer[name]={username=name,user_id=sessionId}
+                    end
+                end
             end
         end
 
         State.activeNetworkUsersInServer = activeInServer
         pcall(function() UI.updateNetworkUsersHUD(activeInServer) end)
-        pcall(function() if UI.refreshChatPanelUsers then UI.refreshChatPanelUsers() end end)
-
         for username, bill in pairs(networkTagsPool) do
             if not activeInServer[username] or not S.NetworkTags or not S.ShowNetworkHeadTags then
                 pcall(function() bill:Destroy() end)
@@ -2244,6 +2263,7 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
             end
         end
 
+        if UI.refreshChatPanelUsers then pcall(UI.refreshChatPanelUsers) end
         if not S.NetworkTags or not S.ShowNetworkHeadTags then return end
 
         for username, userData in pairs(activeInServer) do
@@ -2322,7 +2342,11 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
     table.insert(S.Connections, Players.PlayerRemoving:Connect(function(player)
         local bill = networkTagsPool[player.Name]
         if bill then bill:Destroy(); networkTagsPool[player.Name] = nil end
-        State.activeNetworkUsersInServer[player.Name] = nil
+        if State.activeNetworkUsersInServer[player.Name] then
+            State.activeNetworkUsersInServer[player.Name] = nil
+            pcall(UI.updateNetworkUsersHUD,State.activeNetworkUsersInServer)
+            if UI.refreshChatPanelUsers then pcall(UI.refreshChatPanelUsers) end
+        end
     end))
     if S.EulaAccepted and (S.NetworkChat or S.NetworkTags) and VH.syncChatSession then
         task.defer(VH.syncChatSession)
