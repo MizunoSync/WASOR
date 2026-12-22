@@ -131,7 +131,7 @@ function Net.socketCall(data, authenticating)
     data.id = nil
     if pending.response then
         local r = pending.response
-        if r.error then if r.status==401 then Net.authRejected=true; Net.identityOK=false; IsAdmin=false; IsSubAdmin=false end; return nil, tostring(r.error), false end
+        if r.error then if r.status==401 then Net.authRejected=true; Net.identityOK=false; IsAdmin=false; IsSubAdmin=false; if Net.connection then Net.connection("Reconnecting...") end end; return nil, tostring(r.error), false end
         if type(r.data) == "table" then return r.data end
     end
     if socket == Net.socket then Net.dropSocket() end
@@ -217,7 +217,7 @@ function Net.call(op, data)
     local n=math.min(6,(Net.failures[op] or 0)+1)
     Net.failures[op]=n
     local delay=math.min(300,4*2^(n-1))+math.random()
-    if code==401 then Net.authRejected=true; Net.identityOK=false; IsAdmin=false; IsSubAdmin=false end
+    if code==401 then Net.authRejected=true; Net.identityOK=false; IsAdmin=false; IsSubAdmin=false; if Net.connection then Net.connection("Reconnecting...") end end
     if code==401 or code==403 then delay=math.max(delay,60) end
     if code==429 then delay=math.max(delay,30); Net.untilTime=os.clock()+delay end
     Net.blocked[op]=os.clock()+delay
@@ -1070,7 +1070,7 @@ do
 
     OnlineCounterText.Size = UDim2.new(1, 0, 1, 0)
     OnlineCounterText.BackgroundTransparency = 1
-    OnlineCounterText.Text = "● 0 Online"
+    OnlineCounterText.Text = "Connecting..."
     OnlineCounterText.TextColor3 = Color3.fromRGB(140, 245, 170)
     OnlineCounterText.Font = HubTheme.fontBold
     OnlineCounterText.TextSize = 10
@@ -1311,7 +1311,8 @@ do
     local dot = Instance.new("Frame")
     dot.Size = UDim2.new(0, 10, 0, 10)
     dot.Position = UDim2.new(1, -9, 1, -9)
-    dot.BackgroundColor3 = HubTheme.green
+    Net.statusDot=dot
+    dot.BackgroundColor3 = Color3.fromRGB(149,155,171)
     dot.BorderSizePixel = 0
     dot.Parent = av
     Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
@@ -1360,7 +1361,7 @@ do
     sub.Size = UDim2.new(1, -56, 0, 16)
     sub.Position = UDim2.new(0, 50, 0, 27)
     sub.BackgroundTransparency = 1
-    sub.Text = "🟢 Online • "..gameName
+    sub.Text = "Connecting..."
     Net.localSubtitle=sub
     sub.TextColor3 = Color3.fromRGB(148, 155, 164)
     sub.Font = HubTheme.font
@@ -1369,6 +1370,18 @@ do
     sub.TextTruncate = Enum.TextTruncate.AtEnd
     sub.Parent = bar
 end
+
+function Net.connection(state)
+    Net.status=state
+    local ready=state=="Online" and Net.identityOK
+    local color=ready and HubTheme.green or Color3.fromRGB(177,181,199)
+    Net.statusDot.BackgroundColor3=color
+    Net.localSubtitle.Text=ready and ("Online • "..gameName) or state
+    OnlineCounterText.TextColor3=ready and Color3.fromRGB(140,245,170) or color
+    if not ready then OnlineCounterText.Text=state
+    elseif not Net.rosterVersion then OnlineCounterText.Text="Syncing..." end
+end
+Net.connection("Connecting...")
 
 local ViewContainer = Instance.new("Frame")
 ViewContainer.Size = UDim2.new(1, -205, 1, 0)
@@ -1566,7 +1579,7 @@ do
     ClearAllBtn.BackgroundTransparency = 0.16
     ClearAllBtn.BorderSizePixel = 0
     ClearAllBtn.Font = HubTheme.fontBold
-    ClearAllBtn.Text = "    Clear"
+    ClearAllBtn.Text = "    Clear view"
     ClearAllBtn.TextColor3 = Color3.fromRGB(240, 108, 118)
     ClearAllBtn.TextSize = 10.5
     ClearAllBtn.Parent = h
@@ -1600,7 +1613,7 @@ do
         for _,frame in pairs(Net.frames) do frame:Destroy() end
         table.clear(Net.frames)
         Net.scroller.CanvasSize = UDim2.fromOffset(0,0)
-        showToast("Chat cleared!", HubTheme.accent)
+        showToast("View cleared on this device only", HubTheme.accent)
     end)
 end
 
@@ -3303,7 +3316,7 @@ refreshUIList = function(data)
 
     if Net.more then Net.more:Destroy(); Net.more=nil end
     local online=Net.onlineCount or #onlineList
-    OnlineCounterText.Text = searchQuery~="" and (tostring(#onlineList+#offlineList).." matches")
+    OnlineCounterText.Text = not Net.identityOK and Net.status or not Net.rosterVersion and "Syncing..." or searchQuery~="" and (tostring(#onlineList+#offlineList).." matches")
         or string.format("● %d Online • %s Joined", online, tostring(Net.total or "—"))
     local usersLbl = ChannelUsers and ChannelUsers:FindFirstChild("TabLabel")
     if usersLbl then
@@ -3394,6 +3407,10 @@ SearchBox:GetPropertyChangedSignal("Text"):Connect(function()
     end)
 end)
 SearchClearBtn.MouseButton1Click:Connect(function() SearchBox.Text="" end)
+
+function Net.canDelete(msg)
+    return Net.identityOK==true and msg.can_delete==true and type(msg.id)=="number" and (IsAdmin or IsSubAdmin)
+end
 
 refreshChatUI = function(messages, adminPool)
     if not messages then return end
@@ -3621,56 +3638,55 @@ refreshChatUI = function(messages, adminPool)
             setReplyingTo(uName, displayMsg)
         end)
 
-        local DelBtn = Instance.new("TextButton")
-        DelBtn.LayoutOrder = 5
-        DelBtn.Size = UDim2.new(0, 18, 0, 16)
-        DelBtn.BackgroundColor3 = Color3.fromRGB(36, 20, 24)
-        DelBtn.BackgroundTransparency = 0.3
-        DelBtn.BorderSizePixel = 0
-        DelBtn.Font = HubTheme.fontBold
-        DelBtn.TextSize = 11
-        DelBtn.TextColor3 = Color3.fromRGB(240, 96, 108)
-        DelBtn.Text = "X"
-        DelBtn.ZIndex = 5
-        DelBtn.AutoButtonColor = true
-        DelBtn.Parent = HeaderLine
-        Instance.new("UICorner", DelBtn).CornerRadius = UDim.new(0, 3)
-
-        DelBtn.MouseEnter:Connect(function()
-            DelBtn.BackgroundColor3 = Color3.fromRGB(220, 38, 38)
-            DelBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-            DelBtn.BackgroundTransparency = 0
-        end)
-        DelBtn.MouseLeave:Connect(function()
+        if Net.canDelete(msg) then
+            local DelBtn = Instance.new("TextButton")
+            DelBtn.LayoutOrder = 5
+            DelBtn.Size = UDim2.new(0, 18, 0, 16)
             DelBtn.BackgroundColor3 = Color3.fromRGB(36, 20, 24)
-            DelBtn.TextColor3 = Color3.fromRGB(240, 96, 108)
             DelBtn.BackgroundTransparency = 0.3
-        end)
+            DelBtn.BorderSizePixel = 0
+            DelBtn.Font = HubTheme.fontBold
+            DelBtn.TextSize = 11
+            DelBtn.TextColor3 = Color3.fromRGB(240, 96, 108)
+            DelBtn.Text = "X"
+            DelBtn.ZIndex = 5
+            DelBtn.AutoButtonColor = true
+            DelBtn.Parent = HeaderLine
+            Instance.new("UICorner", DelBtn).CornerRadius = UDim.new(0, 3)
 
-        DelBtn.MouseButton1Click:Connect(function()
-            if Net.deleting then return end
-            local admin = (IsAdmin or IsSubAdmin) and msg.id ~= nil
-            if admin then
+            DelBtn.MouseEnter:Connect(function()
+                DelBtn.BackgroundColor3 = Color3.fromRGB(220, 38, 38)
+                DelBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+                DelBtn.BackgroundTransparency = 0
+            end)
+            DelBtn.MouseLeave:Connect(function()
+                DelBtn.BackgroundColor3 = Color3.fromRGB(36, 20, 24)
+                DelBtn.TextColor3 = Color3.fromRGB(240, 96, 108)
+                DelBtn.BackgroundTransparency = 0.3
+            end)
+
+            DelBtn.MouseButton1Click:Connect(function()
+                if Net.deleting or not Net.canDelete(msg) then return end
                 Net.deleting = true
-                local ok,reason = Net.call("delete",{id=msg.id})
+                local result,reason = Net.call("delete",{id=msg.id})
                 Net.deleting = false
                 if not running then return end
-                if not ok then
-                    showToast("Delete failed: "..tostring(reason),HubTheme.red)
+                if not result or result.ok~=true then
+                    showToast("Delete failed: "..tostring(reason or "Not confirmed"),HubTheme.red)
                     return
                 end
-            end
-            deletedMessageIds[msgKey] = true
-            Net.frames[msgKey] = nil
-            MsgFrame:Destroy()
-            pcall(function()
-                local l = ChatScrolling:FindFirstChildOfClass("UIListLayout")
-                if l then
-                    ChatScrolling.CanvasSize = UDim2.new(0, 0, 0, l.AbsoluteContentSize.Y + 8)
-                end
+                deletedMessageIds[msgKey] = true
+                Net.frames[msgKey] = nil
+                MsgFrame:Destroy()
+                pcall(function()
+                    local l = ChatScrolling:FindFirstChildOfClass("UIListLayout")
+                    if l then
+                        ChatScrolling.CanvasSize = UDim2.new(0, 0, 0, l.AbsoluteContentSize.Y + 8)
+                    end
+                end)
+                showToast("Message deleted for everyone", HubTheme.accent)
             end)
-            showToast(admin and "Message deleted" or "Hidden locally", HubTheme.accent)
-        end)
+        end
 
         local isReply, replyUser, replySnippet, msgBody = false, nil, nil, displayMsg
         local rUser, rSnip, rText = string.match(displayMsg, "^%[reply:@([^:]+):([^%]]-)%]%s*(.*)$")
@@ -3777,9 +3793,11 @@ local function updatePresence()
     if not Net.identityOK then return end
     local result=Net.call("heartbeat")
     if result and result.user then
+        Net.connection("Online")
+        Net.profileId=result.user.profile_id or UserId
         IsAdmin=result.user.is_admin==true
         IsSubAdmin=result.user.is_sub_admin==true
-    end
+    elseif running then Net.connection("Reconnecting...") end
 end
 
 function Net.history(before)
@@ -4061,8 +4079,16 @@ fetchUsers = function(force,offline)
         local ok=pcall(function()
             local rows,reason=Net.page(query,offline)
             if not running or version~=Net.searchVersion then return end
-            if rows then Net.publish(rows,query,offline)
+            if rows then
+                if query=="" and not offline then
+                    for _,user in ipairs(rows) do
+                        if user.user_id==UserId then Net.profileId=user.profile_id or UserId end
+                    end
+                    Net.connection("Online")
+                end
+                Net.publish(rows,query,offline)
             elseif currentTab=="users" and WindowFrame.Visible then
+                if not offline and query=="" then Net.connection("Reconnecting..."); Net.nextUsers=os.clock()+15 end
                 OnlineCounterText.Text="Cached  /  "..tostring(reason)
                 pendingUsersRedraw=true
             end
@@ -4349,7 +4375,7 @@ Net.spawn(function()
     if ok and type(info)=="table" and type(info.Name)=="string" and info.Name~="" then gameName=info.Name end
     Net.gameResolved=true
     if Net.identityOK and Config.shareActivity and Config.shareActivity() and (not Config.shareGame or Config.shareGame()) then VH.refreshChatActivity() end
-    Net.localSubtitle.Text="🟢 Online • "..gameName
+    Net.connection(Net.status)
     for _,list in ipairs({Net.online,Net.offline,Net.results or {}}) do
         for _,user in ipairs(list) do Net.localDetails(user) end
     end
@@ -4363,6 +4389,7 @@ cachedUsersData=table.clone(Net.offline)
 Net.spawn(function()
     while running do
         if not Net.ensureAccess() then
+            Net.connection("Reconnecting...")
             if Net.ended then return end
             task.wait(10)
             continue
@@ -4375,11 +4402,14 @@ Net.spawn(function()
             end
             local identity={player_name=Username,hide_name=Config.hideName==true}
             if not identity.hide_name then identity.roblox_id=LocalPlayer.UserId end
-            local hello=Net.call("hello",identity)
+            local hello,reason=Net.call("hello",identity)
             if hello and hello.user and tonumber(hello.user.user_id)==UserId and hello.user.username==Username then
                 Net.authRejected=false
                 Net.identityOK=true
                 Net.profileId=hello.user.profile_id or UserId
+                Net.helloFailures=0
+                Net.nextUsers=0
+                Net.connection("Online")
                 if hello.archive_access==true then Net.installArchive() end
                 if Config.shareActivity and Config.shareActivity() and (not Config.shareGame or Config.shareGame()) and Net.gameResolved and not hello.user.current_game then
                     VH.refreshChatActivity()
@@ -4388,18 +4418,28 @@ Net.spawn(function()
                 IsAdmin=hello.user.is_admin==true; IsSubAdmin=hello.user.is_sub_admin==true
                 Net.refreshVisibleTab()
             else
+                Net.connection("Reconnecting...")
+                Net.helloFailures=(Net.helloFailures or 0)+1
                 if VH.UI.setChatStatus then VH.UI.setChatStatus("Reconnecting") end
                 if hello or (Net.authRejected and not Config.renew) then
                     if VH.onChatAuthFailed then task.defer(VH.onChatAuthFailed, Net.onlineUsers) end
                     return
                 end
-                warn("[ChatHub] Enrollment or authentication unavailable; cached directory only.")
+                if reason~="retry later" and os.clock()>=(Net.nextLoginWarning or 0) then
+                    Net.nextLoginWarning=os.clock()+120
+                    warn("[ChatHub] Connection pending ("..tostring(reason or "no response").."). Retrying automatically.")
+                end
             end
         else
             -- Roster refresh doubles as heartbeat when the directory is open.
             if not (Net.visible() and currentTab=="users" and searchQuery=="") then updatePresence() end
         end
-        task.wait(Net.identityOK and 120+math.random(0,10) or 15)
+        if Net.identityOK then
+            local deadline=os.clock()+120+math.random(0,10)
+            while running and Net.identityOK and os.clock()<deadline do task.wait(2) end
+        else
+            task.wait(math.max(5,math.min(60,5*2^math.min(4,(Net.helloFailures or 1)-1)),(Net.blocked.hello or 0)-os.clock()+0.2,(Net.untilTime or 0)-os.clock()+0.2))
+        end
     end
 end)
 Net.spawn(function()
