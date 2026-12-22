@@ -2224,13 +2224,12 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
     end
 
     local function updateNetworkTags(activeUsers)
-        local JobId = game.JobId
-        local Username = LP.Name
         local activeInServer = {}
-
         for _, u in ipairs(activeUsers) do
-            if u.job_id == JobId and type(u.username) == "string" and u.username ~= Username then
-                activeInServer[u.username] = u
+            local id = tonumber(u.user_id)
+            local player = id and id > 0 and Players:GetPlayerByUserId(id)
+            if player and player ~= LP and player.Name == u.username then
+                activeInServer[player.Name] = u
             end
         end
 
@@ -2249,7 +2248,12 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
 
         for username, userData in pairs(activeInServer) do
             local p = Players:FindFirstChild(username)
-            if p and p.Character and p.Character:FindFirstChild("Head") then
+            if not (p and p.Character and p.Character:FindFirstChild("Head")) then
+                if networkTagsPool[username] then
+                    networkTagsPool[username]:Destroy()
+                    networkTagsPool[username] = nil
+                end
+            else
                 local head = p.Character.Head
                 local bill = networkTagsPool[username]
                 if not bill or bill.Parent ~= head then
@@ -2293,7 +2297,7 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
                 end
                 local label = bill:FindFirstChild("Identity", true)
                 if label then
-                    local role = userData.is_admin == true and "Admin" or tostring(userData.executor or "Script User")
+                    local role = userData.is_admin and "Admin" or (userData.is_sub_admin and "Moderator" or "WASOR")
                     local function escape(value)
                         return (value:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
                     end
@@ -2315,40 +2319,14 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
     VH.forceRefreshNetworkUsers = runNetworkTagsSync
     VH.runNetworkTagsSync = runNetworkTagsSync
 
-    local cg = game:GetService("CoreGui")
-    local pg = LP:FindFirstChild("PlayerGui")
-
-    local function monitorChatHub(gui)
-        local conn
-        conn = gui.Destroying:Connect(function()
-            conn:Disconnect()
-            if not State.uiRunning then return end
-            S.NetworkChat = false
-            saveConfig()
-            local mod = moduleButtons["Network Chat Hub"]
-            if mod then mod.SetActive(false) end
-        end)
-        table.insert(S.Connections, conn)
+    table.insert(S.Connections, Players.PlayerRemoving:Connect(function(player)
+        local bill = networkTagsPool[player.Name]
+        if bill then bill:Destroy(); networkTagsPool[player.Name] = nil end
+        State.activeNetworkUsersInServer[player.Name] = nil
+    end))
+    if S.EulaAccepted and (S.NetworkChat or S.NetworkTags) and VH.syncChatSession then
+        task.defer(VH.syncChatSession)
     end
-
-    local function onChildAdded(child)
-        if child.Name == "DiscordNetworkHub" then
-            monitorChatHub(child)
-        end
-    end
-
-    table.insert(S.Connections, cg.ChildAdded:Connect(onChildAdded))
-    if pg then
-        table.insert(S.Connections, pg.ChildAdded:Connect(onChildAdded))
-    else
-        task.spawn(function()
-            local waitedPg = LP:WaitForChild("PlayerGui", 5)
-            if waitedPg and State.uiRunning then
-                table.insert(S.Connections, waitedPg.ChildAdded:Connect(onChildAdded))
-            end
-        end)
-    end
-
     State.networkTagsRunning = not State.networkPaused
     if S.EulaAccepted then
         runNetworkTagsSync()

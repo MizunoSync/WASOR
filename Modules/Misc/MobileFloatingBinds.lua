@@ -289,6 +289,7 @@ local KEYBIND_TO_MOBILE = {
     ["Click Teleport"]     = { target = "Action: Click-TP Tap Mode", label = "ClickTP", hold = false },
     ["Click-Delete"]       = { target = "Action: Click-Del Tap Mode", label = "ClickDel", hold = false },
     ["Click Delete"]       = { target = "Action: Click-Del Tap Mode", label = "ClickDel", hold = false },
+    ["Spectate / Freecam / Camera"] = { target = "Action: Freecam Mode", label = "Freecam", hold = false },
     ["Spectate & Freecam"] = { target = "Action: Freecam Mode", label = "Freecam", hold = false },
     ["Freecam / Spectate"] = { target = "Action: Freecam Mode", label = "Freecam", hold = false },
     ["Fire All Prompts"]   = { target = "Action: Fire All Prompts", label = "Prompts", hold = false },

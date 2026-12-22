@@ -983,6 +983,12 @@ _G.VoidHub.readMusicPlayer = function()
     return httpRequest(url)
 end
 
+_G.VoidHub.readChatHub = function()
+    local url = latestSHA and string.format("https://raw.githubusercontent.com/%s/%s/%s/CompatibleScripts/Chathub.lua",
+        GITHUB_USERNAME, GITHUB_REPO, latestSHA) or (BASE_URL .. "CompatibleScripts/Chathub.lua")
+    return httpRequest(url)
+end
+
 local function executeFile(path)
     local content = nil
     local cachePath = "WASOR_Cache/" .. path .. ".lua"

@@ -1,6 +1,6 @@
 local VH = _G.VoidHub or {}
 local State = {}
-State.networkPaused = true
+State.networkPaused = false
 
 State.playerCards = {}
 State.consoleLogs = {}
@@ -157,7 +157,7 @@ State.S = {
     AimbotHoldMode = "M2", AimbotHoldKey = Enum.KeyCode.Unknown, HUDArrayListX = 12, HUDArrayListY = 140, HUDArrayListManualX = false,
     TriggerbotActive = false, TriggerbotTeamCheck = true, TriggerbotIgnoreFriends = false, TriggerbotDelay = 0.05,
     PanicKey = Enum.KeyCode.End, UserIDGrabKey = Enum.KeyCode.K,
-    EulaAccepted = false,
+    EulaAccepted = false, EulaPresenceFor = "", ChatHideName = false, ChatHideExecutor = false, ChatNameConsent = false, ChatActivityFor = "",
     currentOptionsModule = "",
     OutOfViewIndicators = false, OutOfViewIndicatorRadius = 200, OutOfViewTeamCheck = false, OutOfViewMaxDistance = 300, OutOfViewSize = 10,
     RadarActive = false, RadarSize = 320, RadarRange = 150, RadarFPS = 30, RadarGeometry = true, RadarOpacity = 74,

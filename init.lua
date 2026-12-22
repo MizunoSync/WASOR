@@ -177,6 +177,10 @@ _G.VoidHub.readMusicPlayer = function()
     return readfile("WASOR/musicplayer.lua")
 end
 
+_G.VoidHub.readChatHub = function()
+    return readfile("WASOR/CompatibleScripts/Chathub.lua")
+end
+
 local function executeFile(path)
     if readfile and isfile and loadstring then
         local fullPath = "WASOR/" .. path .. ".lua"

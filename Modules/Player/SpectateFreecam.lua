@@ -197,7 +197,7 @@ local function requestTeleport(player, label, suffix)
     end)
 end
 
-registerModule("Player", "Spectate & Freecam", 160, 50, false, false, nil, function(drawer)
+registerModule("Player", "Spectate / Freecam / Camera", 160, 50, false, false, nil, function(drawer)
     local rName = addInfoRowOption(drawer, "Viewing Target Name", State.currentSpectateTarget and State.currentSpectateTarget.DisplayName or "--")
     local rHp = addInfoRowOption(drawer, "Target Health", "--")
     local rTeam = addInfoRowOption(drawer, "Target Team", "--")

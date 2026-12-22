@@ -5839,52 +5839,33 @@ UI.InitializeUI = function()
         S.ChatHideOnModules = v; VH.Config.saveConfig()
     end)
 
-    local function launchFastChatHub(forceReload)
-        if VH.launchNetworkChatHub then
-            pcall(VH.launchNetworkChatHub, forceReload)
-            chatStatusRow:SetValue(forceReload and "Reloaded" or "Launched")
-            return
-        end
-        task.spawn(function()
-            local loaded = false
-            local primaryUrl = "https://raw.githubusercontent.com/MizunoSync/WASOR/main/CompatibleScripts/Chathub.lua?t=" .. tostring(os.time())
-            local okHttp, remoteCode = pcall(function()
-                return game:HttpGet(primaryUrl)
-            end)
-            if okHttp and type(remoteCode) == "string" and #remoteCode > 100 then
-                pcall(function() if writefile then writefile("chatroom_cache.lua", remoteCode) end end)
-                pcall(function() if _G.ChatHub_Cleanup then _G.ChatHub_Cleanup() end end)
-                local fn = loadstring(remoteCode, "Chathub.lua")
-                if fn then task.spawn(fn); loaded = true end
-            end
-            if not loaded and isfile and readfile and loadstring then
-                for _, path in ipairs({"CompatibleScripts/Chathub.lua", "WASOR/CompatibleScripts/Chathub.lua", "Chathub.lua", "WASOR/Chathub.lua", "chatroom_cache.lua"}) do
-                    if isfile(path) then
-                        local code = readfile(path)
-                        if code and #code > 100 then
-                            local fn = loadstring(code, path)
-                            if fn then task.spawn(fn); loaded = true; break end
-                        end
-                    end
-                end
-            end
-            chatStatusRow:SetValue(loaded and "Connected" or "Standby")
-        end)
-    end
-
-    UI.addToggleOption(chatLeftScroll, "Enable Network Chat Hub", S.NetworkChat, function(v)
-        S.NetworkChat = v; VH.Config.saveConfig()
-        if v then task.spawn(launchFastChatHub)
-        else
-            if _G.ChatHub_Cleanup then pcall(_G.ChatHub_Cleanup) end
-            local oldChat = game:GetService("CoreGui"):FindFirstChild("DiscordNetworkHub") or game:GetService("CoreGui"):FindFirstChild("ChatRoom")
-            if oldChat then oldChat:Destroy() end
-            chatStatusRow:SetValue("Disabled")
-        end
+    UI.setChatStatus = function(status) chatStatusRow:SetValue(status) end
+    UI.addInfoRowOption(chatLeftScroll, "Presence", "Visible while connected")
+    UI.addInfoRowOption(chatLeftScroll, "Messages", "Moderated by Workers AI")
+    UI.addInfoRowOption(chatLeftScroll, "Private sign-in", "Session saved locally")
+    UI.addSectionHeader(chatLeftScroll, "Privacy")
+    local hideNameToggle=UI.addToggleOption(chatLeftScroll, "Hide my username", S.ChatHideName, function(v)
+        S.ChatHideName=v
+        VH.Config.saveConfig()
+        if VH.syncChatSession and (S.NetworkChat or S.NetworkTags) then VH.syncChatSession(true) end
     end)
-    UI.addButtonOption(chatLeftScroll, "Launch / Reload External Chat", function()
-        launchFastChatHub(true)
-        UI.showToast("Network Chat reloading latest!", State.currentThemeColor)
+    local hideExecutorToggle=UI.addToggleOption(chatLeftScroll, "Hide my executor", S.ChatHideExecutor, function(v)
+        S.ChatHideExecutor=v
+        VH.Config.saveConfig()
+        if VH.refreshChatActivity then VH.refreshChatActivity() end
+    end)
+    UI.addInfoRowOption(chatLeftScroll, "Shared activity", "Kept in history")
+    UI.addToggleOption(chatLeftScroll, "Share my game", S.ChatActivityFor==Services.LP.Name, function(v)
+        S.ChatActivityFor=v and Services.LP.Name or ""
+        VH.Config.saveConfig()
+        if VH.refreshChatActivity then VH.refreshChatActivity() end
+    end)
+    local chatMaster = UI.addToggleOption(chatLeftScroll, "Enable Network Chat Hub", S.NetworkChat, function(v)
+        local mod = UI.moduleButtons["Network Chat Hub"]
+        if mod then mod.SetActive(v, true) end
+    end)
+    UI.addButtonOption(chatLeftScroll, "Open / Reload Chat", function()
+        if VH.launchNetworkChatHub then VH.launchNetworkChatHub(true) end
     end)
 
     UI.addSectionHeader(chatLeftScroll, "Quick In-Game Broadcast")
@@ -5965,6 +5946,9 @@ UI.InitializeUI = function()
 
     UI.syncNetworkModuleControls = function()
         pcall(function()
+            if hideNameToggle then hideNameToggle.Set(S.ChatHideName) end
+            if hideExecutorToggle then hideExecutorToggle.Set(S.ChatHideExecutor) end
+            if chatMaster then chatMaster.Set(S.NetworkChat) end
             if chatNetMasterToggle and chatNetMasterToggle.Set then chatNetMasterToggle.Set(S.NetworkTags) end
             if chatHudToggle and chatHudToggle.Set then chatHudToggle.Set(S.ShowNetworkUsersHUD) end
             if chatHeadToggle and chatHeadToggle.Set then chatHeadToggle.Set(S.ShowNetworkHeadTags) end
@@ -6006,7 +5990,7 @@ UI.InitializeUI = function()
         local sigParts = {}
         for _, uname in ipairs(names) do
             local d = merged[uname]
-            table.insert(sigParts, uname .. ":" .. tostring(d.executor or "") .. ":" .. tostring(d.is_admin == true))
+            table.insert(sigParts, uname .. ":" .. tostring(d.is_sub_admin == true) .. ":" .. tostring(d.is_admin == true))
         end
         local sig = tostring(S.NetworkTags ~= false) .. "|" .. table.concat(sigParts, ",")
         if sig == lastChatPanelUsersSignature and #netListScroll:GetChildren() > 1 then return end
@@ -6029,7 +6013,7 @@ UI.InitializeUI = function()
                 local d = merged[uname] or {}
                 local p = Services.Players:FindFirstChild(uname)
                 local disp = p and p.DisplayName or uname
-                local execName = tostring(d.executor or "WASOR")
+                local execName = d.is_admin and "Admin" or (d.is_sub_admin and "Moderator" or "WASOR")
                 local isAdm = (d.is_admin == true) or (d.is_sub_admin == true)
                 local card = Instance.new("Frame")
                 card.Size = UDim2.new(1, 0, 0, 26); card.BackgroundColor3 = PALETTE.BgSurface; card.BorderSizePixel = 0; card.Parent = netListScroll
@@ -9047,7 +9031,7 @@ UI.InitializeUI = function()
         local vp = getViewportSize()
         local sc = math.max(0.5, getUIScale())
         local virtW, virtH = vp.X / sc, vp.Y / sc
-        local ew, eh = math.min(480, math.max(300, math.floor(virtW - 24))), math.min(316, math.max(240, math.floor(virtH - 28)))
+        local ew, eh = math.min(480, math.max(300, math.floor(virtW - 24))), math.min(396, math.max(240, math.floor(virtH - 28)))
 
         local eulaShield = Instance.new("TextButton")
         eulaShield.Name = "EulaCursorUnlock"
@@ -9106,23 +9090,45 @@ UI.InitializeUI = function()
         local titleLbl = Instance.new("TextLabel"); titleLbl.Size = UDim2.new(1, -24, 1, 0); titleLbl.Position = UDim2.new(0, 14, 0, 0)
         titleLbl.BackgroundTransparency = 1; titleLbl.Font = Enum.Font.GothamBold; titleLbl.TextSize = 12
         titleLbl.TextColor3 = Color3.fromRGB(255, 255, 255); titleLbl.TextXAlignment = Enum.TextXAlignment.Left
-        bindTr(titleLbl, "Text", "WASOR v5.5  •  Terms & Setup")
+        bindTr(titleLbl, "Text", "WASOR   /   Terms and privacy")
         titleLbl.ZIndex = 73; titleLbl.Parent = header
 
-        local textBoxBg = Instance.new("Frame")
-        textBoxBg.Size = UDim2.new(1, -28, 1, -108); textBoxBg.Position = UDim2.new(0, 14, 0, 44)
+        local textBoxBg = Instance.new("ScrollingFrame")
+        textBoxBg.AutomaticCanvasSize=Enum.AutomaticSize.Y; textBoxBg.CanvasSize=UDim2.fromOffset(0,0); textBoxBg.ScrollBarThickness=3
+        textBoxBg.Size = UDim2.new(1, -28, 1, -144); textBoxBg.Position = UDim2.new(0, 14, 0, 44)
         textBoxBg.BackgroundColor3 = Color3.fromRGB(12, 14, 22); textBoxBg.BackgroundTransparency = 0.08
         textBoxBg.BorderSizePixel = 0; textBoxBg.ZIndex = 72; textBoxBg.Parent = eulaFrame
         Instance.new("UICorner", textBoxBg).CornerRadius = UDim.new(0, 7)
         local tbStroke = Instance.new("UIStroke", textBoxBg); tbStroke.Color = Color3.fromRGB(46, 50, 64); tbStroke.Thickness = 1
 
         local textLbl = Instance.new("TextLabel")
-        textLbl.Size = UDim2.new(1, -24, 1, -20); textLbl.Position = UDim2.new(0, 12, 0, 10)
+        textLbl.Size = UDim2.new(1, -24, 0, 0); textLbl.AutomaticSize=Enum.AutomaticSize.Y; textLbl.Position = UDim2.new(0, 12, 0, 10)
         textLbl.BackgroundTransparency = 1; textLbl.Font = Enum.Font.GothamMedium; textLbl.TextSize = 11.5
         textLbl.TextColor3 = Color3.fromRGB(238, 241, 250); textLbl.TextXAlignment = Enum.TextXAlignment.Left; textLbl.TextYAlignment = Enum.TextYAlignment.Top
         textLbl.TextWrapped = true; textLbl.RichText = true; textLbl.ZIndex = 73
-        bindTr(textLbl, "Text", "This script may trigger anti-cheat bans in strict games due to client modifications. Use at your own discretion — your decision is saved after continuing.\n\nBy clicking Agree, you connect to WASOR's Supabase network service for client detection, synced chat, and live remote features. If you prefer an offline build, you can fork this open-source, unobfuscated repository and remove those services.")
+        bindTr(textLbl, "Text", "<b>Network identification</b>\nAgreeing turns on Network User Tags. Members see your online status, Roblox username and executor even when chat is closed. Choose what to hide below before joining. Your public Roblox ID groups your sessions. Hide name to join as a guest without sending that ID.\n\n<b>Activity history</b>\nShared activity stays in history. Game sharing is separate. Change these choices in Chat. Members see your public messages.\n\n<b>Before you start</b>\nSign-in is saved on this device. A modified client can lead to a game ban.")
         textLbl.Parent = textBoxBg
+        local function privacyChoice(x,caption,hidden)
+            local choice=Instance.new("TextButton")
+            choice.Size=UDim2.new(.5,-18,0,30)
+            choice.Position=UDim2.new(x,x==0 and 14 or 4,1,-86)
+            choice.ZIndex=73
+            choice.Font=Enum.Font.Roboto
+            choice.TextSize=12
+            choice.BorderSizePixel=0
+            choice.TextColor3=Color3.fromRGB(240,240,248)
+            choice.Parent=eulaFrame
+            Instance.new("UICorner",choice).CornerRadius=UDim.new(0,4)
+            local function paint()
+                choice.Text=caption..(hidden and "   • On" or "   • Off")
+                choice.BackgroundColor3=hidden and Color3.fromRGB(69,57,116) or Color3.fromRGB(31,33,45)
+            end
+            choice.Activated:Connect(function() hidden=not hidden;paint() end)
+            paint()
+            return function() return hidden end
+        end
+        local hideName=privacyChoice(0,"Hide name",S.ChatHideName)
+        local hideExecutor=privacyChoice(.5,"Hide executor",S.ChatHideExecutor)
 
         local buttonsFrame = Instance.new("Frame"); buttonsFrame.Size = UDim2.new(1, -28, 0, 36); buttonsFrame.Position = UDim2.new(0, 14, 1, -48); buttonsFrame.BackgroundTransparency = 1; buttonsFrame.ZIndex = 72; buttonsFrame.Parent = eulaFrame
         local function closeEulaModal()
@@ -9138,16 +9144,23 @@ UI.InitializeUI = function()
             btn.MouseButton1Click:Connect(function() UI.playSound("click"); cb() end)
             return btn
         end
-        createButton("Agree & Continue", UDim2.new(0, 0, 0, 0), Color3.fromRGB(46, 204, 113), function()
-            S.EulaAccepted = true; VH.Config.saveConfig()
+        createButton("Agree & Continue", UDim2.new(0, 0, 0, 0), Color3.fromRGB(20,121,75), function()
+            S.EulaPresenceFor = "v2/"..tostring(Services.LP.UserId)
+            S.ChatHideName,S.ChatHideExecutor=hideName(),hideExecutor()
+            S.EulaAccepted, S.ChatNameConsent = true, true
+            local tags = UI.moduleButtons["Network User Tags"]
+            if not State.networkPaused and tags then tags.SetActive(true, true) end
+            if UI.syncNetworkModuleControls then UI.syncNetworkModuleControls() end
+            VH.Config.saveConfig()
             modalBlurCount = math.max(0, modalBlurCount - 1)
             closeEulaModal()
             UI.updateMenuBlur()
             if VH.runNetworkTagsSync then pcall(VH.runNetworkTagsSync) end
             runTransparencyStep()
         end)
-        createButton("Decline & Exit", UDim2.new(0.52, 0, 0, 0), Color3.fromRGB(218, 38, 38), function()
-            S.EulaAccepted = false; VH.Config.saveConfig()
+        createButton("Decline & Exit", UDim2.new(0.52, 0, 0, 0), Color3.fromRGB(178,48,61), function()
+            S.EulaAccepted, S.ChatNameConsent, S.EulaPresenceFor = false, false, ""
+            VH.Config.saveConfig()
             modalBlurCount = math.max(0, modalBlurCount - 1)
             closeEulaModal()
             UI.updateMenuBlur()
@@ -9360,7 +9373,7 @@ UI.updateNetworkUsersHUD = function(activeInServer)
             local label = escape(player and player.DisplayName or name)
             local badge = data.is_admin and "★ " or ""
             local color = data.is_admin and "#ffeb3b" or "#9ba3af"
-            text = string.format("%s%s <font color='%s'>[%s]</font>", badge, label, color, escape(data.executor or "Unknown"))
+            text = string.format("%s%s <font color='%s'>[%s]</font>", badge, label, color, escape(data.is_admin and "Admin" or (data.is_sub_admin and "Moderator" or "WASOR")))
         end
         if row.Text ~= text then row.Text = text end
         row.TextColor3 = name and PALETTE.TextMuted or PALETTE.TextDim

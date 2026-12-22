@@ -18,6 +18,8 @@ local saveConfig = VH.Config.saveConfig
 
 registerModule("Render", "Network User Tags", 440, 50, true, S.NetworkTags, function(v)
     S.NetworkTags = v
+    if VH.syncChatSession then VH.syncChatSession() end
+    v = S.NetworkTags
     if UI.networkUsersHUD then UI.networkUsersHUD.Visible = v and S.ShowNetworkUsersHUD end
     if not v then
         if VH.clearNetworkTags then VH.clearNetworkTags() end

@@ -82,7 +82,7 @@ local SKIP_FORCE_RETRIGGER_IF_ACTIVE = {
 local TEMP_SESSION_EXCLUDED_STATE_KEYS = {
     AutoReinject = true, SaveConfigBetweenTeleports = true, SaveTempSessionOnTeleport = true,
     DisabledModules = true, DisabledModuleStyle = true, DisableModeWarningShown = true,
-    LoadingScreenMode = true, Language = true, EulaAccepted = true,
+    LoadingScreenMode = true, Language = true, EulaAccepted = true, EulaPresenceFor = true, ChatHideName = true, ChatHideExecutor = true, ChatNameConsent = true, ChatActivityFor = true,
     ModuleBinds = true, MobileBinds = true, FavoriteMaps = true, CheckpointsData = true,
     ModuleDisableMode = true, MobileFloatingBindsEnabled = true, MobileBindsUserOverride = true,
     MobilePromptRememberMode = true, MobileFloatingRemembered = true, DeltaKeyboardRemembered = true,
@@ -492,6 +492,12 @@ local function migrateLegacyConfig(rawConfig)
     if type(S.ModuleBinds) ~= "table" then S.ModuleBinds = {} end
     if type(S.DisabledModules) ~= "table" then S.DisabledModules = {} end
 
+    for _, map in ipairs({S.ModuleBinds, S.DisabledModules}) do
+        local previous, current = "Spectate & Freecam", "Spectate / Freecam / Camera"
+        if map[current] == nil then map[current] = map[previous] end
+        map[previous] = nil
+    end
+
     if S.ModuleBinds["BlackHole"] ~= nil then
         if S.ModuleBinds["Part Orbit"] == nil then
             S.ModuleBinds["Part Orbit"] = S.ModuleBinds["BlackHole"]
@@ -605,6 +611,10 @@ Config.loadConfig = function(isStartupLoad)
 
     local S = State.S or {}
     syncSpectateSettings(S)
+    if not Services.LP or S.EulaPresenceFor ~= "v2/"..tostring(Services.LP.UserId) or S.EulaAccepted ~= true then
+        S.EulaAccepted, S.ChatNameConsent = false, false
+        S.NetworkChat, S.NetworkTags = false, false
+    end
     if State.networkPaused then S.NetworkChat, S.NetworkTags = false, false end
     local oldSprint = S.ModuleBinds and S.ModuleBinds["Sprint Speed Boost"]
     if oldSprint then
