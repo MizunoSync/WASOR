@@ -5855,8 +5855,8 @@ UI.InitializeUI = function()
         if VH.refreshChatActivity then VH.refreshChatActivity() end
     end)
     UI.addInfoRowOption(chatLeftScroll, "Shared activity", "Kept in history")
-    UI.addToggleOption(chatLeftScroll, "Share my game", S.ChatActivityFor==Services.LP.Name, function(v)
-        S.ChatActivityFor=v and Services.LP.Name or ""
+    local hideGameToggle=UI.addToggleOption(chatLeftScroll, "Hide game", S.ChatActivityFor~=Services.LP.Name, function(v)
+        S.ChatActivityFor=v and "" or Services.LP.Name
         VH.Config.saveConfig()
         if VH.refreshChatActivity then VH.refreshChatActivity() end
     end)
@@ -5946,6 +5946,7 @@ UI.InitializeUI = function()
 
     UI.syncNetworkModuleControls = function()
         pcall(function()
+            if hideGameToggle then hideGameToggle.Set(S.ChatActivityFor~=Services.LP.Name) end
             if hideNameToggle then hideNameToggle.Set(S.ChatHideName) end
             if hideExecutorToggle then hideExecutorToggle.Set(S.ChatHideExecutor) end
             if chatMaster then chatMaster.Set(S.NetworkChat) end
@@ -9106,15 +9107,15 @@ UI.InitializeUI = function()
         textLbl.BackgroundTransparency = 1; textLbl.Font = Enum.Font.GothamMedium; textLbl.TextSize = 11.5
         textLbl.TextColor3 = Color3.fromRGB(238, 241, 250); textLbl.TextXAlignment = Enum.TextXAlignment.Left; textLbl.TextYAlignment = Enum.TextYAlignment.Top
         textLbl.TextWrapped = true; textLbl.RichText = true; textLbl.ZIndex = 73
-        bindTr(textLbl, "Text", "<b>Network identification</b>\nAgreeing turns on Network User Tags. Members see your online status, Roblox username and executor even when chat is closed. Choose what to hide below before joining. Your public Roblox ID groups your sessions. Hide name to join as a guest without sending that ID.\n\n<b>Activity history</b>\nShared activity stays in history. Game sharing is separate. Change these choices in Chat. Members see your public messages.\n\n<b>Before you start</b>\nSign-in is saved on this device. A modified client can lead to a game ban.")
+        bindTr(textLbl, "Text", "<b>Network identification</b>\nAgreeing turns on Network User Tags. By default, members see your online status, Roblox username, executor and current game even when chat is closed. Choose what to hide below before joining. Your public Roblox ID groups your sessions. Hide name to join as a guest without sending that ID.\n\n<b>Activity history</b>\nShared activity stays in history. Hide game stops sharing your current game without deleting past activity. Change these choices in Chat. Members see your public messages.\n\n<b>Before you start</b>\nSign-in is saved on this device. A modified client can lead to a game ban.")
         textLbl.Parent = textBoxBg
         local function privacyChoice(x,caption,hidden)
             local choice=Instance.new("TextButton")
-            choice.Size=UDim2.new(.5,-18,0,30)
-            choice.Position=UDim2.new(x,x==0 and 14 or 4,1,-86)
+            choice.Size=UDim2.new(1/3,-14,0,30)
+            choice.Position=UDim2.new(x,14-x*21,1,-86)
             choice.ZIndex=73
             choice.Font=Enum.Font.Roboto
-            choice.TextSize=12
+            choice.TextSize=math.clamp(math.floor(ew/36),9,12)
             choice.BorderSizePixel=0
             choice.TextColor3=Color3.fromRGB(240,240,248)
             choice.Parent=eulaFrame
@@ -9128,7 +9129,8 @@ UI.InitializeUI = function()
             return function() return hidden end
         end
         local hideName=privacyChoice(0,"Hide name",S.ChatHideName)
-        local hideExecutor=privacyChoice(.5,"Hide executor",S.ChatHideExecutor)
+        local hideExecutor=privacyChoice(1/3,"Hide executor",S.ChatHideExecutor)
+        local hideGame=privacyChoice(2/3,"Hide game",false)
 
         local buttonsFrame = Instance.new("Frame"); buttonsFrame.Size = UDim2.new(1, -28, 0, 36); buttonsFrame.Position = UDim2.new(0, 14, 1, -48); buttonsFrame.BackgroundTransparency = 1; buttonsFrame.ZIndex = 72; buttonsFrame.Parent = eulaFrame
         local function closeEulaModal()
@@ -9145,8 +9147,9 @@ UI.InitializeUI = function()
             return btn
         end
         createButton("Agree & Continue", UDim2.new(0, 0, 0, 0), Color3.fromRGB(20,121,75), function()
-            S.EulaPresenceFor = "v2/"..tostring(Services.LP.UserId)
+            S.EulaPresenceFor = "v3/"..tostring(Services.LP.UserId)
             S.ChatHideName,S.ChatHideExecutor=hideName(),hideExecutor()
+            S.ChatActivityFor=hideGame() and "" or Services.LP.Name
             S.EulaAccepted, S.ChatNameConsent = true, true
             local tags = UI.moduleButtons["Network User Tags"]
             if not State.networkPaused and tags then tags.SetActive(true, true) end

@@ -611,7 +611,7 @@ Config.loadConfig = function(isStartupLoad)
 
     local S = State.S or {}
     syncSpectateSettings(S)
-    if not Services.LP or S.EulaPresenceFor ~= "v2/"..tostring(Services.LP.UserId) or S.EulaAccepted ~= true then
+    if not Services.LP or S.EulaPresenceFor ~= "v3/"..tostring(Services.LP.UserId) or S.EulaAccepted ~= true then
         S.EulaAccepted, S.ChatNameConsent = false, false
         S.NetworkChat, S.NetworkTags = false, false
     end

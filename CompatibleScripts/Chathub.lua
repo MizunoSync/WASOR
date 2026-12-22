@@ -1863,6 +1863,7 @@ do
     local title = Instance.new("TextLabel")
     title.Size = UDim2.new(0.4, 0, 1, 0)
     title.BackgroundTransparency = 1
+    Net.historyTitle=title
     title.Text = "📊 # executor-history"
     title.TextColor3 = Color3.fromRGB(242, 243, 245)
     title.Font = HubTheme.fontBold
@@ -2093,6 +2094,10 @@ function Net.liveStats(events)
     end
     return execs,games,players,known
 end
+function Net.inArchive()
+    return currentHistorySubTab=="archive" or currentHistorySubTab=="archiveStats"
+end
+
 local function refreshHistoryUI(historyData)
     if not WindowFrame.Visible or currentTab ~= "history" then
         return
@@ -2107,11 +2112,24 @@ local function refreshHistoryUI(historyData)
         if child:IsA("TextButton") then child:Destroy() end
     end
 
-    local entries = historyData or {}
+    local archive=Net.inArchive()
+    local snapshot=Net.snapshot or {}
+    local summary=snapshot.summary or {}
+    local entries=archive and (snapshot.rows or {}) or (historyData or {})
+    if Net.archiveNav then
+        Net.archiveNav.Visible=currentHistorySubTab=="archive"
+        Net.archiveStatus.Text=Net.archiveBusy and "Loading..." or Net.archiveError or
+            string.format("%d / %d", (snapshot.page or 0)+1,math.max(1,math.ceil((snapshot.total or 0)/50)))
+    end
     local recent=currentHistorySubTab=="recent"
     Net.recentTab.Text=Net.historyBefore and "Page stats" or "Recent stats"
     local execCounts, gameCounts, uniqueUsersCount, totalEntries = Net.liveStats(recent and entries or nil)
     Net.userCountTitle.Text=recent and "RECENT USERS" or "ONLINE USERS"
+    if archive then
+        Net.userCountTitle.Text="ARCHIVED USERS"
+        uniqueUsersCount=summary.total or 0
+        totalEntries=uniqueUsersCount
+    end
     local filters={}
     for _,item in ipairs(entries) do
         local label=sanitizeExecutor(item.executor,"Session")
@@ -2136,12 +2154,19 @@ local function refreshHistoryUI(historyData)
     end
     table.sort(sortedGames, function(a, b) return a.count > b.count end)
 
+    if archive then
+        sortedExecs=summary.executors or {}
+        sortedGames=summary.games or {}
+        topExecName=sortedExecs[1] and sortedExecs[1].name or "None"
+        topExecCount=sortedExecs[1] and sortedExecs[1].count or 0
+    end
     local topPercent = totalEntries > 0 and math.floor((topExecCount / totalEntries) * 100) or 0
     StatUsersVal.Text=tostring(uniqueUsersCount)
     StatTopExecVal.Text=totalEntries>0 and (topExecName.." ("..topPercent.."%)") or "—"
-    StatGamesVal.Text=tostring(#sortedGames)
+    StatGamesVal.Text=tostring(archive and (summary.game_count or 0) or #sortedGames)
 
     local function createFilterPill(label, targetFilter)
+        if archive then return end
         local pill = Instance.new("TextButton")
         pill.Size = UDim2.new(0, 0, 1, 0)
         pill.AutomaticSize = Enum.AutomaticSize.X
@@ -2164,16 +2189,16 @@ local function refreshHistoryUI(historyData)
     table.sort(names)
     for _,name in ipairs(names) do createFilterPill(name.." ("..filters[name]..")",name) end
 
-    for _, item in ipairs(entries) do
+    for _, item in ipairs(currentHistorySubTab=="archiveStats" and {} or entries) do
         local uName = tostring(item.username or "Unknown")
-        local uExec = sanitizeExecutor(item.executor,"Session")
+        local uExec = archive and item.executor or sanitizeExecutor(item.executor,"Session")
         local uGame = (item.current_game~="Undisclosed" and item.current_game or "Not recorded")
         local uTime = formatIsoToTime(item.logged_at)
         if parseIsoToUnix(item.logged_at)>0 then
             uTime=os.date("%d %b",parseIsoToUnix(item.logged_at)).."\n"..uTime
         end
 
-        if historyFilter == "ALL" or historyFilter == uExec then
+        if archive or historyFilter == "ALL" or historyFilter == uExec then
             local Row = Instance.new("Frame")
             Row.Size = UDim2.new(1, -6, 0, 44)
             Row.BackgroundColor3 = HubTheme.cardBg
@@ -2184,6 +2209,18 @@ local function refreshHistoryUI(historyData)
             local rStroke = Instance.new("UIStroke", Row)
             rStroke.Color = Color3.fromRGB(32, 34, 46); rStroke.Transparency = 0.35; rStroke.Thickness = 1
 
+            if archive then
+                local initial=Instance.new("TextLabel")
+                initial.Position=UDim2.new(0,8,.5,-16)
+                initial.Size=UDim2.fromOffset(32,32)
+                initial.BackgroundColor3=HubTheme.inputBg
+                initial.BorderSizePixel=0
+                initial.Font=HubTheme.fontBold
+                initial.TextSize=14
+                initial.TextColor3=HubTheme.accent
+                initial.Text=string.upper(uName:sub(1,1))
+                initial.Parent=Row
+            else
             local Av = Instance.new("ImageButton")
             Av.Size = UDim2.new(0, 32, 0, 32)
             Av.Position = UDim2.new(0, 8, 0.5, -16)
@@ -2215,6 +2252,7 @@ local function refreshHistoryUI(historyData)
                 end
                 openUserProfile(found)
             end)
+            end
 
             local UserTagFrame = Instance.new("Frame")
             UserTagFrame.Size = UDim2.new(1, -120, 0, 22)
@@ -2255,6 +2293,8 @@ local function refreshHistoryUI(historyData)
             ExecLbl.Font = HubTheme.fontBold
             ExecLbl.TextSize = 9
             ExecLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+            ExecLbl.TextTruncate=Enum.TextTruncate.AtEnd
+            Instance.new("UISizeConstraint",ExecLbl).MaxSize=Vector2.new(136,20)
             ExecLbl.Text = " ⚙️ " .. uExec .. " "
             ExecLbl.Parent = ExecPill
 
@@ -2283,7 +2323,21 @@ local function refreshHistoryUI(historyData)
         end
     end
 
-    if Net.historyNext or Net.historyBefore then
+    if archive and #entries==0 then
+        local row=Instance.new("Frame")
+        row.Size=UDim2.new(1,-6,0,38)
+        row.BackgroundTransparency=1
+        row.Parent=HistoryScroller
+        local info=Instance.new("TextLabel")
+        info.Size=UDim2.fromScale(1,1)
+        info.BackgroundTransparency=1
+        info.TextColor3=Color3.fromRGB(170,175,190)
+        info.Font=HubTheme.font
+        info.TextSize=12
+        info.Text=Net.archiveBusy and "Loading archive..." or Net.archiveError or "No matches"
+        info.Parent=row
+    end
+    if not archive and (Net.historyNext or Net.historyBefore) then
         local controls=Instance.new("Frame")
         controls.BackgroundTransparency=1
         controls.Size=UDim2.new(1,-6,0,30)
@@ -2306,6 +2360,41 @@ local function refreshHistoryUI(historyData)
         nav("Older entries",.5,Net.historyNext~=nil,Net.historyNext)
     end
 
+    if currentHistorySubTab=="archiveStats" then
+        local months=summary.months or {}
+        local panel=Instance.new("Frame")
+        panel.Size=UDim2.new(1,-6,0,34+20*#months)
+        panel.BackgroundColor3=HubTheme.inputBg
+        panel.BorderSizePixel=0
+        panel.Parent=ChartScroller
+        local function label(value,x,y,width)
+            local l=Instance.new("TextLabel")
+            l.Position=UDim2.new(x,8,y.Scale,y.Offset)
+            l.Size=UDim2.new(width,-16,0,18)
+            l.BackgroundTransparency=1
+            l.Font=HubTheme.fontSemibold
+            l.TextSize=11
+            l.TextColor3=Color3.fromRGB(212,217,230)
+            l.TextXAlignment=Enum.TextXAlignment.Left
+            l.Text=value
+            l.Parent=panel
+        end
+        label(Net.archiveBusy and "Loading archive..." or Net.archiveError or "LAST ACTIVITY  /  USERS BY MONTH (UTC)",0,UDim.new(0,6),1)
+        local peak=1
+        for _,m in ipairs(months) do peak=math.max(peak,m.count) end
+        for i,m in ipairs(months) do
+            local y=10+i*20
+            label(m.name,0,UDim.new(0,y),.2)
+            label(tostring(m.count),.84,UDim.new(0,y),.16)
+            local bar=Instance.new("Frame")
+            bar.Size=UDim2.new(.62*m.count/peak,0,0,6)
+            bar.Position=UDim2.new(.20,0,0,y+6)
+            bar.BackgroundColor3=HubTheme.accent
+            bar.BorderSizePixel=0
+            bar.Parent=panel
+        end
+    end
+    if currentHistorySubTab=="archive" then sortedExecs={};sortedGames={} end
     local SectionHeader1 = Instance.new("Frame")
     SectionHeader1.Size = UDim2.new(1, 0, 0, 24)
     SectionHeader1.BackgroundTransparency = 1
@@ -2314,7 +2403,7 @@ local function refreshHistoryUI(historyData)
     local SecTitle1 = Instance.new("TextLabel")
     SecTitle1.Size = UDim2.new(1, 0, 1, 0)
     SecTitle1.BackgroundTransparency = 1
-    SecTitle1.Text = recent and "EXECUTORS  /  LAST ENTRY PER USER ON THIS PAGE" or "LIVE EXECUTORS  /  KNOWN ONLY"
+    SecTitle1.Text = archive and "ARCHIVE  /  EXECUTORS" or recent and "EXECUTORS  /  LAST ENTRY PER USER ON THIS PAGE" or "LIVE EXECUTORS  /  KNOWN ONLY"
     SecTitle1.TextColor3 = Color3.fromRGB(148, 155, 164)
     SecTitle1.Font = HubTheme.fontBold
     SecTitle1.TextSize = 10
@@ -2354,6 +2443,7 @@ local function refreshHistoryUI(historyData)
         ExecNameLbl.Size = UDim2.new(0.5, 0, 1, 0)
         ExecNameLbl.Position = UDim2.new(0, 40, 0, 0)
         ExecNameLbl.BackgroundTransparency = 1
+        ExecNameLbl.TextTruncate=Enum.TextTruncate.AtEnd
         ExecNameLbl.Text = "⚙️ " .. item.name
         ExecNameLbl.TextColor3 = Color3.fromRGB(242, 243, 245)
         ExecNameLbl.Font = HubTheme.fontBold
@@ -2397,7 +2487,7 @@ local function refreshHistoryUI(historyData)
     SecTitle2.Size = UDim2.new(1, 0, 1, 0)
     SecTitle2.Position = UDim2.new(0, 0, 0, 6)
     SecTitle2.BackgroundTransparency = 1
-    SecTitle2.Text = recent and "GAMES  /  LAST ENTRY PER USER" or "LIVE GAMES  /  KNOWN ONLY"
+    SecTitle2.Text = archive and "ARCHIVE  /  TOP 25 GAMES BY PLACE" or recent and "GAMES  /  LAST ENTRY PER USER" or "LIVE GAMES  /  KNOWN ONLY"
     SecTitle2.TextColor3 = Color3.fromRGB(148, 155, 164)
     SecTitle2.Font = HubTheme.fontBold
     SecTitle2.TextSize = 10
@@ -2455,23 +2545,110 @@ local function refreshHistoryUI(historyData)
         Instance.new("UICorner", GFill).CornerRadius = UDim.new(1, 0)
     end
 
-    for id,b in pairs({log=TabLogBtn,chart=TabChartBtn,recent=Net.recentTab}) do
+    for id,b in pairs({log=TabLogBtn,chart=TabChartBtn,recent=Net.recentTab,archive=Net.archiveTab,archiveStats=Net.archiveCharts}) do
         local active=id==currentHistorySubTab
         b.BackgroundColor3=HubTheme.accent
         b.BackgroundTransparency=active and 0 or 1
         b.TextColor3=active and Color3.fromRGB(255,255,255) or Color3.fromRGB(148,155,164)
     end
     FilterContainer.Visible=currentHistorySubTab=="log"
-    HistoryScroller.Visible=FilterContainer.Visible
-    ChartScroller.Visible=not FilterContainer.Visible
+    HistoryScroller.Visible=FilterContainer.Visible or currentHistorySubTab=="archive"
+    ChartScroller.Visible=not HistoryScroller.Visible
 end
 
-for id,b in pairs({log=TabLogBtn,chart=TabChartBtn,recent=Net.recentTab}) do
-    b.Activated:Connect(function()
-        if currentHistorySubTab==id then return end
-        currentHistorySubTab=id
-        ChartScroller.CanvasPosition=Vector2.zero
+function Net.loadArchivePage(page,query)
+    if Net.archiveBusy or not Net.archiveInstalled or not Net.identityOK or page<0 then return end
+    Net.archiveBusy=true
+    Net.archiveError=nil
+    refreshHistoryUI(cachedHistoryData)
+    Net.spawn(function()
+        local ok,data=pcall(Net.call,"legacy_activity",{page=page,q=query})
+        Net.archiveBusy=false
+        if not running then return end
+        if ok and type(data)=="table" and type(data.rows)=="table" and type(data.summary)=="table" then
+            Net.snapshot=data
+            Net.archiveQuery=query
+        else
+            Net.snapshot=nil
+            Net.archiveError="Retry search"
+        end
+        if Net.inArchive() then
+            HistoryScroller.CanvasPosition=Vector2.zero
+            refreshHistoryUI(cachedHistoryData)
+        end
+    end)
+end
+
+function Net.chooseHistory(id)
+    currentHistorySubTab=id
+    ChartScroller.CanvasPosition=Vector2.zero
+    HistoryScroller.CanvasPosition=Vector2.zero
+    if Net.inArchive() and not Net.snapshot and not Net.archiveBusy then
+        Net.loadArchivePage(0,Net.archiveQuery or "")
+    else
         refreshHistoryUI(cachedHistoryData)
+        if not Net.inArchive() then Net.history() end
+    end
+end
+for id,b in pairs({log=TabLogBtn,chart=TabChartBtn,recent=Net.recentTab}) do
+    b.Activated:Connect(function() Net.chooseHistory(id) end)
+end
+
+function Net.installArchiveHistory()
+    if Net.archiveTab then return end
+    Net.historyTitle.Visible=false
+    local tabs=TabLogBtn.Parent
+    tabs.Position=UDim2.fromOffset(0,1)
+    tabs.Size=UDim2.new(1,0,0,24)
+    Net.archiveTab=TabChartBtn:Clone()
+    Net.archiveCharts=TabChartBtn:Clone()
+    Net.archiveTab.Text="Archive"
+    Net.archiveCharts.Text="Archive stats"
+    Net.archiveTab.Parent=tabs
+    Net.archiveCharts.Parent=tabs
+    Net.archiveTab.Activated:Connect(function() Net.chooseHistory("archive") end)
+    Net.archiveCharts.Activated:Connect(function() Net.chooseHistory("archiveStats") end)
+    for i,tab in ipairs({TabLogBtn,TabChartBtn,Net.recentTab,Net.archiveTab,Net.archiveCharts}) do
+        tab.Size=UDim2.new(.2,-4,1,-4)
+        tab.Position=UDim2.new((i-1)*.2,2,0,2)
+    end
+    local nav=Instance.new("Frame")
+    Net.archiveNav=nav
+    nav.Size=FilterContainer.Size
+    nav.Position=FilterContainer.Position
+    nav.BackgroundTransparency=1
+    nav.Visible=false
+    nav.Parent=HistoryView
+    local function control(kind,x,width,text)
+        local c=Instance.new(kind)
+        c.Size=UDim2.new(width,-4,1,0)
+        c.Position=UDim2.new(x,0,0,0)
+        c.Text=text
+        c.BorderSizePixel=0
+        c.Font=HubTheme.fontSemibold
+        c.TextSize=11
+        c.TextColor3=Color3.fromRGB(238,240,250)
+        c.BackgroundColor3=HubTheme.cardBg
+        c.Parent=nav
+        Instance.new("UICorner",c).CornerRadius=UDim.new(0,4)
+        return c
+    end
+    local field=control("TextBox",0,.45,"")
+    field.PlaceholderText="User, game or executor"
+    field.ClearTextOnFocus=false
+    local function search()
+        local q=field.Text:match("^%s*@?(.-)%s*$")
+        Net.loadArchivePage(0,q)
+    end
+    field.FocusLost:Connect(function(enter) if enter then search() end end)
+    control("TextButton",.45,.13,"Search").Activated:Connect(search)
+    Net.archiveStatus=control("TextLabel",.69,.2,"")
+    control("TextButton",.58,.11,"Prev").Activated:Connect(function()
+        if Net.snapshot then Net.loadArchivePage(Net.snapshot.page-1,Net.archiveQuery) end
+    end)
+    control("TextButton",.89,.11,"Next").Activated:Connect(function()
+        local v=Net.snapshot
+        if v and (v.page+1)*50<v.total then Net.loadArchivePage(v.page+1,Net.archiveQuery) end
     end)
 end
 
@@ -3183,7 +3360,7 @@ local function createUserRow(user, online)
     RowExecText.Parent = RowExecBadge
 
     local Subtitle = Instance.new("TextLabel")
-    Subtitle.Size = UDim2.new(0.55, -40, 0, 16)
+    Subtitle.Size = UDim2.new(1, -118, 0, 16)
     Subtitle.Position = UDim2.new(0, 50, 0, 25)
     Subtitle.BackgroundTransparency = 1
     Subtitle.Font = HubTheme.font
@@ -3196,7 +3373,7 @@ local function createUserRow(user, online)
             Subtitle.Text = gameName .. (JobId~="" and (" • Server "..JobId:sub(1,8)) or "")
             Subtitle.TextColor3 = HubTheme.accent
         else
-            Subtitle.Text = user.current_game or "Game not shared"
+            Subtitle.Text = user.current_game and ("Playing • "..user.current_game) or "Game not shared"
             Subtitle.TextColor3 = Color3.fromRGB(120, 125, 134)
         end
     else
@@ -3801,6 +3978,10 @@ local function updatePresence()
 end
 
 function Net.history(before)
+    if Net.inArchive() then
+        if before==nil and Net.visible() and currentTab=="history" and not Net.archiveBusy and not Net.snapshot and not Net.archiveError then Net.loadArchivePage(0,"") end
+        return
+    end
     if not Net.identityOK or Net.historyBusy or not Net.visible() or currentTab~="history" then return end
     Net.historyBusy=true
     if fetchUsers then fetchUsers(false) end
@@ -4052,7 +4233,7 @@ function Net.publish(rows,query,offline)
         refreshUIList(query~="" and Net.results or merged)
     else
         pendingUsersRedraw=true
-        if currentTab=="history" and Net.visible() and not Net.historyBusy then refreshHistoryUI(cachedHistoryData) end
+        if currentTab=="history" and not Net.inArchive() and Net.visible() and not Net.historyBusy then refreshHistoryUI(cachedHistoryData) end
     end
 end
 
@@ -4372,7 +4553,10 @@ Net.spawn(function()
     local ok,info=pcall(function() return MarketplaceService:GetProductInfoAsync(PlaceId) end)
     if not ok then ok,info=pcall(function() return MarketplaceService["GetProductInfo"](MarketplaceService,PlaceId) end) end
     if not running then return end
-    if ok and type(info)=="table" and type(info.Name)=="string" and info.Name~="" then gameName=info.Name end
+    if ok and type(info)=="table" and type(info.Name)=="string" then
+        local title=info.Name:gsub("[%c<>]"," "):gsub(utf8.char(0x200D),""):match("^%s*(.-)%s*$")
+        if title~="" and #title<=160 then gameName=title end
+    end
     Net.gameResolved=true
     if Net.identityOK and Config.shareActivity and Config.shareActivity() and (not Config.shareGame or Config.shareGame()) then VH.refreshChatActivity() end
     Net.connection(Net.status)
@@ -4381,7 +4565,7 @@ Net.spawn(function()
     end
     if Net.identityOK and Net.visible() then
         if currentTab=="users" then refreshUIList(searchQuery~="" and Net.results or cachedUsersData)
-        elseif currentTab=="history" then refreshHistoryUI(cachedHistoryData) end
+        elseif currentTab=="history" and not Net.inArchive() then refreshHistoryUI(cachedHistoryData) end
     end
 end)
 Net.loadDirectory()
@@ -4410,7 +4594,7 @@ Net.spawn(function()
                 Net.helloFailures=0
                 Net.nextUsers=0
                 Net.connection("Online")
-                if hello.archive_access==true then Net.installArchive() end
+                if hello.archive_access==true then Net.installArchive(); Net.installArchiveHistory() end
                 if Config.shareActivity and Config.shareActivity() and (not Config.shareGame or Config.shareGame()) and Net.gameResolved and not hello.user.current_game then
                     VH.refreshChatActivity()
                 end
