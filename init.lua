@@ -326,6 +326,7 @@ local Modules = {
     "Modules/World/Blackhole",
 
     "Modules/Misc/ServerControls",
+    "Modules/Misc/ServerPicker",
     "Modules/Misc/FavoritesManager",
     "Modules/Misc/OnlineFriends",
     "Modules/Misc/ChatLogger",
