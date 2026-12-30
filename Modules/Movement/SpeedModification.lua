@@ -16,7 +16,9 @@ local enforce
 registerModule("Movement", "WalkSpeed", 300, 50, true, S.ForceWalkSpeed, function(v)
     S.ForceWalkSpeed = v
     if enforce then enforce.Set(v) end
-    local hum = getHum(); if hum then hum.WalkSpeed = v and S.WalkSpeed or (State.gameDefaultSpeed or hum.WalkSpeed or 16) end; saveConfig() end, function(drawer)
+    if v then Utils.applyWalkSpeed(getHum()) else Utils.releaseWalkSpeed() end
+    saveConfig()
+end, function(drawer)
     if State.updateGameDefaults then State.updateGameDefaults() end
     local hum = getHum()
     local baseSpeed = math.floor(State.gameDefaultSpeed or (hum and hum.WalkSpeed) or 16)
@@ -27,7 +29,7 @@ registerModule("Movement", "WalkSpeed", 300, 50, true, S.ForceWalkSpeed, functio
         S.WalkSpeed = baseSpeed
     end
 
-    local speedSlider = addSliderOption(drawer, "WalkSpeed Speed", minSpeed, maxSpeed, S.WalkSpeed or baseSpeed, function(v) S.WalkSpeed = v; saveConfig(); local hum = getHum(); if hum and S.ForceWalkSpeed then hum.WalkSpeed = v end end, baseSpeed)
+    local speedSlider = addSliderOption(drawer, "WalkSpeed Speed", minSpeed, maxSpeed, S.WalkSpeed or baseSpeed, function(v) S.WalkSpeed = v; saveConfig(); local hum = getHum(); if hum and S.ForceWalkSpeed then Utils.applyWalkSpeed(hum) end end, baseSpeed)
 
     State.onGameSpeedChanged = function(newSpeed)
         if not S.ForceWalkSpeed then

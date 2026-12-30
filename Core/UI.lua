@@ -505,11 +505,11 @@ local function getGuiContainers()
 end
 
 local function getGuiParent()
-    local success, hidden = pcall(function()
-        return (gethui and gethui()) or (get_hidden_gui and get_hidden_gui())
+    local success, core = pcall(function()
+        return (gethui and gethui()) or (get_hidden_gui and get_hidden_gui()) or game:GetService("CoreGui")
     end)
-    if success and hidden then return hidden end
-    return nil
+    if success and core then return core end
+    return Services.LP:WaitForChild("PlayerGui")
 end
 
 local HIDEABLE_MISC_MODULES = { ["Mobile Floating Binds"] = true }
@@ -3912,7 +3912,6 @@ UI.InitializeUI = function()
     UI.clearToasts()
 
     local targetParent = getGuiParent()
-    if not targetParent then return end
     screenGui = Instance.new("ScreenGui")
     screenGui.Name = "WASOR_UI"
     screenGui.ResetOnSpawn = false
@@ -4226,8 +4225,7 @@ UI.InitializeUI = function()
             rl.Position = UDim2.new(0.5, 0, 0.5, 0); rl.AnchorPoint = Vector2.new(0.5, 0.5); rl.BackgroundTransparency = 1
             rl.Text = "W-A-S-O-R v5.6 Currently reloading... (0%)"; rl.TextColor3 = Color3.fromRGB(255, 255, 255)
             rl.Font = Enum.Font.GothamBold; rl.TextSize = 18; rl.TextStrokeColor3 = Color3.fromRGB(0, 0, 0); rl.TextStrokeTransparency = 0.3
-            local rp = getGuiParent()
-            if rp then rl.Parent = reloadGui; reloadGui.Parent = rp else reloadGui:Destroy() end
+            rl.Parent = reloadGui; reloadGui.Parent = getGuiParent()
         end)
         task.spawn(function()
             local useLocalDev = (_G.WASOR_LocalDevBuild == true) and isfile and readfile and isfile("WASOR/init.lua")
@@ -7107,6 +7105,10 @@ UI.InitializeUI = function()
     end
 
     local function finishStartup()
+        if UI._networkStartPending then
+            UI._networkStartPending = nil
+            if State.uiRunning and VH.syncChatSession then task.defer(VH.syncChatSession) end
+        end
         State.uiVisible = true
         mainUIContainer.Visible = true
         hudWatermark.Visible = S.HUDWatermark
@@ -7886,8 +7888,8 @@ UI.InitializeUI = function()
     end
 
     local activeEulaModal = nil
-    local function runEulaStep(onAccepted)
-        if S.EulaAccepted == true then
+    local function runEulaStep(onAccepted, onDeclined)
+        if S.EulaAccepted == true and S.ChatNameConsent == true then
             if onAccepted then onAccepted() end
             return
         end
@@ -7969,7 +7971,7 @@ UI.InitializeUI = function()
         textLbl.BackgroundTransparency = 1; textLbl.Font = Enum.Font.GothamMedium; textLbl.TextSize = 11.5
         textLbl.TextColor3 = Color3.fromRGB(238, 241, 250); textLbl.TextXAlignment = Enum.TextXAlignment.Left; textLbl.TextYAlignment = Enum.TextYAlignment.Top
         textLbl.TextWrapped = true; textLbl.RichText = true; textLbl.ZIndex = 73
-        bindTr(textLbl, "Text", "<b>Network identification</b>\nAgreeing turns on Network User Tags. By default, members see your online status, Roblox username, executor and current game even when chat is closed. Choose what to hide below before joining. Your public Roblox ID groups your sessions. Hide name to join as a guest without sending that ID.\n\n<b>Activity history</b>\nShared activity stays in history. Hide game stops sharing your current game without deleting past activity. Change these choices in Chat. Members see your public messages.\n\n<b>Before you start</b>\nSign-in is saved on this device. A modified client can lead to a game ban.")
+        bindTr(textLbl, "Text", "<b>Network identification</b>\nAgreeing turns on Network Chat Hub and Network User Tags. Both can be turned off in Chat. By default, members see your online status, Roblox username, executor and current game even when chat is closed. Choose what to hide below before joining. Your public Roblox ID groups your sessions. Hide name to join as a guest without sending that ID.\n\n<b>Activity history</b>\nShared activity stays in history. Hide game stops sharing your current game without deleting past activity. Change these choices in Chat. Members see your public messages.\n\n<b>Before you start</b>\nSign-in is saved on this device. A modified client can lead to a game ban.")
         textLbl.Parent = textBoxBg
         local function privacyChoice(x,caption,hidden)
             local choice=Instance.new("TextButton")
@@ -8014,14 +8016,30 @@ UI.InitializeUI = function()
             S.ChatHideName,S.ChatHideExecutor=hideName(),hideExecutor()
             S.ChatActivityFor=hideGame() and "" or Services.LP.Name
             S.EulaAccepted, S.ChatNameConsent = true, true
+            S.NetworkDeclinedFor = ""
+            for name, key in pairs({["Network User Tags"]="NetworkTags", ["Network Chat Hub"]="NetworkChat"}) do
+                local mod = UI.moduleButtons[name]
+                S[key] = not State.networkPaused and mod ~= nil and mod.IsToggle == true and not UI.isModuleDisabled(name)
+                if mod and mod.SyncActive then mod.SyncActive(S[key]) end
+            end
+            if UI.networkUsersHUD then UI.networkUsersHUD.Visible = S.NetworkTags and S.ShowNetworkUsersHUD end
+            UI.updateHUDArrayList()
             if UI.syncNetworkModuleControls then UI.syncNetworkModuleControls() end
             VH.Config.saveConfig()
             modalBlurCount = math.max(0, modalBlurCount - 1)
             closeEulaModal()
             UI.updateMenuBlur()
+            if VH.syncChatSession and (S.NetworkChat or S.NetworkTags) then
+                if onDeclined then
+                    UI._networkStartPending = true
+                else
+                    task.defer(VH.syncChatSession)
+                end
+            end
             if onAccepted then pcall(onAccepted) end
         end)
-        createButton("Cancel", UDim2.new(0.52, 0, 0, 0), Color3.fromRGB(178,48,61), function()
+        createButton("Continue offline", UDim2.new(0.52, 0, 0, 0), Color3.fromRGB(178,48,61), function()
+            S.NetworkDeclinedFor = "v3/"..tostring(Services.LP.UserId)
             S.EulaAccepted, S.ChatNameConsent, S.EulaPresenceFor = false, false, ""
             S.NetworkChat, S.NetworkTags = false, false
             VH.Config.saveConfig()
@@ -8029,6 +8047,7 @@ UI.InitializeUI = function()
             modalBlurCount = math.max(0, modalBlurCount - 1)
             closeEulaModal()
             UI.updateMenuBlur()
+            if onDeclined then onDeclined() end
         end)
         makeDraggable(eulaFrame, header)
     end
@@ -8188,7 +8207,13 @@ UI.InitializeUI = function()
     UI.startPostLoadSequence = function()
         if UI._startupSequenceStarted then return end
         UI._startupSequenceStarted = true
-        showStartupLanguageSelector(runTransparencyStep)
+        showStartupLanguageSelector(function()
+            if State.networkPaused or S.NetworkDeclinedFor == "v3/"..tostring(Services.LP.UserId) then
+                runTransparencyStep()
+            else
+                runEulaStep(runTransparencyStep, runTransparencyStep)
+            end
+        end)
     end
 
     UI._isInitializing = false

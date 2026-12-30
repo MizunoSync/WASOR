@@ -40,6 +40,7 @@ end
 State.triggerDashNow = triggerDash
 
 local function stopDash()
+    dashReadyAt = 0
     if dashConn then
         pcall(function() dashConn:Disconnect() end)
         dashConn = nil

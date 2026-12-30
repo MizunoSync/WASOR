@@ -24,7 +24,7 @@ registerModule("Render", "Network User Tags", 440, 50, true, S.NetworkTags, func
         if UI.openNetworkTerms then
             UI.openNetworkTerms(function()
                 local m = UI.moduleButtons["Network User Tags"]
-                if m and m.SetActive then m.SetActive(true, true) end
+                if m and m.SetActive then m.SetActive(true) end
             end)
         end
         return

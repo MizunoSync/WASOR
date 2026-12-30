@@ -569,6 +569,60 @@ do
     end
     Utils.registerCleanup("TallAnimations", Utils.revertTallAnimations)
 
+    local speedOwner, jumpOwner, lastSpeed, lastJump, originalSpeed, originalJump, originalMode
+    function Utils.baseWalkSpeed(hum)
+        if speedOwner == hum and hum.WalkSpeed == lastSpeed then return originalSpeed end
+        if previous and previous.hum == hum and hum.WalkSpeed == 34 then return previous.speed end
+        return (Utils.sprintSpeedBefore and Utils.sprintSpeedBefore(hum))
+            or (State.bhopSpeedBefore and State.bhopSpeedBefore(hum)) or hum.WalkSpeed
+    end
+
+    function Utils.applyWalkSpeed(hum)
+        if not hum or State.sprintApplied or State.S.DriftActive then return end
+        if speedOwner ~= hum then
+            originalSpeed = Utils.baseWalkSpeed(hum)
+            State.gameDefaultSpeed = originalSpeed
+            speedOwner = hum
+        end
+        hum.WalkSpeed = State.S.WalkSpeed
+        lastSpeed = hum.WalkSpeed
+    end
+
+    function Utils.releaseWalkSpeed()
+        local hum = speedOwner
+        speedOwner = nil
+        if hum and hum.Parent and hum.WalkSpeed == lastSpeed and not State.sprintApplied and not State.S.DriftActive then
+            hum.WalkSpeed = (previous and previous.hum == hum and 34) or originalSpeed
+        end
+    end
+
+    function Utils.applyJumpPower(hum)
+        if not hum then return end
+        if jumpOwner ~= hum then
+            if previous and previous.hum == hum then
+                State.gameDefaultJumpPower, State.gameDefaultUseJumpPower = previous.jump, previous.power
+            else
+                State.gameDefaultJumpPower, State.gameDefaultUseJumpPower = hum.JumpPower, hum.UseJumpPower
+            end
+            originalJump, originalMode = State.gameDefaultJumpPower, State.gameDefaultUseJumpPower
+            jumpOwner = hum
+        end
+        hum.UseJumpPower, hum.JumpPower = true, State.S.JumpPower
+        lastJump = hum.JumpPower
+    end
+
+    function Utils.releaseJumpPower()
+        local hum = jumpOwner
+        jumpOwner = nil
+        if hum and hum.Parent then
+            local tall = previous and previous.hum == hum
+            if hum.JumpPower == lastJump then hum.JumpPower = tall and 75 or originalJump end
+            if hum.UseJumpPower then hum.UseJumpPower = tall or originalMode end
+        end
+    end
+    Utils.registerCleanup("ForcedSpeed", Utils.releaseWalkSpeed)
+    Utils.registerCleanup("ForcedJump", Utils.releaseJumpPower)
+
     function Utils.applyTallAnimations(char)
         local S = State.S
         if not State.uiRunning or not S.TallAnim or char ~= Services.LP.Character then return end
@@ -596,7 +650,10 @@ do
         local ok = pcall(function()
             S.TallWalkTrack = loadTrack("128769966446762")
             S.TallIdleTrack = loadTrack("87574253549013")
-            previous = {hum=hum, speed=hum.WalkSpeed, jump=hum.JumpPower, height=hum.JumpHeight, power=hum.UseJumpPower}
+            previous = {hum=hum, speed=Utils.baseWalkSpeed(hum), jump=hum.JumpPower, height=hum.JumpHeight, power=hum.UseJumpPower}
+            if jumpOwner == hum then
+                previous.jump, previous.power = originalJump, originalMode
+            end
             hum.WalkSpeed, hum.UseJumpPower, hum.JumpPower, hum.JumpHeight = 34, true, 75, 7.2
             local function update(speed)
                 if not previous or previous.hum ~= hum then return end
@@ -922,7 +979,7 @@ end
 
 -- Shared graphics properties. Reducer overrides the shader until it releases its layer.
 do
-    local layers = {}
+    local layers = setmetatable({}, {__mode = "k"})
     local waterKeys = {WaterWaveSize="WaveSize", WaterWaveSpeed="WaveSpeed", WaterReflectance="Reflectance"}
     function Utils.renderLayer(obj, key, layer, value)
         local values = layers[obj]
@@ -1061,7 +1118,7 @@ end
 
 -- Both controls share ownership, so one cannot undo the other.
 do
-    local suppressed = {}
+    local suppressed = setmetatable({}, {__mode = "k"})
     local connection, generation = nil, 0
     local disposed = false
     local function silence(obj)
@@ -2454,7 +2511,7 @@ Utils.removeOverhead = function(p)
     end)
 end
 
-State.origDisplayDistTypes = State.origDisplayDistTypes or {}
+State.origDisplayDistTypes = State.origDisplayDistTypes or setmetatable({}, { __mode = "k" })
 
 Utils.syncRobloxNametagVisibility = function()
     local S = State.S
@@ -2684,7 +2741,7 @@ local function releaseFly()
     if not session then return end
     if session.velocity then session.velocity:Destroy() end
     if session.gyro then session.gyro:Destroy() end
-    if session.hum.Parent and session.hum.PlatformStand and not State.S.FlyBypass and not State.S.AirSwim then
+    if session.hum.Parent and session.hum.PlatformStand then
         session.hum.PlatformStand = session.previous
     end
 end
@@ -2693,6 +2750,7 @@ Utils.registerCleanup("FlyMode", releaseFly)
 Utils.flyOn = function()
     local wallHum, wallPrevious = State.wallHum, State.wallPrevious
     if State.releaseWallRun then State.releaseWallRun() end
+    if State.wasClimbing and State.releaseClimb then State.releaseClimb() end
     releaseFly()
     local char = Utils.getChar(); local hrp = Utils.getHRP(); local hum = Utils.getHum()
     if not char or not hrp or not hum then return end

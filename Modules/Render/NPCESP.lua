@@ -23,7 +23,7 @@ local npcFolder = nil
 
 local function getGuiParent()
     local ok, p = pcall(function()
-        return ((gethui and gethui()) or (get_hidden_gui and get_hidden_gui()))
+        return (gethui and gethui()) or (get_hidden_gui and get_hidden_gui()) or Services.CoreGui
     end)
     if ok and p then return p end
     return Services.LP and Services.LP:FindFirstChild("PlayerGui")

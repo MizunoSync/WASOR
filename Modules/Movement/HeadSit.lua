@@ -50,7 +50,13 @@ local function applySitStates(hum)
     hum.Sit = true
 end
 
+local pendingSeat
+local function cancelSeat()
+    if pendingSeat then pcall(task.cancel, pendingSeat); pendingSeat = nil end
+end
+
 local function stopHeadSit()
+    cancelSeat()
     generation += 1
     if headSitSteppedConn then
         headSitSteppedConn:Disconnect()
@@ -86,10 +92,14 @@ local function startHeadSit()
     local token = generation
     headSitCharAddedConn = LP.CharacterAdded:Connect(function(newChar)
         if not S.HeadSitActive or not State.uiRunning then return end
-        local newHum = newChar:WaitForChild("Humanoid", 5) or newChar:FindFirstChildOfClass("Humanoid")
-        if newHum and token == generation and S.HeadSitActive and LP.Character == newChar then
-            applySitStates(newHum)
-        end
+        cancelSeat()
+        pendingSeat = task.defer(function()
+            local newHum = newChar:WaitForChild("Humanoid", 5) or newChar:FindFirstChildOfClass("Humanoid")
+            pendingSeat = nil
+            if newHum and token == generation and S.HeadSitActive and State.uiRunning and LP.Character == newChar then
+                applySitStates(newHum)
+            end
+        end)
     end)
 
     headSitSteppedConn = RunService.Stepped:Connect(function()

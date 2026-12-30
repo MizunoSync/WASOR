@@ -5,7 +5,6 @@ local S = State.S
 local UI = VH.UI
 local Utils = VH.Utils
 
-local Mouse = Services.Mouse
 
 local registerModule = UI.registerModule
 local addSliderOption = UI.addSliderOption
@@ -62,6 +61,9 @@ registerModule("Combat", "Auto Clicker", 20, 50, true, S.AutoClicker, function(v
                         task.wait(S.AutoClickerInterval or 0.1)
                     else
                         pcall(function()
+                            local Mouse = Services.Mouse
+                            if not Mouse then return end
+                            local VirtualUser = Services.VirtualUser
                             VirtualUser:CaptureController()
                             VirtualUser:ClickButton1(Vector2.new(Mouse.X, Mouse.Y))
                         end)

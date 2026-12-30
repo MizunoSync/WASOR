@@ -29,6 +29,7 @@ local RunService = Services.RunService
 
 local Players = Services.Players
 local LP = Services.LP or Players.LocalPlayer
+local Mouse = Services.Mouse
 local Camera = Services.Camera
 
 local getChar = Utils.getChar
@@ -58,6 +59,7 @@ local function ensureFovCircle()
             fovCircle.Color = Color3.fromRGB(218, 38, 38)
             fovCircle.Filled = false
             fovCircle.Transparency = 1
+            getgenv().VoidFOVCircle = fovCircle
             State.fovCircle = fovCircle
         end
     end)
@@ -132,9 +134,16 @@ if not _G.WASOR_ActiveDrawings then
     _G.WASOR_ActiveDrawings = {}
 end
 
+local drawingRetry = {}
 local function newDrawing(dtype)
+    if drawingRetry[dtype] and os.clock() < drawingRetry[dtype] then return nil end
     local ok, d = pcall(function() return Drawing.new(dtype) end)
-    if not ok or not d then return nil end
+    if not ok or not d then
+        if not drawingRetry[dtype] then warn("[WASOR ESP] Drawing unavailable: " .. dtype) end
+        drawingRetry[dtype] = os.clock() + 3
+        return nil
+    end
+    drawingRetry[dtype] = nil
     if not _G.WASOR_ActiveDrawings then
         _G.WASOR_ActiveDrawings = {}
     end
@@ -163,6 +172,41 @@ local function safeHideDrawing(d)
     end
 end
 
+local function espPart(pool, key, kind, enabled)
+    local part = pool[key]
+    if not enabled then
+        safeHideDrawing(part)
+        return nil
+    end
+    if not isDrawingValid(part) then
+        if part then
+            _G.WASOR_ActiveDrawings[part] = nil
+            pcall(function() part:Remove() end)
+        end
+        part = newDrawing(kind)
+        pool[key] = part
+        if part and kind == "Text" then
+            pcall(function() part.Font = key == "nameTag" and 2 or 3 end)
+        end
+    end
+    return part
+end
+
+local function setESPText(label, text, size, color, position)
+    label.Text, label.Size = text, size
+    label.Center, label.Outline = true, true
+    label.Color, label.Position = color, position
+    label.Visible = true
+end
+
+local lastESPWarning = -math.huge
+local function reportESPError(err)
+    local now = os.clock()
+    if now - lastESPWarning < 15 then return end
+    lastESPWarning = now
+    warn("[WASOR ESP] " .. tostring(err):sub(1, 240))
+end
+
 local lastTriggerFire = 0
 
 local bhopBaseSpeed = 16
@@ -185,18 +229,106 @@ for boost, weight in pairs(bhopJumpBoostWeights) do
     end
 end
 
-local bhopOrigProps, bhopRoot
+local bhopOrigProps, bhopRoot, bhopSlipProps
+local bhop = {}
+function State.bhopSpeedBefore(hum)
+    if bhop.hum == hum and bhop.applied == hum.WalkSpeed then return bhop.before end
+end
+
 local function resetBHopSurface()
-    if bhopRoot and bhopRoot.Parent and bhopSliding then
-        bhopRoot.CustomPhysicalProperties = bhopOrigProps
+    local hum, root, before, applied = bhop.hum, bhopRoot, bhop.before, bhop.applied
+    local sliding, beforeProps = bhopSliding, bhopOrigProps
+    table.clear(bhop)
+    bhopRoot, bhopOrigProps, bhopSlipProps, bhopSliding = nil, nil, nil, false
+    bhopCurrSpeed, bhopLastHzSpeed, bhopLastDir = bhopBaseSpeed, 0, Vector3.zero
+    if sliding and root and root.Parent then
+        root.CustomPhysicalProperties = beforeProps
     end
-    bhopSliding = false
-    bhopRoot = nil
-    bhopCurrSpeed, bhopLastHzSpeed = bhopBaseSpeed, 0
+    if not hum or not hum.Parent or not applied or hum.WalkSpeed ~= applied then return end
+    if S.DriftActive or S.WalkFling then return end
+    local speed = (State.sprintApplied and S.SprintSpeed) or (S.ForceWalkSpeed and S.WalkSpeed)
+        or (S.TallAnim and 34) or before
+    hum.WalkSpeed = speed
+    if root and root.Parent and speed and speed >= 0 then
+        local v = root.AssemblyLinearVelocity
+        local horizontal = Vector3.new(v.X, 0, v.Z)
+        local limit = sliding and 0 or speed
+        if horizontal.Magnitude > limit and horizontal.Magnitude <= math.max(applied, bhopBaseSpeed) + 1 then
+            root.AssemblyLinearVelocity = horizontal.Unit * limit + Vector3.new(0, v.Y, 0)
+        end
+    end
 end
 State.resetBHopSurface = resetBHopSurface
 Utils.registerCleanup("BHopSurface", resetBHopSurface)
-local bhopSlipProps
+
+local function bindBHopRoot(root, hum)
+    if bhopRoot == root and bhop.hum == hum then return end
+    resetBHopSurface()
+    local props = root.CustomPhysicalProperties or root.CurrentPhysicalProperties
+    bhopSlipProps = PhysicalProperties.new(props.Density, bhopLowFriction, props.Elasticity, 100, props.ElasticityWeight)
+    bhopRoot, bhopOrigProps, bhop.hum = root, root.CustomPhysicalProperties, hum
+    bhop.before = (Utils.baseWalkSpeed and Utils.baseWalkSpeed(hum)) or (Utils.sprintSpeedBefore and Utils.sprintSpeedBefore(hum)) or hum.WalkSpeed
+end
+
+local function applyBHopSpeed(speed)
+    if bhop.hum.WalkSpeed ~= speed then bhop.hum.WalkSpeed = speed end
+    -- WalkSpeed may round fractional boosts on assignment.
+    bhop.applied = bhop.hum.WalkSpeed
+end
+
+local bhopJumpConn
+local function updateBHop(myHRP, myHum, dt)
+    bindBHopRoot(myHRP, myHum)
+    local horizVel = myHRP.Velocity * Vector3.new(1, 0, 1)
+    local hzSpeedNow = horizVel.Magnitude
+
+    if hzSpeedNow < bhopLastHzSpeed * 0.5 and bhopLastHzSpeed > bhopBaseSpeed * 1.5 then
+        bhopCurrSpeed = bhopBaseSpeed
+        applyBHopSpeed(bhopBaseSpeed)
+        if bhopSliding then myHRP.CustomPhysicalProperties = bhopOrigProps end
+        bhopSliding = false
+    end
+    bhopLastHzSpeed = hzSpeedNow
+
+    if S.BHopAutoStrafe and myHum.FloorMaterial == Enum.Material.Air and myHum.MoveDirection.Magnitude > 0 then
+        local airAccel = 20
+        local wishDir = myHum.MoveDirection.Unit
+        local projSpeed = horizVel:Dot(wishDir)
+        local addSpeed = airAccel - projSpeed
+        if addSpeed > 0 then
+            local accelSpeed = math.min(addSpeed, airAccel * dt)
+            horizVel = horizVel + wishDir * accelSpeed
+        end
+        myHRP.Velocity = Vector3.new(horizVel.X, myHRP.Velocity.Y, horizVel.Z)
+    end
+
+    if myHum.MoveDirection.Magnitude > 0 then
+        bhopLastDir = myHum.MoveDirection.Unit
+        if bhopSliding then myHRP.CustomPhysicalProperties = bhopOrigProps end
+        bhopSliding = false
+    elseif myHum.MoveDirection.Magnitude == 0 and bhopCurrSpeed > bhopBaseSpeed then
+        if not bhopSliding then
+            bhopSliding = true
+            myHRP.CustomPhysicalProperties = bhopSlipProps
+            myHRP.Velocity = Vector3.new(bhopLastDir.X * bhopCurrSpeed, myHRP.Velocity.Y, bhopLastDir.Z * bhopCurrSpeed)
+        end
+
+        bhopCurrSpeed = math.max(bhopBaseSpeed, bhopCurrSpeed - bhopDecelRate * dt)
+        applyBHopSpeed(bhopCurrSpeed)
+
+        local velHz = myHRP.Velocity * Vector3.new(1, 0, 1)
+        if velHz.Magnitude > bhopBaseSpeed and bhopCurrSpeed > bhopBaseSpeed then
+            myHRP.Velocity = Vector3.new(bhopLastDir.X * bhopCurrSpeed, myHRP.Velocity.Y, bhopLastDir.Z * bhopCurrSpeed)
+        else
+            bhopSliding = false
+            myHRP.CustomPhysicalProperties = bhopOrigProps
+            applyBHopSpeed(bhopBaseSpeed)
+            bhopCurrSpeed = bhopBaseSpeed
+        end
+    else
+        applyBHopSpeed(bhopCurrSpeed)
+    end
+end
 
 local function getBoundingBox(char)
     return Utils.getBoundingBox(char)
@@ -363,7 +495,11 @@ local function updateESPAndAimbot()
                                 pcall(function()
                                     if mouse1press and mouse1release then task.spawn(function() mouse1press(); task.wait(0.01); mouse1release() end)
                                     elseif mouse1click then mouse1click()
-                                    else VirtualUser:CaptureController(); VirtualUser:ClickButton1(Vector2.new(Mouse.X, Mouse.Y)) end
+                                    else
+                                        local VirtualUser = Services.VirtualUser
+                                        VirtualUser:CaptureController()
+                                        VirtualUser:ClickButton1(Vector2.new(Mouse.X, Mouse.Y))
+                                    end
                                 end)
                             end
                         end
@@ -503,23 +639,10 @@ local function updateESPAndAimbot()
                         espDrawCol = espColorMapping[S.ESPFriendColor] or espColorMapping.Cyan
                     elseif S.ESPDistanceColor then local pct = math.clamp(dist / 500, 0, 1); espDrawCol = Color3.fromRGB(255 * pct, 255 * (1 - pct), 0) end
 
-                    if not S.ESPPool[p] or not isDrawingValid(S.ESPPool[p].boxOutline) then
-                        if S.ESPPool[p] then
-                            destroyESP(p)
-                        end
-                        S.ESPPool[p] = {
-                            boxOutline = newDrawing("Square"), boxFill = newDrawing("Square"), tracer = newDrawing("Line"),
-                            nameTag = newDrawing("Text"), healthText = newDrawing("Text"), distText = newDrawing("Text"),
-                            healthBarOutline = newDrawing("Square"), healthBarFill = newDrawing("Square"), skeleton = {},
-                            corners = {}, lines3D = {}, losLine = newDrawing("Line"), indicator = newDrawing("Triangle")
-                        }
-                    end
                     local pool = S.ESPPool[p]
-                    if not isDrawingValid(pool.losLine) then
-                        pool.losLine = newDrawing("Line")
-                    end
-                    if not isDrawingValid(pool.indicator) then
-                        pool.indicator = newDrawing("Triangle")
+                    if not pool then
+                        pool = {skeleton = {}, corners = {}, lines3D = {}}
+                        S.ESPPool[p] = pool
                     end
 
                     local box = getBoundingBox(char)
@@ -552,7 +675,7 @@ local function updateESPAndAimbot()
                         local pointB = center + Vector2.new(math.cos(angle + 0.15), -math.sin(angle + 0.15)) * radius
                         local pointC = center + Vector2.new(math.cos(angle - 0.15), -math.sin(angle - 0.15)) * radius
 
-                        if pool.indicator then
+                        if espPart(pool, "indicator", "Triangle", true) then
                             pool.indicator.PointA = pointA
                             pool.indicator.PointB = pointB
                             pool.indicator.PointC = pointC
@@ -578,11 +701,19 @@ local function updateESPAndAimbot()
                             local showTechHex = espAllowed and S.ESPBoxes and isTechHex
                             local showTopBottom = espAllowed and S.ESPBoxes and boxStyle == "Top-Bottom"
 
-                            local outline = pool.boxOutline; outline.Visible = showFull; outline.Position = topLeft; outline.Size = Vector2.new(width, height)
-                            outline.Color = espDrawCol; outline.Thickness = 1.5; outline.Transparency = 1; outline.Filled = false
-
-                            local fill = pool.boxFill; fill.Visible = espAllowed and S.ESPBoxes and (S.ESPTransparency < 0.99) and (showFull or showCorners or showBracket or showTechHex or showTopBottom); fill.Position = topLeft; fill.Size = Vector2.new(width, height)
-                            fill.Color = espDrawCol; fill.Transparency = math.clamp(1 - S.ESPTransparency, 0, 1); fill.Filled = true
+                            local outline = espPart(pool, "boxOutline", "Square", showFull)
+                            if outline then
+                                outline.Position, outline.Size = topLeft, Vector2.new(width, height)
+                                outline.Color, outline.Thickness = espDrawCol, 1.5
+                                outline.Transparency, outline.Filled, outline.Visible = 1, false, true
+                            end
+                            local alpha = math.clamp(1 - (tonumber(S.ESPTransparency) or 0.8), 0, 1)
+                            local fill = espPart(pool, "boxFill", "Square", alpha > 0.01 and (showFull or showCorners or showBracket or showTechHex or showTopBottom))
+                            if fill then
+                                fill.Position, fill.Size = topLeft, Vector2.new(width, height)
+                                fill.Color, fill.Transparency = espDrawCol, alpha
+                                fill.Filled, fill.Visible = true, true
+                            end
 
                             local customFrame = espAllowed and S.ESPBoxes and VH.boxFrames and VH.boxFrames.custom[boxStyle]
                             if customFrame or showCorners or showBracket or showTechHex or showTopBottom then
@@ -592,7 +723,9 @@ local function updateESPAndAimbot()
                                 end
                             end
 
-                            if customFrame then
+                            if #pool.corners < 8 then
+                                for _, line in ipairs(pool.corners) do safeHideDrawing(line) end
+                            elseif customFrame then
                                 VH.boxFrames.draw(boxStyle, topLeft.X, topLeft.Y, width, height, espDrawCol, pool.corners, VH.boxFrames.paintStroke)
                             elseif showCorners then
                                 local len = math.clamp(math.min(width, height) * 0.22, 6, 18)
@@ -724,42 +857,63 @@ local function updateESPAndAimbot()
                                 end
                             end
 
-                            local tracer = pool.tracer; tracer.Visible = espAllowed and S.ESPTracers
-                            local vp = Camera.ViewportSize; local originX, originY = vp.X / 2, vp.Y
-                            if S.TracerOrigin == "Center" then
-                                originY = vp.Y / 2
-                            elseif S.TracerOrigin == "Top" then
-                                originY = 0
-                            elseif S.TracerOrigin == "Mouse" then
-                                local mouseLoc = UserInputService:GetMouseLocation()
-                                originX = mouseLoc.X; originY = mouseLoc.Y
-                            end
-                            tracer.From = Vector2.new(originX, originY); tracer.To = Vector2.new(sp.X, sp.Y); tracer.Color = espDrawCol; tracer.Thickness = 1.5; tracer.Transparency = 0.8
-                            local hpPct = hum.Health / math.max(hum.MaxHealth, 1)
-                            local healthBarOutline = pool.healthBarOutline; healthBarOutline.Visible = espAllowed and S.ESPHealth; healthBarOutline.Position = Vector2.new(topLeft.X - 5, topLeft.Y)
-                            healthBarOutline.Size = Vector2.new(2, height); healthBarOutline.Color = Color3.new(0, 0, 0); healthBarOutline.Thickness = 1; healthBarOutline.Filled = true
-                            local healthBarFill = pool.healthBarFill; healthBarFill.Visible = espAllowed and S.ESPHealth; healthBarFill.Position = Vector2.new(topLeft.X - 4, topLeft.Y + 1)
-                            healthBarFill.Size = Vector2.new(1, (height - 2) * hpPct); healthBarFill.Color = Color3.fromRGB(255 * (1 - hpPct), 255 * hpPct, 0); healthBarFill.Filled = true
-                            local formatMode = S.ESPNameFormat or "Both"
-                            local nameText = p.DisplayName
-                            if formatMode == "Both" or formatMode == "Both (Display & User)" then
-                                if p.DisplayName ~= p.Name then
-                                    nameText = string.format("%s (@%s)", p.DisplayName, p.Name)
-                                else
-                                    nameText = "@" .. p.Name
+                            local tracer = espPart(pool, "tracer", "Line", espAllowed and S.ESPTracers)
+                            if tracer then
+                                local vp = Camera.ViewportSize; local originX, originY = vp.X / 2, vp.Y
+                                if S.TracerOrigin == "Center" then
+                                    originY = vp.Y / 2
+                                elseif S.TracerOrigin == "Top" then
+                                    originY = 0
+                                elseif S.TracerOrigin == "Mouse" then
+                                    local mouseLoc = UserInputService:GetMouseLocation()
+                                    originX = mouseLoc.X; originY = mouseLoc.Y
                                 end
-                            elseif formatMode == "Username Only" then
-                                nameText = "@" .. p.Name
-                            else
-                                nameText = p.DisplayName
+                                tracer.From = Vector2.new(originX, originY); tracer.To = Vector2.new(sp.X, sp.Y); tracer.Color = espDrawCol; tracer.Thickness = 1.5; tracer.Transparency = 0.8
+                                tracer.Visible = true
                             end
-                            local nameTag = pool.nameTag; nameTag.Visible = espAllowed and S.ESPNames; nameTag.Text = nameText; nameTag.Size = 13; nameTag.Font = 2
-                            nameTag.Center = true; nameTag.Outline = true; nameTag.Color = Color3.new(1, 1, 1); nameTag.Position = Vector2.new(topLeft.X + width / 2, topLeft.Y - 16)
-                            local healthText = pool.healthText; healthText.Visible = espAllowed and S.ESPHealth; healthText.Text = string.format("%d HP", math.floor(hum.Health))
-                            healthText.Size = 11; healthText.Font = 3; healthText.Center = true; healthText.Outline = true
-                            healthText.Color = Color3.fromRGB(255 * (1 - hpPct), 255 * hpPct, 0); healthText.Position = Vector2.new(topLeft.X + width / 2, bottomRight.Y + 2)
-                            local distText = pool.distText; distText.Visible = espAllowed and S.ESPDistances; distText.Text = string.format("%d studs", dist); distText.Size = 10; distText.Font = 3
-                            distText.Center = true; distText.Outline = true; distText.Color = Color3.fromRGB(200, 200, 200); distText.Position = Vector2.new(topLeft.X + width / 2, bottomRight.Y + (S.ESPHealth and 15 or 2))
+                            local health = espAllowed and S.ESPHealth
+                            local bar = espPart(pool, "healthBarOutline", "Square", health)
+                            local inner = espPart(pool, "healthBarFill", "Square", health)
+                            local healthText = espPart(pool, "healthText", "Text", health)
+                            if health then
+                                local ratio = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
+                                local color = Color3.fromRGB(255 * (1 - ratio), 255 * ratio, 0)
+                                if bar and inner then
+                                    bar.Position, bar.Size = Vector2.new(topLeft.X - 5, topLeft.Y), Vector2.new(2, height)
+                                    bar.Color, bar.Thickness, bar.Filled = Color3.new(0, 0, 0), 1, true
+                                    inner.Position = Vector2.new(topLeft.X - 4, topLeft.Y + 1)
+                                    inner.Size = Vector2.new(1, math.max(0, height - 2) * ratio)
+                                    inner.Color, inner.Filled = color, true
+                                    bar.Visible, inner.Visible = true, true
+                                end
+                                if healthText then
+                                    local ok, err = pcall(setESPText, healthText, string.format("%d HP", math.floor(hum.Health)), 11, color, Vector2.new(topLeft.X + width / 2, bottomRight.Y + 2))
+                                    if not ok then safeHideDrawing(healthText); reportESPError(err) end
+                                end
+                            end
+                            local nameTag = espPart(pool, "nameTag", "Text", espAllowed and S.ESPNames)
+                            if nameTag then
+                                local formatMode = S.ESPNameFormat or "Both"
+                                local nameText = p.DisplayName
+                                if formatMode == "Both" or formatMode == "Both (Display & User)" then
+                                    if p.DisplayName ~= p.Name then
+                                        nameText = string.format("%s (@%s)", p.DisplayName, p.Name)
+                                    else
+                                        nameText = "@" .. p.Name
+                                    end
+                                elseif formatMode == "Username Only" then
+                                    nameText = "@" .. p.Name
+                                else
+                                    nameText = p.DisplayName
+                                end
+                                local ok, err = pcall(setESPText, nameTag, nameText, 13, Color3.new(1, 1, 1), Vector2.new(topLeft.X + width / 2, topLeft.Y - 16))
+                                if not ok then safeHideDrawing(nameTag); reportESPError(err) end
+                            end
+                            local distText = espPart(pool, "distText", "Text", espAllowed and S.ESPDistances)
+                            if distText then
+                                local ok, err = pcall(setESPText, distText, string.format("%d studs", dist), 10, Color3.fromRGB(200, 200, 200), Vector2.new(topLeft.X + width / 2, bottomRight.Y + (health and 15 or 2)))
+                                if not ok then safeHideDrawing(distText); reportESPError(err) end
+                            end
                             if S.SkeletonESP and espAllowed then
                                 local useBones = char:FindFirstChild("UpperTorso") and bonesR15 or bonesR6
                                 if not pool.skeleton then pool.skeleton = {} end
@@ -797,8 +951,8 @@ local function updateESPAndAimbot()
                                 end
                             end
 
-                            local losLine = pool.losLine
-                            if losAllowed then
+                            local losLine = espPart(pool, "losLine", "Line", losAllowed)
+                            if losLine then
                                 local head = char:FindFirstChild("Head") or hrp
                                 local startPos = head.Position
                                 local endPos = startPos + (head.CFrame.LookVector * (S.LineOfSightLength or 30))
@@ -816,8 +970,6 @@ local function updateESPAndAimbot()
                                 else
                                     losLine.Visible = false
                                 end
-                            else
-                                losLine.Visible = false
                             end
                         else
                             hideESP(p)
@@ -828,6 +980,7 @@ local function updateESPAndAimbot()
                 end
             end)
             if not success then
+                reportESPError(err)
                 hideESP(p)
             end
         end
@@ -850,16 +1003,7 @@ local function updateESPAndAimbot()
     end
 end
 pcall(function() RunService:UnbindFromRenderStep("VoidESPUpdate") end)
-local renderStepBound = false
-function State.syncRenderStep(active)
-    if active and not renderStepBound then
-        renderStepBound = true
-        RunService:BindToRenderStep("VoidESPUpdate", Enum.RenderPriority.Camera.Value + 1, updateESPAndAimbot)
-    elseif not active and renderStepBound then
-        renderStepBound = false
-        pcall(function() RunService:UnbindFromRenderStep("VoidESPUpdate") end)
-    end
-end
+RunService:BindToRenderStep("VoidESPUpdate", Enum.RenderPriority.Camera.Value + 1, updateESPAndAimbot)
 
 local updateCoordinates = VH.HUDStats.start()
 
@@ -869,13 +1013,13 @@ local lastFireTouchTime = 0
 function State.releaseWallRun()
     local hum = State.wallHum
     State.wasWallRunning, State.wallHum = false, nil
-    if hum and hum.Parent and hum.PlatformStand and not S.Fly and not S.FlyBypass and not S.AirSwim and not S.HeadSitActive then
+    if hum and hum.Parent and hum.PlatformStand then
         hum.PlatformStand = State.wallPrevious
     end
 end
 Utils.registerCleanup("WallRun", State.releaseWallRun)
 
-State.changedAnchors = {}
+State.changedAnchors = setmetatable({}, {__mode = "k"})
 function State.releaseAnchors()
     for part in pairs(State.changedAnchors) do
         if State.anchorCharacter and part:IsDescendantOf(State.anchorCharacter) then part.Anchored = true end
@@ -902,7 +1046,7 @@ end
 
 local function startAutoInteractCache()
     stopAutoInteractCache()
-    autoInteractPrompts = {}
+    autoInteractPrompts = setmetatable({}, { __mode = "k" })
     autoInteractActive = true
     local myToken = autoInteractToken
     if Workspace then
@@ -968,13 +1112,11 @@ local lastSpectateUpdate, lastSpectateTarget = 0, nil
 local hadFlyState = false
 table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
     if not State.uiRunning then return end
-    if S.ESPNames or S.OverheadInfo then
-        pcall(function()
-            if Utils and Utils.syncRobloxNametagVisibility then
-                pcall(Utils.syncRobloxNametagVisibility)
-            end
-        end)
-    end
+    pcall(function()
+        if Utils and Utils.syncRobloxNametagVisibility then
+            pcall(Utils.syncRobloxNametagVisibility)
+        end
+    end)
 
     local myChar = getChar(); local myHRP = getHRP(); local myHum = getHum()
 
@@ -1011,6 +1153,7 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
         hadFlyState = true
     end
     if S.FlyBypass and (S.FlyBypassVersion == "V1") and myHum and myHRP then
+        if State.rememberFlightStand then State.rememberFlightStand(myHum) end
         myHum.PlatformStand = true
         pcall(function()
             myHRP.AssemblyLinearVelocity = Vector3.zero
@@ -1066,6 +1209,7 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
     pcall(function()
         if State.wallHum and State.wallHum ~= myHum then State.releaseWallRun() end
         if S.WallRun and myChar and myHRP and myHum and not S.Fly and not S.FlyBypass
+            and not State.wasClimbing and (not myHum.PlatformStand or State.wallHum == myHum)
             and not State.isBindingKey and not UserInputService:GetFocusedTextBox() then
             local flatMove = Vector3.new(myHum.MoveDirection.X, 0, myHum.MoveDirection.Z)
             local stickForward = (flatMove.Magnitude > 0.15) and (myHRP.CFrame.LookVector:Dot(flatMove.Unit) > 0.20)
@@ -1103,75 +1247,19 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
                     Utils.updateSprint(myHum)
                 else
                     if State.sprintApplied then Utils.releaseSprint() end
-                    if S.ForceWalkSpeed then myHum.WalkSpeed = S.WalkSpeed end
+                    if S.ForceWalkSpeed then Utils.applyWalkSpeed(myHum) end
                 end
             end
-            if S.ForceJumpPower then myHum.UseJumpPower = true; myHum.JumpPower = S.JumpPower end
+            if S.ForceJumpPower then Utils.applyJumpPower(myHum) end
         end
     end)
 
-    pcall(function()
-        if S.BHop and myHRP and myHum then
-            if bhopRoot ~= myHRP then
-                resetBHopSurface()
-                bhopRoot = myHRP
-                bhopOrigProps = myHRP.CustomPhysicalProperties
-                local props = bhopOrigProps or myHRP.CurrentPhysicalProperties
-                bhopSlipProps = PhysicalProperties.new(props.Density, bhopLowFriction, props.Elasticity, 100, props.ElasticityWeight)
-            end
-            local horizVel = myHRP.Velocity * Vector3.new(1, 0, 1)
-            local hzSpeedNow = horizVel.Magnitude
-
-            if hzSpeedNow < bhopLastHzSpeed * 0.5 and bhopLastHzSpeed > bhopBaseSpeed * 1.5 then
-                bhopCurrSpeed = bhopBaseSpeed
-                myHum.WalkSpeed = bhopBaseSpeed
-                bhopSliding = false
-                myHRP.CustomPhysicalProperties = bhopOrigProps
-            end
-            bhopLastHzSpeed = hzSpeedNow
-
-            if S.BHopAutoStrafe and myHum.FloorMaterial == Enum.Material.Air and myHum.MoveDirection.Magnitude > 0 then
-                local airAccel = 20
-                local wishDir = myHum.MoveDirection.Unit
-                local projSpeed = horizVel:Dot(wishDir)
-                local addSpeed = airAccel - projSpeed
-                if addSpeed > 0 then
-                    local accelSpeed = math.min(addSpeed, airAccel * dt)
-                    horizVel = horizVel + wishDir * accelSpeed
-                end
-                myHRP.Velocity = Vector3.new(horizVel.X, myHRP.Velocity.Y, horizVel.Z)
-            end
-
-            if myHum.MoveDirection.Magnitude > 0 then
-                bhopLastDir = myHum.MoveDirection.Unit
-                bhopSliding = false
-                myHRP.CustomPhysicalProperties = bhopOrigProps
-            elseif myHum.MoveDirection.Magnitude == 0 and bhopCurrSpeed > bhopBaseSpeed then
-                if not bhopSliding then
-                    bhopSliding = true
-                    myHRP.CustomPhysicalProperties = bhopSlipProps
-                    myHRP.Velocity = Vector3.new(bhopLastDir.X * bhopCurrSpeed, myHRP.Velocity.Y, bhopLastDir.Z * bhopCurrSpeed)
-                end
-
-                bhopCurrSpeed = math.max(bhopBaseSpeed, bhopCurrSpeed - bhopDecelRate * dt)
-                myHum.WalkSpeed = bhopCurrSpeed
-
-                local velHz = myHRP.Velocity * Vector3.new(1, 0, 1)
-                if velHz.Magnitude > bhopBaseSpeed then
-                    myHRP.Velocity = Vector3.new(bhopLastDir.X * bhopCurrSpeed, myHRP.Velocity.Y, bhopLastDir.Z * bhopCurrSpeed)
-                else
-                    bhopSliding = false
-                    myHRP.CustomPhysicalProperties = bhopOrigProps
-                    myHum.WalkSpeed = bhopBaseSpeed
-                    bhopCurrSpeed = bhopBaseSpeed
-                end
-            else
-                myHum.WalkSpeed = bhopCurrSpeed
-            end
-        else
-            if bhopRoot then resetBHopSurface() end
-        end
-    end)
+    if S.BHop and myHRP and myHum then
+        pcall(updateBHop, myHRP, myHum, dt)
+    elseif bhopRoot or (not S.BHop and bhopJumpConn) then
+        if not S.BHop then State.syncJumpListener() end
+        resetBHopSurface()
+    end
 
     pcall(function()
         if S.AirWalk then
@@ -1549,7 +1637,7 @@ do
 end
 
 local wasNoclipping = false
-local noclipOrigCanCollide = {}
+local noclipOrigCanCollide = setmetatable({}, {__mode = "k"})
 local function releaseCollisions()
     for part, original in pairs(noclipOrigCanCollide) do
         if part.Parent and not part.CanCollide then part.CanCollide = original end
@@ -1560,36 +1648,43 @@ end
 Utils.registerCleanup("NoclipCollision", releaseCollisions)
 local lastNoclipChar = nil
 
+local function needsNoclip()
+    local menuNoclip = (S.NoClip == true) and not S.DriftActive
+    local isFlingActive = (S.WalkFling == true or S.FlingActive == true or S.FlingAllActive == true)
+    local flingNoclip = isFlingActive and (S.FlingNoclip ~= false) and not S.DriftActive
+    return menuNoclip or flingNoclip or State.activeTeleportTween ~= nil
+end
+
+function State.releaseNoclipIfIdle()
+    if needsNoclip() or S.HeadSitActive or
+        (S.FlyBypass and S.FlyBypassVersion ~= "V1" and S.FlyBypassAutoNoclip ~= false) then return end
+    releaseCollisions()
+    lastNoclipChar = nil
+end
+
 table.insert(S.Connections, RunService.Stepped:Connect(function()
     if not State.uiRunning then return end
+    if not needsNoclip() then
+        if wasNoclipping then State.releaseNoclipIfIdle() end
+        return
+    end
     local char = getChar()
     if char ~= lastNoclipChar then
         releaseCollisions()
         lastNoclipChar = char
     end
 
-    local menuNoclip = (S.NoClip == true) and not S.DriftActive
-    local isFlingActive = (S.WalkFling == true or S.FlingActive == true or S.FlingAllActive == true)
-    local flingNoclip = isFlingActive and (S.FlingNoclip ~= false) and not S.DriftActive
-    local isNoclipping = menuNoclip or flingNoclip or State.activeTeleportTween ~= nil
-
-    if isNoclipping then
-        if char then
-            for _, p in ipairs(char:GetDescendants()) do
-                if p:IsA("BasePart") then
-                    if noclipOrigCanCollide[p] == nil then
-                        noclipOrigCanCollide[p] = p.CanCollide
-                    end
-                    p.CanCollide = false
+    if char then
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") then
+                if noclipOrigCanCollide[p] == nil then
+                    noclipOrigCanCollide[p] = p.CanCollide
                 end
+                p.CanCollide = false
             end
         end
-        wasNoclipping = true
-    elseif wasNoclipping then
-        local otherNoclipHolding = (S.FlyBypass and S.FlyBypassVersion ~= "V1" and S.FlyBypassAutoNoclip ~= false)
-            or S.HeadSitActive
-        if not otherNoclipHolding then releaseCollisions() end
     end
+    wasNoclipping = true
 end))
 
 local function toggleUIVisibility()
@@ -1849,37 +1944,47 @@ table.insert(S.Connections, UserInputService.InputBegan:Connect(function(inp, gp
     elseif S.FlyKey and S.FlyKey ~= Enum.KeyCode.Unknown and k == S.FlyKey then
         handledByKey = true
         if not isModDisabled("Fly Mode", "Fly") then
-            S.Fly = not S.Fly; if S.Fly then flyOn() else flyOff() end; notify("Fly Mode " .. (S.Fly and "ON" or "OFF"), Color3.fromRGB(218, 170, 42)); local mod = moduleButtons["Fly Mode"]; if mod then mod.SetActive(S.Fly) end
+            local mod = moduleButtons["Fly Mode"]
+            if mod and mod.SetActive then
+                mod.SetActive(not S.Fly, true)
+                notify("Fly Mode " .. (S.Fly and "ON" or "OFF"), Color3.fromRGB(218, 170, 42))
+            end
         end
     elseif S.NoClipKey and S.NoClipKey ~= Enum.KeyCode.Unknown and k == S.NoClipKey then
         handledByKey = true
         if not isModDisabled("Noclip", "NoClip") then
-            if not S.NoClip and S.DriftActive then
-                local driftMod = moduleButtons["Drift"]
-                if driftMod and driftMod.SetActive and driftMod.IsActive and driftMod.IsActive() then
-                    driftMod.SetActive(false)
-                else
-                    S.DriftActive = false
-                end
+            local mod = moduleButtons["Noclip"]
+            if mod and mod.SetActive then
+                mod.SetActive(not S.NoClip, true)
+                notify("Noclip " .. (S.NoClip and "ON" or "OFF"), Color3.fromRGB(218, 170, 42))
             end
-            S.NoClip = not S.NoClip; notify("NoClip " .. (S.NoClip and "ON" or "OFF"), Color3.fromRGB(218, 170, 42)); local mod = moduleButtons["Noclip"]; if mod then mod.SetActive(S.NoClip) end
         end
     elseif S.BHopKey and S.BHopKey ~= Enum.KeyCode.Unknown and k == S.BHopKey then
         handledByKey = true
         if not isModDisabled("Auto Bunnyhop", "Bunnyhop") then
-            S.BHop = not S.BHop; notify("Bunnyhop " .. (S.BHop and "ON" or "OFF"), Color3.fromRGB(218, 170, 42)); local mod = moduleButtons["Auto Bunnyhop"]; if mod then mod.SetActive(S.BHop) end
+            local mod = moduleButtons["Auto Bunnyhop"]
+            if mod and mod.SetActive then
+                mod.SetActive(not S.BHop, true)
+                notify("Bunnyhop " .. (S.BHop and "ON" or "OFF"), Color3.fromRGB(218, 170, 42))
+            end
         end
     elseif S.InfJumpKey and S.InfJumpKey ~= Enum.KeyCode.Unknown and k == S.InfJumpKey then
         handledByKey = true
         if not isModDisabled("Infinite Jump") then
-            S.InfJump = not S.InfJump; notify("Infinite Jump " .. (S.InfJump and "ON" or "OFF"), Color3.fromRGB(218, 170, 42)); local mod = moduleButtons["Infinite Jump"]; if mod then mod.SetActive(S.InfJump) end
+            local mod = moduleButtons["Infinite Jump"]
+            if mod and mod.SetActive then
+                mod.SetActive(not S.InfJump, true)
+                notify("Infinite Jump " .. (S.InfJump and "ON" or "OFF"), Color3.fromRGB(218, 170, 42))
+            end
         end
     elseif S.JumpStrengthKey and S.JumpStrengthKey ~= Enum.KeyCode.Unknown and k == S.JumpStrengthKey then
         handledByKey = true
         if not isModDisabled("Jump Power") then
-            S.ForceJumpPower = not S.ForceJumpPower; local hum = getHum()
-            if hum then if S.ForceJumpPower then hum.UseJumpPower = true; hum.JumpPower = S.JumpPower else hum.UseJumpPower = State.gameDefaultUseJumpPower ~= false; hum.JumpPower = State.gameDefaultJumpPower or 50 end end
-            notify("Jump Power " .. (S.ForceJumpPower and "ON" or "OFF"), Color3.fromRGB(218, 170, 42)); local mod = moduleButtons["Jump Power"]; if mod then mod.SetActive(S.ForceJumpPower) end; saveConfig()
+            local mod = moduleButtons["Jump Power"]
+            if mod and mod.SetActive then
+                mod.SetActive(not S.ForceJumpPower, true)
+                notify("Jump Power " .. (S.ForceJumpPower and "ON" or "OFF"), Color3.fromRGB(218, 170, 42))
+            end
         end
     elseif S.GhostKey and S.GhostKey ~= Enum.KeyCode.Unknown and k == S.GhostKey then
         handledByKey = true
@@ -2031,13 +2136,16 @@ table.insert(S.Connections, UserInputService.JumpRequest:Connect(function()
     if S.AirWalk and S.AirWalkPlat then S.AirWalkPlat:Destroy(); S.AirWalkPlat = nil end
 end))
 
-local bhopJumpConn
 local function disconnectJump()
     if bhopJumpConn then bhopJumpConn:Disconnect(); bhopJumpConn = nil end
 end
 Utils.registerCleanup("LocalJumpListener", disconnectJump)
 table.insert(S.Connections, LP.CharacterRemoving:Connect(function()
     disconnectJump()
+    if State.cancelAutoWalk then State.cancelAutoWalk() end
+    Utils.releaseWalkSpeed()
+    Utils.releaseJumpPower()
+    resetBHopSurface()
     State.mobileSprintHold = false
     if Utils.endSprintHold then Utils.endSprintHold() end
     if Utils.cancelSpectateTeleport then Utils.cancelSpectateTeleport() end
@@ -2055,16 +2163,18 @@ function State.syncJumpListener(char, hum)
     char = char or LP.Character
     hum = hum or (char and char:FindFirstChildOfClass("Humanoid"))
     if not hum or char ~= LP.Character then return end
-    bhopJumpConn = hum.Jumping:Connect(function()
-        if not S.BHop or not State.uiRunning or char ~= LP.Character then return end
+    local connection
+    connection = hum.Jumping:Connect(function(active)
+        if not active or connection ~= bhopJumpConn or not S.BHop or not State.uiRunning or char ~= LP.Character then return end
+        local curHrp = getHRP()
+        if not curHrp or hum ~= getHum() then return end
+        bindBHopRoot(curHrp, hum)
         local chosenBoost = bhopWeightedJumpBoosts[math.random(1, #bhopWeightedJumpBoosts)]
         bhopCurrSpeed = math.min(bhopCurrSpeed + chosenBoost, bhopSpeedCap)
-        hum.WalkSpeed = bhopCurrSpeed
+        applyBHopSpeed(bhopCurrSpeed)
+        if bhopSliding then curHrp.CustomPhysicalProperties = bhopOrigProps end
         bhopSliding = false
-        local curHrp = getHRP()
-        if curHrp and curHrp == bhopRoot then
-            curHrp.CustomPhysicalProperties = bhopOrigProps
-            if not S.BHopAutoStrafe then return end
+        if S.BHopAutoStrafe then
             local airAccel = 25
             local horizVel = curHrp.Velocity * Vector3.new(1, 0, 1)
             if hum.MoveDirection.Magnitude > 0 then
@@ -2079,6 +2189,7 @@ function State.syncJumpListener(char, hum)
             end
         end
     end)
+    bhopJumpConn = connection
 end
 
 local function onCharSpawn(char)
@@ -2102,13 +2213,8 @@ local function onCharSpawn(char)
         local gDefJumpPower = State.gameDefaultJumpPower or hum.JumpPower or 50
         local gDefUseJumpPower = State.gameDefaultUseJumpPower
         if gDefUseJumpPower == nil then gDefUseJumpPower = hum.UseJumpPower end
-        if S.ForceJumpPower then
-            hum.UseJumpPower = true
-            hum.JumpPower = S.JumpPower
-        end
-        if S.ForceWalkSpeed then
-            hum.WalkSpeed = S.WalkSpeed
-        end
+        if S.ForceJumpPower then Utils.applyJumpPower(hum) end
+        if S.ForceWalkSpeed then Utils.applyWalkSpeed(hum) end
 
         State.syncJumpListener(char, hum)
     end
@@ -2228,7 +2334,12 @@ do
         if not State.uiRunning or not S.AntiAFK then stop(); return end
         if idle then return end
         idle = LP.Idled:Connect(function()
-            if State.uiRunning and S.AntiAFK then pcall(function() local vu = Services.VirtualUser; if vu then vu:CaptureController(); vu:ClickButton2(Vector2.new()) end end) end
+            if not State.uiRunning or not S.AntiAFK then return end
+            pcall(function()
+                local VirtualUser = Services.VirtualUser
+                VirtualUser:CaptureController()
+                VirtualUser:ClickButton2(Vector2.new())
+            end)
         end)
     end
     Utils.registerCleanup("IdleListener", stop)
