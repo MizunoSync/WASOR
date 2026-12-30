@@ -10,7 +10,7 @@ local LocalPlayer = Players.LocalPlayer
 local FILE_NAME = "saved_outfit_data.json"
 local MAP_LINK = "https://www.roblox.com/games/12104187655/Untitled-Catalog-Avatar-Creator"
 
-local VH = _G.VoidHub or (getgenv and getgenv().VoidHub) or (shared and shared.VoidHub)
+local VH = _G.WASOR or (getgenv and getgenv().WASOR) or (shared and shared.WASOR)
 local OUI = {
 	running = true,
 	targets = {},
@@ -114,7 +114,7 @@ end
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "WASOR_OutfitAtelierHUD"
 ScreenGui.ResetOnSpawn = false
-local overlay = _G.WASOR_ScreenGui or guiParent:FindFirstChild("MeteorRobloxGUI")
+local overlay = _G.WASOR_ScreenGui or guiParent:FindFirstChild("WASOR_UI") or guiParent:FindFirstChild("MeteorRobloxGUI")
 if overlay and overlay:IsA("ScreenGui") then
     ScreenGui.DisplayOrder = math.min(2147483647, overlay.DisplayOrder + 1)
 end
@@ -145,7 +145,7 @@ function OUI.getCarbonAsset()
 	return nil
 end
 
-OUI.outlineLabels = setmetatable({}, { __mode = "k" })
+OUI.outlineLabels = {}
 function OUI.refreshOutlines(settings)
     local mode = (settings and settings.UITextOutlineMode) or "Black Outline"
     if mode == OUI.lastOutline and mode ~= "Match Theme" and mode ~= "Match Menu Theme" then return end
@@ -178,6 +178,8 @@ end
 
 if Theme.isModern then
 	ScreenGui.DescendantAdded:Connect(OUI.applyOutline)
+	ScreenGui.DescendantRemoving:Connect(function(obj) OUI.outlineLabels[obj] = nil end)
+	ScreenGui.Destroying:Connect(function() table.clear(OUI.outlineLabels) end)
 end
 
 local MainFrame = Instance.new("Frame")

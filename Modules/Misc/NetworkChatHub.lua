@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local State, UI = VH.State, VH.UI
 local S = State.S
 if State.networkPaused then
@@ -114,7 +114,12 @@ local function renew(force)
     if not ok then return nil,"Session storage unavailable" end
     return value,reason,code
 end
+local retryJob
+local function cancelRetry()
+    if retryJob then pcall(task.cancel, retryJob); retryJob = nil end
+end
 local function stop()
+    cancelRetry()
     if _G.ChatHub_Cleanup then pcall(_G.ChatHub_Cleanup) end
     if VH.clearNetworkTags then VH.clearNetworkTags() end
     if UI.setChatStatus then UI.setChatStatus("Offline") end
@@ -153,6 +158,7 @@ function VH.syncChatSession(reload)
         if VH.refreshChatRoster and S.NetworkTags then VH.refreshChatRoster() end
         return
     end
+    cancelRetry()
     loading = true
     if UI.setChatStatus then UI.setChatStatus("Connecting") end
     task.spawn(function()
@@ -163,7 +169,8 @@ function VH.syncChatSession(reload)
             if retryAt and code~=401 then
                 if UI.setChatStatus then UI.setChatStatus("Reconnecting") end
                 local ticket=retryAt
-                task.delay(math.max(1,ticket-os.clock()+0.2),function()
+                retryJob = task.delay(math.max(1,ticket-os.clock()+0.2),function()
+                    retryJob = nil
                     if enabled() and ticket==retryAt then VH.syncChatSession() end
                 end)
             else failed(reason) end
@@ -201,6 +208,20 @@ VH.Utils.registerCleanup("ChatHubV6", function()
 end)
 
 UI.registerModule("Misc", "Network Chat Hub", 720, 50, true, S.NetworkChat, function(v)
+    if v and (S.EulaAccepted ~= true or S.ChatNameConsent ~= true) then
+        S.NetworkChat = false
+        local mod = UI.moduleButtons["Network Chat Hub"]
+        if mod and mod.SyncActive then mod.SyncActive(false) end
+        if UI.openNetworkTerms then
+            UI.openNetworkTerms(function()
+                local m = UI.moduleButtons["Network Chat Hub"]
+                if m and m.SetActive then m.SetActive(true, true) end
+            end)
+        else
+            failed("Accept the WASOR network terms first")
+        end
+        return
+    end
     S.NetworkChat = v
     VH.syncChatSession()
     synced()

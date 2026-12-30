@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local Services = VH.Services
 local State = VH.State
 local S = State.S
@@ -384,7 +384,7 @@ local function ensureMiniHUD()
     if not S.SkyPushActive or not S.SkyPushShowHUD then return end
 
     local parentGui = nil
-    pcall(function() parentGui = (gethui and gethui()) or (get_hidden_gui and get_hidden_gui()) or Services.CoreGui end)
+    pcall(function() parentGui = ((gethui and gethui()) or (get_hidden_gui and get_hidden_gui())) end)
     if not parentGui and LP then parentGui = LP:FindFirstChild("PlayerGui") end
     if not parentGui then return end
 
@@ -682,8 +682,25 @@ end, function(drawer)
             end
         end
     end
-    table.insert(S.Connections, Players.PlayerAdded:Connect(syncPlayerDropdown))
-    table.insert(S.Connections, Players.PlayerRemoving:Connect(function() task.defer(syncPlayerDropdown) end))
+    local added, removed, pending
+    local function queueRefresh()
+        if not added or pending then return end
+        pending = task.defer(function()
+            pending = nil
+            if added and State.uiRunning then syncPlayerDropdown() end
+        end)
+    end
+    UI.watchPanelVisibility(drawer, function(open)
+        if open then
+            added = Players.PlayerAdded:Connect(queueRefresh)
+            removed = Players.PlayerRemoving:Connect(queueRefresh)
+            syncPlayerDropdown()
+        else
+            if added then added:Disconnect(); added = nil end
+            if removed then removed:Disconnect(); removed = nil end
+            if pending then task.cancel(pending); pending = nil end
+        end
+    end)
     UI.addSectionHeader(drawer, "Actions")
     addButtonOption(drawer, "Lift once", function()
         if not S.SkyPushActive then

@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local State = VH.State
 
 local I18n = {}
@@ -43,10 +43,10 @@ local RAW_DICTIONARY = {
     ["UI Animations: Disabled"] = { PT = "Animações: Desativadas", ES = "Animaciones: Desactivadas", RU = "Анимации: Выкл", IT = "Animazioni: Spente", JA = "アニメーション: 無効", KO = "애니메이션: 꺼짐", ZH = "动画已禁用", FR = "Animations: Désactivées", DE = "Animationen: Aus" },
     ["Hide Mode Disabled"] = { PT = "Modo Ocultar desativado", ES = "Modo Ocultar desactivado", RU = "Режим скрытия выкл", IT = "Modalità nascondi spenta", JA = "非表示モード無効", KO = "숨김 모드 끔", ZH = "隐藏模式已关", FR = "Masquage désactivé", DE = "Ausblenden aus" },
 
-    ["WASOR v5.5  •  Select Language"] = {
-        PT = "WASOR v5.5  •  Escolher Idioma", ES = "WASOR v5.5  •  Elegir Idioma", RU = "WASOR v5.5  •  Выбор языка",
-        IT = "WASOR v5.5  •  Seleziona Lingua", JA = "WASOR v5.5  •  言語を選択", KO = "WASOR v5.5  •  언어 선택",
-        ZH = "WASOR v5.5  •  选择语言", FR = "WASOR v5.5  •  Langue", DE = "WASOR v5.5  •  Sprache"
+    ["WASOR v5.6  •  Select Language"] = {
+        PT = "WASOR v5.6  •  Escolher Idioma", ES = "WASOR v5.6  •  Elegir Idioma", RU = "WASOR v5.6  •  Выбор языка",
+        IT = "WASOR v5.6  •  Seleziona Lingua", JA = "WASOR v5.6  •  言語を選択", KO = "WASOR v5.6  •  언어 선택",
+        ZH = "WASOR v5.6  •  选择语言", FR = "WASOR v5.6  •  Langue", DE = "WASOR v5.6  •  Sprache"
     },
     ["Choose your interface language (changeable anytime in Quick Guide or Settings):"] = {
         PT = "Escolha o idioma da interface (altere quando quiser no Guia ou em Configurações):",
@@ -82,10 +82,10 @@ local RAW_DICTIONARY = {
     ["Continue  >"] = { PT = "Continuar  >", ES = "Continuar  >", RU = "Далее  >", IT = "Continua  >", JA = "続ける  >", KO = "계속  >", ZH = "继续  >", FR = "Continuer  >", DE = "Weiter  >" },
     ["Interface Language"] = { PT = "Idioma da UI", ES = "Idioma de la UI", RU = "Язык интерфейса", IT = "Lingua UI", JA = "UI言語", KO = "UI 언어", ZH = "界面语言", FR = "Langue UI", DE = "UI-Sprache" },
     ["Language Selector"] = { PT = "Selecionar Idioma", ES = "Selector de Idioma", RU = "Выбор языка", IT = "Seleziona Lingua", JA = "言語選択", KO = "언어 선택", ZH = "语言选择", FR = "Langue", DE = "Sprache" },
-    ["WASOR v5.5  •  Terms & Setup"] = {
-        PT = "WASOR v5.5  •  Termos e Início", ES = "WASOR v5.5  •  Términos e Inicio", RU = "WASOR v5.5  •  Условия",
-        IT = "WASOR v5.5  •  Termini", JA = "WASOR v5.5  •  利用規約", KO = "WASOR v5.5  •  약관 및 설정",
-        ZH = "WASOR v5.5  •  条款与设置", FR = "WASOR v5.5  •  Conditions", DE = "WASOR v5.5  •  Bedingungen"
+    ["WASOR v5.6  •  Terms & Setup"] = {
+        PT = "WASOR v5.6  •  Termos e Início", ES = "WASOR v5.6  •  Términos e Inicio", RU = "WASOR v5.6  •  Условия",
+        IT = "WASOR v5.6  •  Termini", JA = "WASOR v5.6  •  利用規約", KO = "WASOR v5.6  •  약관 및 설정",
+        ZH = "WASOR v5.6  •  条款与设置", FR = "WASOR v5.6  •  Conditions", DE = "WASOR v5.6  •  Bedingungen"
     },
     ["This script may trigger anti-cheat bans in strict games due to client modifications. Use at your own discretion — your decision is saved after continuing.\n\nBy clicking Agree, you connect to WASOR's Supabase network service for client detection, synced chat, and live remote features. If you prefer an offline build, you can fork this open-source, unobfuscated repository and remove those services."] = {
         PT = "Este script pode causar banimento em jogos com anti-cheat rigoroso. Use por sua conta e risco — sua escolha fica salva ao continuar.\n\nAo aceitar, você se conecta ao serviço Supabase do WASOR para detecção de clientes e chat sincronizado.",
@@ -100,10 +100,10 @@ local RAW_DICTIONARY = {
     },
     ["Agree & Continue"] = { PT = "Aceitar e Continuar", ES = "Aceptar y Continuar", RU = "Принять", IT = "Accetta e Continua", JA = "同意して続ける", KO = "동의 및 계속", ZH = "同意并继续", FR = "Accepter", DE = "Akzeptieren" },
     ["Decline & Exit"]   = { PT = "Recusar e Sair", ES = "Rechazar y Salir", RU = "Выйти", IT = "Rifiuta ed Esci", JA = "終了", KO = "거절 및 종료", ZH = "拒绝并退出", FR = "Refuser", DE = "Ablehnen" },
-    ["WASOR v5.5  •  UI Style & Transparency"] = {
-        PT = "WASOR v5.5  •  Estilo e Transparência", ES = "WASOR v5.5  •  Estilo y Transparencia", RU = "WASOR v5.5  •  Стиль и прозрачность",
-        IT = "WASOR v5.5  •  Stile e Trasparenza", JA = "WASOR v5.5  •  スタイル設定", KO = "WASOR v5.5  •  스타일 및 투명도",
-        ZH = "WASOR v5.5  •  界面风格", FR = "WASOR v5.5  •  Style UI", DE = "WASOR v5.5  •  UI-Stil"
+    ["WASOR v5.6  •  UI Style & Transparency"] = {
+        PT = "WASOR v5.6  •  Estilo e Transparência", ES = "WASOR v5.6  •  Estilo y Transparencia", RU = "WASOR v5.6  •  Стиль и прозрачность",
+        IT = "WASOR v5.6  •  Stile e Trasparenza", JA = "WASOR v5.6  •  スタイル設定", KO = "WASOR v5.6  •  스타일 및 투명도",
+        ZH = "WASOR v5.6  •  界面风格", FR = "WASOR v5.6  •  Style UI", DE = "WASOR v5.6  •  UI-Stil"
     },
     ["Choose your preferred panel style (changeable anytime in Settings -> UI):"] = {
         PT = "Escolha o estilo dos painéis (altere quando quiser em Configurações → Aparência UI):",
@@ -145,7 +145,7 @@ local RAW_DICTIONARY = {
     ["SELECTED"] = { PT = "ATIVO", ES = "ELEGIDO", RU = "ВЫБРАНО", IT = "SCELTO", JA = "選択中", KO = "선택됨", ZH = "已选", FR = "CHOISI", DE = "AKTIV" },
     ["Confirm Style & Continue  >"] = { PT = "Confirmar e Continuar  >", ES = "Confirmar y Continuar  >", RU = "Подтвердить  >", IT = "Conferma Stile  >", JA = "確定して続行  >", KO = "확인 및 계속  >", ZH = "确认并继续  >", FR = "Confirmer  >", DE = "Bestätigen & Weiter  >" },
 
-    ["Client Settings - WASOR v5.5"] = { PT = "Configurações - WASOR v5.5", ES = "Ajustes - WASOR v5.5", RU = "Настройки - WASOR v5.5", IT = "Impostazioni - WASOR v5.5", JA = "設定 - WASOR v5.5", KO = "설정 - WASOR v5.5", ZH = "客户端设置 - WASOR v5.5", FR = "Paramètres - WASOR v5.5", DE = "Einstellungen - WASOR v5.5" },
+    ["Client Settings - WASOR v5.6"] = { PT = "Configurações - WASOR v5.6", ES = "Ajustes - WASOR v5.6", RU = "Настройки - WASOR v5.6", IT = "Impostazioni - WASOR v5.6", JA = "設定 - WASOR v5.6", KO = "설정 - WASOR v5.6", ZH = "客户端设置 - WASOR v5.6", FR = "Paramètres - WASOR v5.6", DE = "Einstellungen - WASOR v5.6" },
     ["Network Chat & Server Users"] = { PT = "Chat de Rede e Jogadores", ES = "Chat de Red y Jugadores", RU = "Сетевой чат и игроки", IT = "Chat di Rete e Utenti", JA = "ネットチャット & ユーザー", KO = "네트워크 채팅 및 유저", ZH = "网络聊天与用户", FR = "Chat Réseau & Joueurs", DE = "Netzwerk-Chat & Spieler" },
     ["Keybind Manager"] = { PT = "Gerenciador de Teclas", ES = "Gestor de Atajos", RU = "Менеджер биндов", IT = "Gestore Tasti", JA = "キー設定", KO = "단축키 관리", ZH = "快捷键管理", FR = "Raccourcis Clavier", DE = "Tastenbelegung" },
 
@@ -252,11 +252,11 @@ local RAW_DICTIONARY = {
     ["Reset All Settings to Default"] = { PT = "Resetar Tudo", ES = "Reiniciar Todo", RU = "Сбросить всё", IT = "Ripristina Tutto", JA = "全てリセット", KO = "모두 초기화", ZH = "全部重置", FR = "Réinitialiser", DE = "Zurücksetzen" },
     ["Destruct Client GUI Completely"] = { PT = "Fechar WASOR", ES = "Cerrar WASOR", RU = "Закрыть WASOR", IT = "Chiudi WASOR", JA = "WASORを終了", KO = "WASOR 종료", ZH = "关闭 WASOR", FR = "Fermer WASOR", DE = "WASOR schließen" },
 
-    ["WASOR v5.5  •  Mobile Compatibility & Setup"] = {
-        PT = "WASOR v5.5  •  Compatibilidade Mobile", ES = "WASOR v5.5  •  Configuración Móvil",
-        RU = "WASOR v5.5  •  Настройка для моб.", IT = "WASOR v5.5  •  Setup Mobile",
-        JA = "WASOR v5.5  •  モバイル設定", KO = "WASOR v5.5  •  모바일 설정",
-        ZH = "WASOR v5.5  •  移动端适配设置", FR = "WASOR v5.5  •  Configuration Mobile", DE = "WASOR v5.5  •  Mobil-Setup"
+    ["WASOR v5.6  •  Mobile Compatibility & Setup"] = {
+        PT = "WASOR v5.6  •  Compatibilidade Mobile", ES = "WASOR v5.6  •  Configuración Móvil",
+        RU = "WASOR v5.6  •  Настройка для моб.", IT = "WASOR v5.6  •  Setup Mobile",
+        JA = "WASOR v5.6  •  モバイル設定", KO = "WASOR v5.6  •  모바일 설정",
+        ZH = "WASOR v5.6  •  移动端适配设置", FR = "WASOR v5.6  •  Configuration Mobile", DE = "WASOR v5.6  •  Mobil-Setup"
     },
     ["⚠ EXPERIMENTAL: Mobile tools (Delta Keyboard / Floating Binds) and UI Translations are experimental."] = {
         PT = "⚠ EXPERIMENTAL: Controles Mobile (Delta Keyboard / Botões Flutuantes) e Traduções são experimentais.",
@@ -536,16 +536,16 @@ local RAW_DICTIONARY = {
         FR = "⚠ AVERTISSEMENT PC : Conçu pour mobile et EXPÉRIMENTAL — peut casser sur PC ! Le clavier est fortement recommandé.",
         DE = "⚠ PC-WARNUNG: Für Mobilgeräte entwickelt & EXPERIMENTELL — kann am PC fehlerhaft sein! Tastatur wird dringend empfohlen."
     },
-    ["WASOR v5.5  •  Mobile Mode (PC Warning)"] = {
-        PT = "WASOR v5.5  •  Modo Mobile no PC (Aviso)",
-        ES = "WASOR v5.5  •  Modo Móvil en PC (Aviso)",
-        RU = "WASOR v5.5  •  Мобильный режим на ПК",
-        IT = "WASOR v5.5  •  Modalità Mobile su PC",
-        JA = "WASOR v5.5  •  PC版モバイルモード警告",
-        KO = "WASOR v5.5  •  PC 모바일 모드 경고",
-        ZH = "WASOR v5.5  •  PC 端开启移动端模式警告",
-        FR = "WASOR v5.5  •  Mode Mobile sur PC (Alerte)",
-        DE = "WASOR v5.5  •  Mobil-Modus am PC (Warnung)"
+    ["WASOR v5.6  •  Mobile Mode (PC Warning)"] = {
+        PT = "WASOR v5.6  •  Modo Mobile no PC (Aviso)",
+        ES = "WASOR v5.6  •  Modo Móvil en PC (Aviso)",
+        RU = "WASOR v5.6  •  Мобильный режим на ПК",
+        IT = "WASOR v5.6  •  Modalità Mobile su PC",
+        JA = "WASOR v5.6  •  PC版モバイルモード警告",
+        KO = "WASOR v5.6  •  PC 모바일 모드 경고",
+        ZH = "WASOR v5.6  •  PC 端开启移动端模式警告",
+        FR = "WASOR v5.6  •  Mode Mobile sur PC (Alerte)",
+        DE = "WASOR v5.6  •  Mobil-Modus am PC (Warnung)"
     },
     ["You uncovered Mobile Floating Binds on PC! Remember:\n• Built specifically for Mobile touchscreens (EXPERIMENTAL).\n• Layouts or inputs CAN BREAK on PC — Keyboard mode is strongly recommended.\n\nChoose whether you prefer Keyboard, Modules Only, or Both:"] = {
         PT = "Você encontrou o Mobile Floating Binds no PC (Easter Egg)! Lembre-se:\n• Isso foi feito para Celular e ainda é EXPERIMENTAL.\n• Pode QUEBRAR menus, hotbar ou entradas no PC — usar o Teclado é muito mais recomendado.\n\nEscolha abaixo entre Teclado, Apenas Módulos ou Ambos:",
@@ -558,15 +558,15 @@ local RAW_DICTIONARY = {
         FR = "Vous avez débloqué les boutons mobiles sur PC !\n• Conçu pour mobile (EXPÉRIMENTAL).\n• Peut casser l'affichage sur PC — le clavier est recommandé.\n\nChoisissez Clavier, Modules seuls ou Les deux :",
         DE = "Du hast Mobile Floating Binds am PC freigeschaltet!\n• Für Smartphones gebaut & EXPERIMENTELL.\n• Kann am PC Fehler verursachen — Tastatur wird empfohlen.\n\nWähle Tastatur, Nur Module oder Beide:"
     },
-    ["WASOR v5.5 Changelog"] = {
-        PT = "Novidades WASOR v5.5", ES = "Novedades WASOR v5.5", RU = "Обновление WASOR v5.5",
-        IT = "Novità WASOR v5.5", JA = "WASOR v5.5 更新履歴", KO = "WASOR v5.5 변경 내역",
-        ZH = "WASOR v5.5 更新日志", FR = "Nouveautés WASOR v5.5", DE = "WASOR v5.5 Changelog"
+    ["WASOR v5.6 Changelog"] = {
+        PT = "Novidades WASOR v5.6", ES = "Novedades WASOR v5.6", RU = "Обновление WASOR v5.6",
+        IT = "Novità WASOR v5.6", JA = "WASOR v5.6 更新履歴", KO = "WASOR v5.6 변경 내역",
+        ZH = "WASOR v5.6 更新日志", FR = "Nouveautés WASOR v5.6", DE = "WASOR v5.6 Changelog"
     },
-    ["View v5.5 Changelog"] = {
-        PT = "Ver Changelog v5.5", ES = "Ver Cambios v5.5", RU = "Список изменений v5.5",
-        IT = "Vedi Changelog v5.5", JA = "v5.5 更新履歴を見る", KO = "v5.5 변경사항 보기",
-        ZH = "查看 v5.5 更新日志", FR = "Voir Changelog v5.5", DE = "v5.5 Changelog ansehen"
+    ["View v5.6 Changelog"] = {
+        PT = "Ver Changelog v5.6", ES = "Ver Cambios v5.6", RU = "Список изменений v5.6",
+        IT = "Vedi Changelog v5.6", JA = "v5.6 更新履歴を見る", KO = "v5.6 변경사항 보기",
+        ZH = "查看 v5.6 更新日志", FR = "Voir Changelog v5.6", DE = "v5.6 Changelog ansehen"
     },
     ["No floating binds pinned. Open Modules -> Actions tab to add."] = {
         PT = "Nenhum atalho flutuante fixado. Abra Módulos -> Ações para adicionar.",
@@ -691,33 +691,33 @@ local TUTORIAL_COPY = {
             DE = { title = "ArrayList & HUD", body = "Passe das HUD in Einstellungen → HUD an.", action = "ArrayList an/aus" }
         },
         {
-            EN = { title = "Client Watermark", body = "The Client Watermark displays WASOR v5.5 on your top-left HUD.\n• Toggle it anytime in Settings → HUD Settings → Display Client Watermark.\n• Use the button below to test it right now!", action = "Toggle Watermark" },
-            PT = { title = "Client Watermark (Marca d'água HUD)", body = "A Client Watermark exibe WASOR v5.5 no canto superior esquerdo da tela.\n• Você pode ativar ou desativar em Settings → HUD Settings → Display Client Watermark.\n• Use o botão abaixo para testar instantaneamente!", action = "Alternar Watermark" },
-            ES = { title = "Marca de Agua del Cliente", body = "La Marca de Agua muestra WASOR v5.5 en la esquina superior izquierda del HUD.\n• Actívala o desactívala en Ajustes → HUD.\n• ¡Usa el botón de abajo para probarla ahora!", action = "Alternar Marca de Agua" },
-            RU = { title = "Водяной знак клиента", body = "Отображает WASOR v5.5 в левом верхнем углу HUD.\n• Можно переключить в Настройки → HUD.\n• Нажмите кнопку ниже, чтобы проверить прямо сейчас!", action = "Перекл. Watermark" },
-            IT = { title = "Watermark del Client", body = "Mostra WASOR v5.5 in alto a sinistra nell'HUD.\n• Attivalo o disattivalo in Impostazioni → HUD.\n• Usa il pulsante qui sotto per provarlo subito!", action = "Attiva/Disattiva Watermark" },
-            JA = { title = "クライアント透かし (Watermark)", body = "画面左上のHUDに WASOR v5.5 を表示します。\n• 設定 → HUD からいつでも切り替え可能です。\n• 下のボタンで今すぐ切り替えテストができます！", action = "Watermark 切替" },
-            KO = { title = "클라이언트 워터마크", body = "화면 왼쪽 상단 HUD에 WASOR v5.5를 표시합니다.\n• 설정 → HUD에서 언제든 켜고 끌 수 있습니다.\n• 아래 버튼으로 바로 테스트해 보세요!", action = "Watermark 전환" },
-            ZH = { title = "客户端水印", body = "在屏幕左上角 HUD 显示 WASOR v5.5 水印。\n• 可在 设置 → HUD 中随时开关。\n• 点击下方按钮立即测试！", action = "切换水印" },
-            FR = { title = "Filigrane du Client", body = "Affiche WASOR v5.5 en haut à gauche du HUD.\n• Activez ou désactivez-le dans Paramètres → HUD.\n• Utilisez le bouton ci-dessous pour tester maintenant !", action = "Basculer Watermark" },
-            DE = { title = "Client-Wasserzeichen", body = "Zeigt WASOR v5.5 oben links im HUD an.\n• Jederzeit unter Einstellungen → HUD umschaltbar.\n• Nutze den Button unten zum sofortigen Testen!", action = "Watermark an/aus" }
+            EN = { title = "Client Watermark", body = "The Client Watermark displays WASOR v5.6 on your top-left HUD.\n• Toggle it anytime in Settings → HUD Settings → Display Client Watermark.\n• Use the button below to test it right now!", action = "Toggle Watermark" },
+            PT = { title = "Client Watermark (Marca d'água HUD)", body = "A Client Watermark exibe WASOR v5.6 no canto superior esquerdo da tela.\n• Você pode ativar ou desativar em Settings → HUD Settings → Display Client Watermark.\n• Use o botão abaixo para testar instantaneamente!", action = "Alternar Watermark" },
+            ES = { title = "Marca de Agua del Cliente", body = "La Marca de Agua muestra WASOR v5.6 en la esquina superior izquierda del HUD.\n• Actívala o desactívala en Ajustes → HUD.\n• ¡Usa el botón de abajo para probarla ahora!", action = "Alternar Marca de Agua" },
+            RU = { title = "Водяной знак клиента", body = "Отображает WASOR v5.6 в левом верхнем углу HUD.\n• Можно переключить в Настройки → HUD.\n• Нажмите кнопку ниже, чтобы проверить прямо сейчас!", action = "Перекл. Watermark" },
+            IT = { title = "Watermark del Client", body = "Mostra WASOR v5.6 in alto a sinistra nell'HUD.\n• Attivalo o disattivalo in Impostazioni → HUD.\n• Usa il pulsante qui sotto per provarlo subito!", action = "Attiva/Disattiva Watermark" },
+            JA = { title = "クライアント透かし (Watermark)", body = "画面左上のHUDに WASOR v5.6 を表示します。\n• 設定 → HUD からいつでも切り替え可能です。\n• 下のボタンで今すぐ切り替えテストができます！", action = "Watermark 切替" },
+            KO = { title = "클라이언트 워터마크", body = "화면 왼쪽 상단 HUD에 WASOR v5.6를 표시합니다.\n• 설정 → HUD에서 언제든 켜고 끌 수 있습니다.\n• 아래 버튼으로 바로 테스트해 보세요!", action = "Watermark 전환" },
+            ZH = { title = "客户端水印", body = "在屏幕左上角 HUD 显示 WASOR v5.6 水印。\n• 可在 设置 → HUD 中随时开关。\n• 点击下方按钮立即测试！", action = "切换水印" },
+            FR = { title = "Filigrane du Client", body = "Affiche WASOR v5.6 en haut à gauche du HUD.\n• Activez ou désactivez-le dans Paramètres → HUD.\n• Utilisez le bouton ci-dessous pour tester maintenant !", action = "Basculer Watermark" },
+            DE = { title = "Client-Wasserzeichen", body = "Zeigt WASOR v5.6 oben links im HUD an.\n• Jederzeit unter Einstellungen → HUD umschaltbar.\n• Nutze den Button unten zum sofortigen Testen!", action = "Watermark an/aus" }
         }
     },
     chrome = {
-        EN = { guide = "WASOR v5.5  •  Quick Guide", stepFmt = "STEP %d / %d", back = "< Back", next = "Next >", finish = "Finish", skip = "Don't show again", lock = "Confirm Key First" },
-        PT = { guide = "WASOR v5.5  •  Guia Rápido", stepFmt = "PASSO %d / %d", back = "< Anterior", next = "Próximo >", finish = "Concluir", skip = "Não mostrar mais", lock = "Confirme Primeiro" },
-        ES = { guide = "WASOR v5.5  •  Guía Rápida", stepFmt = "PASO %d / %d", back = "< Atrás", next = "Siguiente >", finish = "Finalizar", skip = "No mostrar más", lock = "Confirma la Tecla" },
-        RU = { guide = "WASOR v5.5  •  Гид", stepFmt = "ШАГ %d / %d", back = "< Назад", next = "Далее >", finish = "Готово", skip = "Больше не показывать", lock = "Подтвердите" },
-        IT = { guide = "WASOR v5.5  •  Guida", stepFmt = "PASSO %d / %d", back = "< Indietro", next = "Avanti >", finish = "Fine", skip = "Non mostrare più", lock = "Conferma Tasto" },
-        JA = { guide = "WASOR v5.5  •  ガイド", stepFmt = "ステップ %d / %d", back = "< 戻る", next = "次へ >", finish = "完了", skip = "今後表示しない", lock = "キー確認" },
-        KO = { guide = "WASOR v5.5  •  가이드", stepFmt = "단계 %d / %d", back = "< 이전", next = "다음 >", finish = "완료", skip = "다시 안 보기", lock = "키 확인 필요" },
-        ZH = { guide = "WASOR v5.5  •  快速指南", stepFmt = "第 %d / %d 步", back = "< 上一步", next = "下一步 >", finish = "完成", skip = "不再显示", lock = "请先确认" },
-        FR = { guide = "WASOR v5.5  •  Guide", stepFmt = "ÉTAPE %d / %d", back = "< Retour", next = "Suivant >", finish = "Terminer", skip = "Ne plus afficher", lock = "Confirmer Touche" },
-        DE = { guide = "WASOR v5.5  •  Guide", stepFmt = "SCHRITT %d / %d", back = "< Zurück", next = "Weiter >", finish = "Fertig", skip = "Nicht mehr zeigen", lock = "Taste bestätigen" }
+        EN = { guide = "WASOR v5.6  •  Quick Guide", stepFmt = "STEP %d / %d", back = "< Back", next = "Next >", finish = "Finish", skip = "Don't show again", lock = "Confirm Key First" },
+        PT = { guide = "WASOR v5.6  •  Guia Rápido", stepFmt = "PASSO %d / %d", back = "< Anterior", next = "Próximo >", finish = "Concluir", skip = "Não mostrar mais", lock = "Confirme Primeiro" },
+        ES = { guide = "WASOR v5.6  •  Guía Rápida", stepFmt = "PASO %d / %d", back = "< Atrás", next = "Siguiente >", finish = "Finalizar", skip = "No mostrar más", lock = "Confirma la Tecla" },
+        RU = { guide = "WASOR v5.6  •  Гид", stepFmt = "ШАГ %d / %d", back = "< Назад", next = "Далее >", finish = "Готово", skip = "Больше не показывать", lock = "Подтвердите" },
+        IT = { guide = "WASOR v5.6  •  Guida", stepFmt = "PASSO %d / %d", back = "< Indietro", next = "Avanti >", finish = "Fine", skip = "Non mostrare più", lock = "Conferma Tasto" },
+        JA = { guide = "WASOR v5.6  •  ガイド", stepFmt = "ステップ %d / %d", back = "< 戻る", next = "次へ >", finish = "完了", skip = "今後表示しない", lock = "キー確認" },
+        KO = { guide = "WASOR v5.6  •  가이드", stepFmt = "단계 %d / %d", back = "< 이전", next = "다음 >", finish = "완료", skip = "다시 안 보기", lock = "키 확인 필요" },
+        ZH = { guide = "WASOR v5.6  •  快速指南", stepFmt = "第 %d / %d 步", back = "< 上一步", next = "下一步 >", finish = "完成", skip = "不再显示", lock = "请先确认" },
+        FR = { guide = "WASOR v5.6  •  Guide", stepFmt = "ÉTAPE %d / %d", back = "< Retour", next = "Suivant >", finish = "Terminer", skip = "Ne plus afficher", lock = "Confirmer Touche" },
+        DE = { guide = "WASOR v5.6  •  Guide", stepFmt = "SCHRITT %d / %d", back = "< Zurück", next = "Weiter >", finish = "Fertig", skip = "Nicht mehr zeigen", lock = "Taste bestätigen" }
     }
 }
 
-local bindings = setmetatable({}, { __mode = "k" })
+local bindings = {}
 local listeners = {}
 
 I18n.getLanguage = function()
@@ -780,8 +780,16 @@ end
 
 I18n.bind = function(inst, prop, keyOrFn)
     if not inst then return end
-    bindings[inst] = bindings[inst] or {}
-    bindings[inst][prop] = keyOrFn
+    local binding = bindings[inst]
+    if not binding then
+        binding = {props = {}}
+        bindings[inst] = binding
+        binding.removed = inst.Destroying:Connect(function()
+            bindings[inst] = nil
+            table.clear(binding.props)
+        end)
+    end
+    binding.props[prop] = keyOrFn
     pcall(function()
         inst[prop] = (type(keyOrFn) == "function") and keyOrFn(I18n) or I18n.t(keyOrFn)
     end)
@@ -823,16 +831,30 @@ I18n.getChangelogV55 = function()
     return (updates[lang] or updates.EN) .. "\n\nv5.2\n" .. (CHANGELOG_V52[lang] or CHANGELOG_V52.EN)
 end
 
+I18n.getChangelog = function()
+    local updates = {
+        EN = "Settings search, hidden modules and the network list now reuse rows as you make changes.",
+        PT = "A busca nas configurações e as listas de módulos ocultos e usuários agora reaproveitam as linhas ao atualizar.",
+        ES = "La búsqueda de ajustes y las listas de módulos ocultos y usuarios reutilizan las filas al actualizarse.",
+        RU = "Поиск настроек и списки скрытых модулей и пользователей теперь используют строки повторно.",
+        IT = "La ricerca nelle impostazioni e gli elenchi dei moduli nascosti e degli utenti riutilizzano le righe.",
+        JA = "設定検索、非表示モジュール、ユーザー一覧の更新時に行を再利用します。",
+        KO = "설정 검색, 숨긴 모듈 및 사용자 목록을 갱신할 때 행을 재사용합니다.",
+        ZH = "设置搜索、隐藏模块和用户列表现在会在更新时复用已有的行。",
+        FR = "La recherche de paramètres et les listes de modules masqués et d’utilisateurs réutilisent leurs lignes.",
+        DE = "Die Einstellungssuche und die Listen für ausgeblendete Module und Nutzer verwenden Zeilen erneut."
+    }
+    return (updates[I18n.getLanguage()] or updates.EN) .. "\n\nv5.5\n" .. I18n.getChangelogV55()
+end
+
 I18n.refreshAll = function()
-    for inst, props in pairs(bindings) do
+    for inst, binding in pairs(bindings) do
         if inst and inst.Parent then
-            for prop, keyOrFn in pairs(props) do
+            for prop, keyOrFn in pairs(binding.props) do
                 pcall(function()
                     inst[prop] = (type(keyOrFn) == "function") and keyOrFn(I18n) or I18n.t(keyOrFn)
                 end)
             end
-        else
-            bindings[inst] = nil
         end
     end
     for _, fn in ipairs(listeners) do
@@ -851,6 +873,14 @@ I18n.setLanguage = function(code, save)
         pcall(VH.Config.saveConfig)
     end
     return true
+end
+
+if VH.Utils and VH.Utils.registerCleanup then
+    VH.Utils.registerCleanup("Localization", function()
+        for _, binding in pairs(bindings) do binding.removed:Disconnect() end
+        table.clear(bindings)
+        table.clear(listeners)
+    end)
 end
 
 VH.I18n = I18n

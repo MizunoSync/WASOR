@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local Services = VH.Services
 local State = VH.State
 local S = State.S
@@ -177,7 +177,7 @@ local function restoreCollisions()
             end
         end
     end
-    savedCollisions = setmetatable({}, { __mode = "k" })
+    table.clear(savedCollisions)
 end
 
 local function applyNoclip(char)
@@ -233,11 +233,18 @@ local function getMoveDirection(hum)
     return Vector3.zero, lookVec
 end
 
+local function releaseConnection(conn)
+    if not conn then return end
+    conn:Disconnect()
+    local index = table.find(S.Connections, conn)
+    if index then table.remove(S.Connections, index) end
+end
+
 local function stopFlightV2()
-    if steppedConn then steppedConn:Disconnect(); steppedConn = nil end
-    if heartbeatConn then heartbeatConn:Disconnect(); heartbeatConn = nil end
-    if renderConn then renderConn:Disconnect(); renderConn = nil end
-    if charAddedConn then charAddedConn:Disconnect(); charAddedConn = nil end
+    releaseConnection(steppedConn); steppedConn = nil
+    releaseConnection(heartbeatConn); heartbeatConn = nil
+    releaseConnection(renderConn); renderConn = nil
+    releaseConnection(charAddedConn); charAddedConn = nil
     if animConn then animConn:Disconnect(); animConn = nil end
 
     virtualPos = nil

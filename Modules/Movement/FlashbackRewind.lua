@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local Services = VH.Services
 local State = VH.State
 local S = State.S
@@ -202,7 +202,7 @@ local function ensureFloatingGui()
 
     local parentGui = nil
     pcall(function()
-        parentGui = (gethui and gethui()) or (get_hidden_gui and get_hidden_gui()) or Services.CoreGui
+        parentGui = ((gethui and gethui()) or (get_hidden_gui and get_hidden_gui()))
     end)
     if not parentGui and LP then
         parentGui = LP:FindFirstChild("PlayerGui")

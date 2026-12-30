@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local UI, S = VH.UI, VH.State.S
 local lighting = VH.Services.Lighting
 local cycleToggle, hour

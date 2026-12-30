@@ -87,7 +87,7 @@ local uiVisible = true
 local autoClipEnabled = false 
 local blacklist = {}          
 local webhookUrl = ""
-local antiPrompt = false
+local logFinishedPrompts = true
 
 local reopenButton = nil
 local settingsWindow = nil
@@ -97,8 +97,11 @@ local entries = {}
 local activeAuto = {}
 local activeSpam = {}
 local activeConnections = {}
+local function listen(signal, callback)
+    table.insert(activeConnections, signal:Connect(callback))
+end
 
-local VH = _G.VoidHub or (getgenv and getgenv().VoidHub) or (shared and shared.VoidHub)
+local VH = _G.WASOR or (getgenv and getgenv().WASOR) or (shared and shared.WASOR)
 local isClassic = false
 local isWasorModern = true
 
@@ -216,7 +219,7 @@ local function saveConfig()
             autoClipEnabled = autoClipEnabled,
             blacklist = blacklist,
             webhookUrl = webhookUrl,
-            antiPrompt = antiPrompt
+            logFinishedPrompts = logFinishedPrompts
         }
         pcall(writefile, "PassSpammerConfig.json", HttpService:JSONEncode(data))
     end
@@ -232,7 +235,7 @@ local function loadConfig()
                 autoClipEnabled = data.autoClipEnabled or false
                 blacklist = data.blacklist or {}
                 webhookUrl = data.webhookUrl or ""
-                antiPrompt = data.antiPrompt or false
+                logFinishedPrompts = data.logFinishedPrompts ~= false
             end
         end
     end
@@ -250,7 +253,7 @@ local function sendWebhook(label, id)
                 Headers = {["Content-Type"] = "application/json"},
                 Body = HttpService:JSONEncode({
                     embeds = {{
-                        title = "Marketplace Prompt Intercepted",
+                        title = "Marketplace Prompt Closed",
                         color = 10181046,
                         fields = {
                             {name = "Asset Type", value = label, inline = true},
@@ -494,14 +497,14 @@ titleBar.InputBegan:Connect(function(input)
     end
 end)
 
-UserInputService.InputChanged:Connect(function(input)
+listen(UserInputService.InputChanged, function(input)
     if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
         local delta = input.Position - dragStart
         panel.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
     end
 end)
 
-UserInputService.InputEnded:Connect(function(input)
+listen(UserInputService.InputEnded, function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
         dragging = false
     end
@@ -644,7 +647,7 @@ end
 local function stopAllLoops()
     for btn, data in pairs(activeAuto) do
         data.active = false
-        if data.loop then task.cancel(data.loop) end
+        if data.loop then pcall(task.cancel, data.loop) end
         if btn and btn.Parent then
             btn.Text = "Auto"
             setButtonState(btn, StudioTheme.btnBg, StudioTheme.text)
@@ -654,7 +657,7 @@ local function stopAllLoops()
 
     for btn, data in pairs(activeSpam) do
         data.active = false
-        if data.loop then task.cancel(data.loop) end
+        if data.loop then pcall(task.cancel, data.loop) end
         if btn and btn.Parent then
             btn.Text = "Run"
             setButtonState(btn, StudioTheme.btnBg, StudioTheme.text)
@@ -997,9 +1000,9 @@ local function toggleSettings()
     autoClipBtn.Position = UDim2.new(0, 170, 0, 32)
     autoClipBtn.ZIndex = 201
 
-    local antiBtn = makeStudioButton(settingsWindow, antiPrompt and "Block: ON" or "Block: OFF", 56, 20, antiPrompt and StudioTheme.red or StudioTheme.btnBg, StudioTheme.text)
-    antiBtn.Position = UDim2.new(0, 228, 0, 32)
-    antiBtn.ZIndex = 201
+    local logBtn = makeStudioButton(settingsWindow, logFinishedPrompts and "Log: ON" or "Log: OFF", 56, 20, logFinishedPrompts and StudioTheme.green or StudioTheme.btnBg, StudioTheme.text)
+    logBtn.Position = UDim2.new(0, 228, 0, 32)
+    logBtn.ZIndex = 201
 
     save.Activated:Connect(function()
         local n = tonumber(box.Text)
@@ -1027,10 +1030,10 @@ local function toggleSettings()
         saveConfig()
     end)
 
-    antiBtn.Activated:Connect(function()
-        antiPrompt = not antiPrompt
-        antiBtn.Text = antiPrompt and "Block: ON" or "Block: OFF"
-        setButtonState(antiBtn, antiPrompt and StudioTheme.red or StudioTheme.btnBg, StudioTheme.text)
+    logBtn.Activated:Connect(function()
+        logFinishedPrompts = not logFinishedPrompts
+        logBtn.Text = logFinishedPrompts and "Log: ON" or "Log: OFF"
+        setButtonState(logBtn, logFinishedPrompts and StudioTheme.green or StudioTheme.btnBg, StudioTheme.text)
         saveConfig()
     end)
 
@@ -1163,7 +1166,7 @@ local function toggleSettings()
     infoLbl.BackgroundTransparency = 1
     infoLbl.Size = UDim2.new(1, -16, 0, 80)
     infoLbl.Position = UDim2.new(0, 8, 0, 168)
-    infoLbl.Text = "- Block: ON intercepts outgoing prompts to suppress screen overlays.\n- Auto-clip copies detected IDs directly to clipboard.\n- Webhooks post intercepted marketplace events to Discord."
+    infoLbl.Text = "- Log: record purchase prompts when they close.\n- Auto-clip copies detected IDs directly to clipboard.\n- Webhooks send logged events to Discord."
     infoLbl.TextColor3 = StudioTheme.textDim
     infoLbl.TextSize = 10
     infoLbl.Font = ThemeFont
@@ -1194,31 +1197,24 @@ local function hideGui()
             reopenButton.AnchorPoint = Vector2.new(1, 1)
             reopenButton.ZIndex = 400
 
-            local startPos, startInput, moved
+            local origin, pointer, start, moved
             reopenButton.InputBegan:Connect(function(input)
-                if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-                    startPos = reopenButton.Position
-                    startInput = input.Position
-                    moved = false
-
-                    local moveConn
-                    local endConn
-                    moveConn = UserInputService.InputChanged:Connect(function(changed)
-                        if changed.UserInputType == input.UserInputType then
-                            local delta = changed.Position - startInput
-                            if delta.Magnitude > 6 then moved = true end
-                            reopenButton.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
-                        end
-                    end)
-                    endConn = UserInputService.InputEnded:Connect(function(ended)
-                        if ended.UserInputType == input.UserInputType then
-                            moveConn:Disconnect()
-                            endConn:Disconnect()
-                            if not moved then showGui() end
-                        end
-                    end)
-                end
+                if pointer or (input.UserInputType ~= Enum.UserInputType.Touch and input.UserInputType ~= Enum.UserInputType.MouseButton1) then return end
+                origin, pointer, start, moved = reopenButton.Position, input, input.Position, false
             end)
+            listen(UserInputService.InputChanged, function(input)
+                if not pointer or not reopenButton.Visible then return end
+                if input ~= pointer and not (pointer.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement) then return end
+                local delta = input.Position - start
+                if delta.Magnitude > 6 then moved = true end
+                reopenButton.Position = origin + UDim2.fromOffset(delta.X, delta.Y)
+            end)
+            listen(UserInputService.InputEnded, function(input)
+                if input ~= pointer then return end
+                pointer = nil
+                if not moved and input.UserInputState ~= Enum.UserInputState.Cancel then showGui() end
+            end)
+            listen(UserInputService.WindowFocusReleased, function() pointer = nil end)
         else
             reopenButton.Visible = true
         end
@@ -1227,7 +1223,20 @@ end
 
 closeBtn.Activated:Connect(hideGui)
 
-if not isMobile then
+if VH and VH.UI and VH.UI.funWindows then
+    local windows = VH.UI.funWindows
+    local function reopen(show)
+        if not screenGui.Parent then return false end
+        showGui()
+        return true
+    end
+    windows["gamepassbypass.lua"] = reopen
+    screenGui.Destroying:Connect(function()
+        if windows["gamepassbypass.lua"] == reopen then windows["gamepassbypass.lua"] = nil end
+    end)
+end
+
+if not isMobile and not (VH and VH.UI and VH.UI.funWindows) then
     local keyConn = UserInputService.InputBegan:Connect(function(input)
         if input.KeyCode == Enum.KeyCode.RightShift then
             if uiVisible then hideGui() else showGui() end
@@ -1236,45 +1245,19 @@ if not isMobile then
     table.insert(activeConnections, keyConn)
 end
 
-local hookSuccess, hookErr = pcall(function()
-    if hookmetamethod then
-        local oldNamecall
-        oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-            local method = getnamecallmethod()
-            local args = {...}
-            if self == MarketplaceService then
-                if method == "PromptPurchase" and typeof(args[2]) == "number" then
-                    task.spawn(addLog, "Purchase", args[2], "Purchase")
-                    if antiPrompt then return end
-                elseif method == "PromptGamePassPurchase" and typeof(args[2]) == "number" then
-                    task.spawn(addLog, "Gamepass", args[2], "Gamepass")
-                    if antiPrompt then return end
-                elseif method == "PromptProductPurchase" and typeof(args[2]) == "number" then
-                    task.spawn(addLog, "Product", args[2], "Product")
-                    if antiPrompt then return end
-                end
+local function watchFinishedPrompt(event, label)
+    pcall(function()
+        listen(MarketplaceService[event], function(_, id)
+            if CTheme.running and logFinishedPrompts and suppressCounter == 0 and type(id) == "number" then
+                addLog(label, id, label)
             end
-            return oldNamecall(self, ...)
         end)
-    end
-end)
-
-local c1 = MarketplaceService.PromptProductPurchaseFinished:Connect(function(_, id)
-    if suppressCounter == 0 then addLog("Product", id, "Product") end
-end)
-local c2 = MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(_, id)
-    if suppressCounter == 0 then addLog("Gamepass", id, "Gamepass") end
-end)
-local c3 = MarketplaceService.PromptBulkPurchaseFinished:Connect(function(_, id)
-    if suppressCounter == 0 then addLog("Bulk", id, "Bulk") end
-end)
-local c4 = MarketplaceService.PromptPurchaseFinished:Connect(function(_, id)
-    if suppressCounter == 0 then addLog("Purchase", id, "Purchase") end
-end)
-table.insert(activeConnections, c1)
-table.insert(activeConnections, c2)
-table.insert(activeConnections, c3)
-table.insert(activeConnections, c4)
+    end)
+end
+watchFinishedPrompt("PromptProductPurchaseFinished", "Product")
+watchFinishedPrompt("PromptGamePassPurchaseFinished", "Gamepass")
+watchFinishedPrompt("PromptPurchaseFinished", "Purchase")
+watchFinishedPrompt("PromptBulkPurchaseFinished", "Bulk")
 
 setEmpty(true)
 
@@ -1283,6 +1266,7 @@ if StudioTheme.isModern then
         local lastSig = ""
         while CTheme.running and screenGui and screenGui.Parent do
             task.wait(0.3)
+            if not CTheme.running or not screenGui.Parent then break end
             local st = VH and VH.State
             local curS = st and st.S
             local c = st and st.currentThemeColor
@@ -1314,18 +1298,19 @@ if StudioTheme.isModern then
     end)
 end
 
-env._PassBypassCleanup = function()
+local function cleanup(fromScreen)
+    if not CTheme.running then return end
     CTheme.running = false
-    stopAllLoops()
+    if env._PassBypassCleanup == cleanup then env._PassBypassCleanup = nil end
     for _, conn in ipairs(activeConnections) do
         pcall(function() conn:Disconnect() end)
     end
     table.clear(activeConnections)
-    cleanAllPreviousInstances({
-        uiName,
-        "PassUI",
-        "StudioPassMonitor",
-        "PassReopenBtn",
-        "StudioSettingsModal"
-    })
+    pcall(stopAllLoops)
+    if reopenButton then reopenButton:Destroy() end
+    if not fromScreen and screenGui.Parent then screenGui:Destroy() end
 end
+env._PassBypassCleanup = cleanup
+listen(screenGui.Destroying, function() cleanup(true) end)
+local owner = VH and VH.UI and VH.UI.GetScreenGui and VH.UI.GetScreenGui()
+if owner then listen(owner.Destroying, function() cleanup(false) end) end

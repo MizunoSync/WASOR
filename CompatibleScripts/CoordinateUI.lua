@@ -64,7 +64,7 @@ local uiVisible = true
 local reopenButton = nil
 local activeConnections = {}
 
-local VH = _G.VoidHub or (getgenv and getgenv().VoidHub) or (shared and shared.VoidHub)
+local VH = _G.WASOR or (getgenv and getgenv().WASOR) or (shared and shared.WASOR)
 local isClassic = false
 local isWasorModern = true
 
@@ -193,7 +193,7 @@ function CTheme.getCarbonAsset()
 	end
 	return nil
 end
-CTheme.outlineLabels = setmetatable({}, { __mode = "k" })
+CTheme.outlineLabels = {}
 function CTheme.refreshOutlines(settings)
     local mode = (settings and settings.UITextOutlineMode) or "Black Outline"
     if mode == CTheme.lastOutline and mode ~= "Match Theme" and mode ~= "Match Menu Theme" then return end
@@ -253,6 +253,8 @@ end
 if StudioTheme.isModern and screenGui then
 	for _, d in ipairs(screenGui:GetDescendants()) do CTheme.applyOutline(d) end
 	screenGui.DescendantAdded:Connect(CTheme.applyOutline)
+	screenGui.DescendantRemoving:Connect(function(obj) CTheme.outlineLabels[obj] = nil end)
+	screenGui.Destroying:Connect(function() table.clear(CTheme.outlineLabels) end)
 end
 
 
@@ -1074,7 +1076,20 @@ end
 
 closeBtn.Activated:Connect(hideGui)
 
-if not isMobile then
+if VH and VH.UI and VH.UI.funWindows then
+    local windows = VH.UI.funWindows
+    local function reopen(show)
+        if not screenGui.Parent then return false end
+        showGui()
+        return true
+    end
+    windows["CoordinateUI.lua"] = reopen
+    screenGui.Destroying:Connect(function()
+        if windows["CoordinateUI.lua"] == reopen then windows["CoordinateUI.lua"] = nil end
+    end)
+end
+
+if not isMobile and not (VH and VH.UI and VH.UI.funWindows) then
 	local keyConn = UserInputService.InputBegan:Connect(function(input, gameProcessed)
 		if gameProcessed then return end
 		if input.KeyCode == Enum.KeyCode.RightShift then

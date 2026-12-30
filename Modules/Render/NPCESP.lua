@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local Services = VH.Services
 local State = VH.State
 local S = State.S
@@ -23,7 +23,7 @@ local npcFolder = nil
 
 local function getGuiParent()
     local ok, p = pcall(function()
-        return (gethui and gethui()) or (get_hidden_gui and get_hidden_gui()) or Services.CoreGui
+        return ((gethui and gethui()) or (get_hidden_gui and get_hidden_gui()))
     end)
     if ok and p then return p end
     return Services.LP and Services.LP:FindFirstChild("PlayerGui")

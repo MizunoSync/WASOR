@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local Services = VH.Services
 local State = VH.State
 local S = State.S
@@ -73,7 +73,11 @@ local CURRENT_SESSION_ID = tostring(CURRENT_PLACE_ID) .. "_" .. CURRENT_JOB_ID
 
 local storeData = nil
 local isDirty = false
-local flushScheduled = false
+local flushJob, placeJob, searchJob
+local recording = 0
+local function cancel(job)
+    if job and job ~= coroutine.running() then pcall(task.cancel, job) end
+end
 local logConns = {}
 local guiConns = {}
 local activeSessionPlaceName = "Place " .. tostring(CURRENT_PLACE_ID)
@@ -105,6 +109,7 @@ end
 local refreshViewerUI = nil
 
 local function flushJsonToDisk(force)
+    cancel(flushJob); flushJob = nil
     if not isDirty and not force then return end
     local data = loadStore()
     ensureFolder()
@@ -118,10 +123,9 @@ end
 
 local function scheduleDebouncedFlush()
     isDirty = true
-    if flushScheduled then return end
-    flushScheduled = true
-    task.delay(FLUSH_DEBOUNCE_SEC, function()
-        flushScheduled = false
+    if flushJob then return end
+    flushJob = task.delay(FLUSH_DEBOUNCE_SEC, function()
+        flushJob = nil
         if isDirty then flushJsonToDisk(false) end
     end)
 end
@@ -210,6 +214,9 @@ local function recordPlayerLeave(player)
 end
 
 local function stopLogging()
+    recording += 1
+    cancel(placeJob); placeJob = nil
+    cancel(flushJob); flushJob = nil
     for _, c in ipairs(logConns) do pcall(function() c:Disconnect() end) end
     logConns = {}
     if isDirty then flushJsonToDisk(true) end
@@ -219,25 +226,27 @@ local function startLogging()
     stopLogging()
     if not S.PlayerLogsEnabled then return end
     loadStore()
-    task.spawn(function()
+    local session = recording
+    placeJob = task.defer(function()
         pcall(function()
             local info = MarketplaceService:GetProductInfo(CURRENT_PLACE_ID)
+            if session ~= recording or not State.uiRunning or not S.PlayerLogsEnabled then return end
             if info and type(info.Name) == "string" and info.Name ~= "" then
                 activeSessionPlaceName = info.Name
                 local sess = getOrCreateSession()
-                if sess.placeName ~= activeSessionPlaceName then sess.placeName = activeSessionPlaceName; isDirty = true end
+                if sess.placeName ~= activeSessionPlaceName then sess.placeName = activeSessionPlaceName; scheduleDebouncedFlush() end
             end
         end)
     end)
     for _, plr in ipairs(Players:GetPlayers()) do recordPlayerJoin(plr) end
     scheduleDebouncedFlush()
     table.insert(logConns, Players.PlayerAdded:Connect(function(plr)
-        if not S.PlayerLogsEnabled or not State.uiRunning then return end
+        if session ~= recording or not S.PlayerLogsEnabled or not State.uiRunning then return end
         recordPlayerJoin(plr)
         if refreshViewerUI then pcall(refreshViewerUI) end
     end))
     table.insert(logConns, Players.PlayerRemoving:Connect(function(plr)
-        if not S.PlayerLogsEnabled or not State.uiRunning then return end
+        if session ~= recording or not S.PlayerLogsEnabled or not State.uiRunning then return end
         recordPlayerLeave(plr)
         if refreshViewerUI then pcall(refreshViewerUI) end
     end))
@@ -329,7 +338,7 @@ local function buildViewerGui()
     closeBtn.BackgroundTransparency = 1; closeBtn.AutoButtonColor = false
     closeBtn.Font = Enum.Font.GothamBold; closeBtn.TextSize = 11; closeBtn.TextColor3 = Color3.fromRGB(220, 224, 240)
     closeBtn.Text = "X"; closeBtn.ZIndex = 6; closeBtn.Parent = header
-    closeBtn.Activated:Connect(function() viewerWin.Visible = false end)
+    closeBtn.Activated:Connect(function() cancel(searchJob); searchJob = nil; viewerWin.Visible = false end)
 
     makeWinDraggable(viewerWin, header)
     if UI.createCornerResizeGrip then UI.createCornerResizeGrip(viewerWin, 14) end
@@ -469,7 +478,7 @@ local function buildViewerGui()
         if tabCurrentBtn.Parent and viewerWin and viewerWin.Visible then syncTabVisuals() end
     end) end
     refreshViewerUI = function()
-        if not viewerWin or not viewerWin.Parent or not listHostRef then return end
+        if not viewerWin or not viewerWin.Parent or not viewerWin.Visible or not listHostRef then return end
         syncTabVisuals()
         local statusTxt = S.PlayerLogsEnabled and "REC: ON" or "REC: OFF"
         local syncTxt = isDirty and "Pending Write" or "Synced JSON"
@@ -615,7 +624,9 @@ local function buildViewerGui()
     search:GetPropertyChangedSignal("Text"):Connect(function()
         searchVersion = searchVersion + 1
         local version = searchVersion
-        task.delay(0.1, function()
+        cancel(searchJob)
+        searchJob = task.delay(0.1, function()
+            searchJob = nil
             if version == searchVersion and search.Parent and search == searchBoxRef and activeViewTab ~= "JSON" then refreshViewerUI() end
         end)
     end)
@@ -653,6 +664,7 @@ local function clearLogs()
 end
 
 local function cleanupPlayerLogs()
+    cancel(searchJob); searchJob = nil
     stopLogging()
     for _, c in ipairs(guiConns) do pcall(function() c:Disconnect() end) end
     guiConns = {}

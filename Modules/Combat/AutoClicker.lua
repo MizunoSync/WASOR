@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local Services = VH.Services
 local State = VH.State
 local S = State.S
@@ -6,7 +6,6 @@ local UI = VH.UI
 local Utils = VH.Utils
 
 local Mouse = Services.Mouse
-local VirtualUser = Services.VirtualUser
 
 local registerModule = UI.registerModule
 local addSliderOption = UI.addSliderOption
@@ -23,25 +22,29 @@ local function release()
         pcall(mouse1release)
     end
 end
-local lost = input.WindowFocusReleased:Connect(function()
-    focused = false
-    release()
-end)
-local gained = input.WindowFocused:Connect(function() focused = true end)
-Utils.registerCleanup("ClickerInput", function()
+local lost, gained, worker
+local function stopClicker()
     clickerSession += 1
+    if lost then lost:Disconnect(); lost = nil end
+    if gained then gained:Disconnect(); gained = nil end
+    if worker and worker ~= coroutine.running() then pcall(task.cancel, worker) end
+    worker = nil
     release()
-    lost:Disconnect()
-    gained:Disconnect()
-end)
+end
+Utils.registerCleanup("ClickerInput", stopClicker)
 
 registerModule("Combat", "Auto Clicker", 20, 50, true, S.AutoClicker, function(v)
     S.AutoClicker = v
-    clickerSession = clickerSession + 1
-    release()
+    stopClicker()
     local currentSession = clickerSession
     if v then
-        task.spawn(function()
+        focused = true
+        lost = input.WindowFocusReleased:Connect(function()
+            focused = false
+            release()
+        end)
+        gained = input.WindowFocused:Connect(function() focused = true end)
+        worker = task.spawn(function()
             local delayTime = S.AutoClickerDelay or 2
             if delayTime > 0 then
                 task.wait(delayTime)

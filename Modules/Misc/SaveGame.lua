@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local Utils = VH.Utils
 local UI = VH.UI
 

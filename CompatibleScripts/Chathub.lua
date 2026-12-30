@@ -1,6 +1,7 @@
 local ENABLE_REMOTE_HISTORY = true
 
-if not _G.VoidHub or not _G.VoidHub.State or _G.VoidHub.State.networkPaused ~= false then
+local VH = _G.WASOR
+if not VH or not VH.State or VH.State.networkPaused ~= false then
     if type(_G.ChatHub_Cleanup) == "function" then pcall(_G.ChatHub_Cleanup) end
     return
 end
@@ -168,6 +169,11 @@ function Net.connectSocket()
     else Net.dropSocket() end
     Net.connecting=false
 end
+function Net.notifyAuthFailure()
+    if running and VH == _G.WASOR and VH.onChatAuthFailed then
+        VH.onChatAuthFailed(Net.onlineUsers)
+    end
+end
 function Net.ensureAccess()
     if not Config.renew or (not Net.authRejected and Config.expiry>os.time()+300) then return true end
     if Net.renewing or Net.ended then return false end
@@ -178,7 +184,7 @@ function Net.ensureAccess()
     if not value then
         if code==401 then
             Net.ended=true
-            task.defer(_G.VoidHub.onChatAuthFailed,Net.onlineUsers)
+            task.defer(Net.notifyAuthFailure)
         end
         return false
     end
@@ -237,7 +243,7 @@ local isRenderingOfflineBatch = false
 local spectatingPlayer = nil
 local originalCameraSubject = nil
 
-local gameName = "Place "..tostring(PlaceId)
+local gameName = "Place "..string.format("%.0f",PlaceId)
 Net.gameResolved=false
 local CUI: {[string]: any} = {
     BAO_URL = "https://media.discordapp.net/stickers/1499067663496777729.png",
@@ -405,10 +411,17 @@ local function getExecutor()
 end
 local myExecutor = getExecutor()
 function Net.addActivity(data)
-    if not Config.shareActivity or Config.shareActivity()~=true then return end
+    if not Config.shareActivity or Config.shareActivity()~=true then Net.allowJoin=false;return end
     data.share_activity="v1"
     if myExecutor~="Unknown" and not (Config.hideExecutor and Config.hideExecutor()) then data.executor=myExecutor end
-    if Net.gameResolved and (not Config.shareGame or Config.shareGame()) then data.current_game=gameName end
+    if not Config.shareGame or Config.shareGame() then
+        data.current_game=gameName
+        if Net.allowJoin and Net.supportsJoin and JobId~="" then
+            data.allow_join,data.job_id,data.place_id=true,JobId,PlaceId
+        end
+    else
+        Net.allowJoin=false
+    end
 end
 function Net.localDetails(user)
     if user.user_id==UserId then
@@ -655,26 +668,74 @@ local function playSound(soundId, volume)
     end)
 end
 
-local function getAvatarThumb(uid, uname)
-    local numId = tonumber(uid)
-    if numId and numId<0 then
-        if numId==UserId then return "rbxthumb://type=AvatarHeadShot&id="..LocalPlayer.UserId.."&w=150&h=150" end
-        return ""
+Net.avatarPending={}
+Net.avatarQueue={}
+Net.avatarViews={}
+function Net.cancelAvatar(view)
+    local request=Net.avatarViews[view]
+    if not request then return end
+    Net.avatarViews[view]=nil
+    request.batch[view]=nil
+    request.connection:Disconnect()
+end
+function Net.clearAvatars()
+    for view in pairs(Net.avatarViews) do Net.cancelAvatar(view) end
+    table.clear(Net.avatarPending)
+    table.clear(Net.avatarQueue)
+    Net.avatarBusy=false
+end
+function Net.paintAvatar(view,id)
+    local image=id and ("rbxthumb://type=AvatarHeadShot&id="..string.format("%.0f",id).."&w=150&h=150") or "rbxasset://textures/ui/GuiImagePlaceholder.png"
+    if view.Image~=image then view.Image=image end
+end
+function Net.avatar(view,uid,name,profile)
+    if not running then return end
+    Net.cancelAvatar(view)
+    if tonumber(uid)==UserId then Net.paintAvatar(view,LocalPlayer.UserId);return end
+    if type(name)~="string" or name=="Unknown" or name:match("^Guest%d+$") or not name:match("^[%w_]+$") or #name>20 then Net.paintAvatar(view);return end
+    local id=tonumber(profile)
+    if not id or id<=0 then id=tonumber(cachedUserIds[name]) end
+    if not id or id<=0 then
+        local member=Players:FindFirstChild(name)
+        if member and member:IsA("Player") then id=member.UserId end
     end
-    if numId and numId > 0 then
-        return "rbxthumb://type=AvatarHeadShot&id=" .. numId .. "&w=150&h=150"
+    if id and id>0 then cachedUserIds[name]=id;Net.paintAvatar(view,id);return end
+    Net.paintAvatar(view)
+    if not Net.avatarPending[name] then
+        Net.avatarPending[name]={}
+        table.insert(Net.avatarQueue,name)
     end
-    if uname then
-        if cachedUserIds[uname] and tonumber(cachedUserIds[uname]) and tonumber(cachedUserIds[uname]) > 0 then
-            return "rbxthumb://type=AvatarHeadShot&id=" .. cachedUserIds[uname] .. "&w=150&h=150"
+    local request={batch=Net.avatarPending[name]}
+    Net.avatarViews[view]=request
+    request.batch[view]=true
+    request.connection=view.Destroying:Connect(function()
+        if Net.avatarViews[view]==request then Net.cancelAvatar(view) end
+    end)
+    if Net.avatarBusy then return end
+    Net.avatarBusy=true
+    Net.spawn(function()
+        local head=1
+        while running and head<=#Net.avatarQueue do
+            local key=Net.avatarQueue[head]
+            head+=1
+            local batch=Net.avatarPending[key]
+            if next(batch) then task.wait(.15) end
+            if not running then return end
+            if next(batch) then
+                local ok,result=pcall(function() return Players:GetUserIdFromNameAsync(key) end)
+                if not running then return end
+                local valid=ok and type(result)=="number" and result>0
+                if valid then cachedUserIds[key]=result end
+                for widget in pairs(batch) do
+                    Net.cancelAvatar(widget)
+                    if valid and widget.Parent then Net.paintAvatar(widget,result) end
+                end
+            end
+            Net.avatarPending[key]=nil
         end
-        local p = Players:FindFirstChild(uname)
-        if p and p.UserId > 0 then
-            cachedUserIds[uname] = p.UserId
-            return "rbxthumb://type=AvatarHeadShot&id=" .. p.UserId .. "&w=150&h=150"
-        end
-    end
-    return "rbxthumb://type=AvatarHeadShot&id=1&w=150&h=150"
+        table.clear(Net.avatarQueue)
+        Net.avatarBusy=false
+    end)
 end
 
 local function teleportToPlayerInServer(targetPlayer)
@@ -717,7 +778,6 @@ local function stopSpectate()
 end
 
 
-local VH = _G.VoidHub or (getgenv and getgenv().VoidHub) or (shared and shared.VoidHub)
 do
     local isClassic = false
     if VH and VH.UI then
@@ -805,7 +865,7 @@ if not ScreenGui.Parent then
     ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
 end
 
-CUI.outlineLabels = setmetatable({}, { __mode = "k" })
+CUI.outlineLabels = {}
 function CUI.refreshOutlines(settings)
     local mode = (settings and settings.UITextOutlineMode) or "Black Outline"
     if mode == CUI.lastOutline and mode ~= "Match Theme" and mode ~= "Match Menu Theme" then return end
@@ -818,7 +878,7 @@ end
 function CUI.applyOutline(obj)
     if obj and (obj:IsA("TextLabel") or obj:IsA("TextButton")) then CUI.outlineLabels[obj] = true end
     if not obj or (not obj:IsA("TextLabel") and not obj:IsA("TextButton")) then return end
-    local S = _G.VoidHub and _G.VoidHub.State and _G.VoidHub.State.S
+    local S = _G.WASOR and _G.WASOR.State and _G.WASOR.State.S
     local mode = (S and S.UITextOutlineMode) or "Black Outline"
     pcall(function()
         if mode == "None" or mode == "None (No Outline)" then
@@ -835,6 +895,8 @@ end
 
 for _, d in ipairs(ScreenGui:GetDescendants()) do CUI.applyOutline(d) end
 ScreenGui.DescendantAdded:Connect(CUI.applyOutline)
+ScreenGui.DescendantRemoving:Connect(function(obj) CUI.outlineLabels[obj] = nil end)
+ScreenGui.Destroying:Connect(function() table.clear(CUI.outlineLabels) end)
 
 function CUI.styleScrollBar(sf, thickness)
     if not sf then return end
@@ -883,7 +945,7 @@ function CUI.attachCarbon(parent, yOffset, zIndex, imgTrans)
         local asset = CUI.getAsset("carbon_bg", CUI.CARBON_URL, CUI.CARBON_PATHS)
         if asset and img and img.Parent then
             img.Image = asset
-            local S = _G.VoidHub and _G.VoidHub.State and _G.VoidHub.State.S
+            local S = _G.WASOR and _G.WASOR.State and _G.WASOR.State.S
             local isGlass = S and S.UITransparencyMode == "See-Through"
             img.Visible = (not S) or (S.PanelCarbonBg ~= false)
             img.ImageTransparency = isGlass and 0.24 or 0.03
@@ -1046,7 +1108,7 @@ do
     tt.Size = UDim2.new(0, 210, 1, 0)
     tt.Position = UDim2.new(0, 30, 0, 0)
     tt.BackgroundTransparency = 1
-    tt.Text = "WASOR Network Chat Hub v5.5"
+    tt.Text = "WASOR Network Chat Hub v5.6"
     tt.TextColor3 = Color3.fromRGB(255, 255, 255)
     tt.Font = HubTheme.fontBold
     tt.TextSize = 11
@@ -1304,7 +1366,7 @@ do
     av.Position = UDim2.new(0, 10, 0, 9)
     av.BackgroundColor3 = HubTheme.cardBg
     av.BorderSizePixel = 0
-    av.Image = getAvatarThumb(UserId, Username)
+    Net.avatar(av, UserId, Username)
     av.Parent = bar
     Instance.new("UICorner", av).CornerRadius = UDim.new(1, 0)
 
@@ -2226,7 +2288,7 @@ local function refreshHistoryUI(historyData)
             Av.Position = UDim2.new(0, 8, 0.5, -16)
             Av.BackgroundColor3 = HubTheme.sidebarBg
             Av.BorderSizePixel = 0
-            Av.Image = getAvatarThumb(item.user_id, uName)
+            Net.avatar(Av, item.user_id, uName, item.profile_id)
             Av.Parent = Row
             Instance.new("UICorner", Av).CornerRadius = UDim.new(1, 0)
 
@@ -3040,6 +3102,51 @@ ProfileBtnMention.MouseButton1Click:Connect(function()
     TextBox:CaptureFocus()
 end)
 
+function Net.here(user)
+    local id=tonumber(user and user.profile_id)
+    if not id or id<=0 or not user.current_game then return false end
+    local member=Players:GetPlayerByUserId(id)
+    return member~=nil and member.Name==user.username
+end
+function Net.canJoin(user)
+    local live=user and Net.rosterMap and Net.rosterMap[tostring(user.user_id)]
+    return live and live.user_id~=UserId and live.join_place==PlaceId and live.current_game~=nil and not Net.here(live)
+end
+function Net.join(user)
+    if Net.joining or not Net.canJoin(user) then return end
+    local ticket={}
+    Net.joining=ticket
+    Net.spawn(function()
+        local result=Net.call("join_session",{target=user.user_id,place_id=PlaceId})
+        if not running or Net.joining~=ticket then return end
+        if not result or not result.available or result.place_id~=PlaceId or not Net.canJoin(user)
+            or type(result.job_id)~="string" or #result.job_id~=36 or not result.job_id:match("^[%x%-]+$") then
+            Net.joining=nil
+            showToast("This session is no longer available.",HubTheme.red)
+            return
+        end
+        if result.job_id==JobId then
+            Net.joining=nil
+            showToast("You're already in this server.",HubTheme.green)
+            return
+        end
+        showToast("Joining "..user.username.."...",HubTheme.green)
+        local ok=pcall(function() game:GetService("TeleportService"):TeleportToPlaceInstance(PlaceId,result.job_id,LocalPlayer) end)
+        if not ok and Net.joining==ticket then
+            Net.joining=nil
+            showToast("Could not join this server.",HubTheme.red)
+        end
+    end)
+    task.delay(20,function() if Net.joining==ticket then Net.joining=nil end end)
+end
+Net.joinFailed=game:GetService("TeleportService").TeleportInitFailed:Connect(function(p,_,_,place)
+    if p==LocalPlayer and place==PlaceId and Net.joining then
+        Net.joining=nil
+        showToast("Join failed. The server may be full or closed.",HubTheme.red)
+    end
+end)
+ProfileBtnAction.Text="Join server"
+ProfileBtnAction.Activated:Connect(function() Net.join(currentProfileUser) end)
 ProfileBtnAction.Visible = false
 
 ProfileBtnSpectate.MouseButton1Click:Connect(function()
@@ -3069,6 +3176,7 @@ end)
 
 openUserProfile = function(user)
     if not user then return end
+    user=(Net.rosterMap and Net.rosterMap[tostring(user.user_id)]) or user
     currentProfileUser = user
     local uName = tostring(user.username or "Unknown")
     local uId = tonumber(user.user_id) or 0
@@ -3076,7 +3184,7 @@ openUserProfile = function(user)
     local inSameServer = uId == UserId
     local uExec = uId==UserId and myExecutor or sanitizeExecutor(user.executor)
 
-    ProfileAvatar.Image = getAvatarThumb(uId, uName)
+    Net.avatar(ProfileAvatar, uId, uName, user.profile_id)
     ProfileName.Text = uName
 
     ProfileExecBadge.BackgroundColor3 = getExecutorBadgeColor(uExec)
@@ -3135,6 +3243,7 @@ openUserProfile = function(user)
     local execHistoryStr = #execHistoryStrings>0 and table.concat(execHistoryStrings, ", ") or "Not recorded"
 
     local serverText = inSameServer and "<font color='rgb(88,101,242)'><b>In this server</b></font>" or "<font color='rgb(148,155,164)'>Not shared</font>"
+    if Net.canJoin(user) then serverText="Join available" elseif isOnline and Net.here(user) then serverText="In this server" end
     ProfileDetailsText.Text = string.format(
         "<b>User ID:</b> %s\n<b>Game:</b> %s\n<b>Current Executor:</b> %s\n<b>Executor history:</b> %s\n<b>Location:</b> %s\n<b>Status:</b> %s",
         tostring(uId > 0 and uId or "Unknown"),
@@ -3145,7 +3254,7 @@ openUserProfile = function(user)
         isOnline and "<font color='rgb(35,165,90)'>Online</font>" or ("Last seen: " .. tostring(user.updated_at or "Unknown"))
     )
 
-    ProfileBtnAction.Visible = false
+    ProfileBtnAction.Visible = Net.canJoin(user)==true
     ProfileBtnSpectate.Visible = false
 
     ProfileModal.Visible = true
@@ -3237,11 +3346,13 @@ local function createCategoryHeader(titleText, color)
     Label.Parent = Header
 end
 
+Net.publicSession=false
+pcall(function() Net.publicSession=game.PrivateServerId=="" and JobId~="" end)
 local function createUserRow(user, online)
     local uName = tostring(user.username or "Unknown")
     local uId = tonumber(user.user_id) or 0
     local uExec = uId==UserId and myExecutor or sanitizeExecutor(user.executor)
-    if uId > 0 then cachedUserIds[uName] = uId end
+    if tonumber(user.profile_id) and user.profile_id>0 then cachedUserIds[uName]=user.profile_id end
     cachedUserExecutors[uId] = uExec
 
     local inSameServer = uId == UserId
@@ -3275,7 +3386,7 @@ local function createUserRow(user, online)
     AvatarImg.Position = UDim2.new(0, 8, 0, 7)
     AvatarImg.BackgroundColor3 = HubTheme.windowBg
     AvatarImg.BorderSizePixel = 0
-    AvatarImg.Image = getAvatarThumb(uId, uName)
+    Net.avatar(AvatarImg, uId, uName, user.profile_id)
     AvatarImg.Parent = PlayerRow
     Instance.new("UICorner", AvatarImg).CornerRadius = UDim.new(1, 0)
 
@@ -3373,7 +3484,7 @@ local function createUserRow(user, online)
             Subtitle.Text = gameName .. (JobId~="" and (" • Server "..JobId:sub(1,8)) or "")
             Subtitle.TextColor3 = HubTheme.accent
         else
-            Subtitle.Text = user.current_game and ("Playing • "..user.current_game) or "Game not shared"
+            Subtitle.Text = Net.here(user) and ("In this server • "..gameName) or user.current_game and ("Playing • "..user.current_game) or "Game not shared"
             Subtitle.TextColor3 = Color3.fromRGB(120, 125, 134)
         end
     else
@@ -3382,49 +3493,39 @@ local function createUserRow(user, online)
     end
     Subtitle.Parent = PlayerRow
 
-    if online and uId ~= UserId then
-        if inSameServer then
-            local TpBtn = Instance.new("TextButton")
-            TpBtn.Size = UDim2.new(0, 50, 0, 26)
-            TpBtn.Position = UDim2.new(1, -115, 0, 11)
-            TpBtn.BackgroundColor3 = HubTheme.accent
-            TpBtn.Text = "⚡ TP"
-            TpBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-            TpBtn.Font = HubTheme.fontBold
-            TpBtn.TextSize = 10
-            TpBtn.Parent = PlayerRow
-            Instance.new("UICorner", TpBtn).CornerRadius = UDim.new(0, 4)
-            TpBtn.MouseButton1Click:Connect(function()
-                local p = Players:FindFirstChild(uName)
-                if p and teleportToPlayerInServer(p) then
-                    showToast("Teleported to " .. uName, HubTheme.green)
-                else
-                    showToast("Player not found in server", HubTheme.red)
-                end
-            end)
-
-            local SpecBtn = Instance.new("TextButton")
-            SpecBtn.Size = UDim2.new(0, 50, 0, 26)
-            SpecBtn.Position = UDim2.new(1, -60, 0, 11)
-            SpecBtn.BackgroundColor3 = Color3.fromRGB(48, 50, 56)
-            SpecBtn.Text = "👁️ Watch"
-            SpecBtn.TextColor3 = Color3.fromRGB(220, 222, 226)
-            SpecBtn.Font = HubTheme.fontBold
-            SpecBtn.TextSize = 10
-            SpecBtn.Parent = PlayerRow
-            Instance.new("UICorner", SpecBtn).CornerRadius = UDim.new(0, 4)
-            SpecBtn.MouseButton1Click:Connect(function()
-                local p = Players:FindFirstChild(uName)
-                if p and spectatePlayer(p) then
-                    SpectateText.Text = "👁️ Spectating: " .. uName
-                    SpectateHud.Visible = true
-                    showToast("Spectating " .. uName, HubTheme.accent)
-                else
-                    showToast("Could not spectate", HubTheme.red)
-                end
-            end)
-
+    if online and ((inSameServer and Net.supportsJoin and Net.publicSession) or Net.canJoin(user)) then
+        local btn=Instance.new("TextButton")
+        btn.Size=UDim2.fromOffset(92,26)
+        btn.Position=UDim2.new(1,-102,0,11)
+        btn.Font=HubTheme.fontBold
+        btn.TextSize=11
+        btn.TextColor3=Color3.new(1,1,1)
+        btn.BorderSizePixel=0
+        btn.Parent=PlayerRow
+        Instance.new("UICorner",btn).CornerRadius=UDim.new(0,4)
+        Subtitle.Size=UDim2.new(1,-158,0,16)
+        local function refresh()
+            btn.Text=inSameServer and (Net.allowJoin and "Stop joins" or "Allow joins") or "Join server"
+            btn.BackgroundColor3=inSameServer and not Net.allowJoin and HubTheme.accent or HubTheme.green
         end
+        refresh()
+        btn.Activated:Connect(function()
+            if not inSameServer then Net.join(user);return end
+            if not Net.allowJoin and (not Config.shareGame or not Config.shareGame()) then
+                showToast("Turn off Hide game in Chat first.",HubTheme.red)
+                return
+            end
+            if not Net.allowJoin and (Net.confirmJoinUntil or 0)<os.clock() then
+                Net.confirmJoinUntil=os.clock()+6
+                showToast("Members can join this server and read server chat. Tap again to allow.",HubTheme.accent)
+                return
+            end
+            Net.confirmJoinUntil=nil
+            Net.allowJoin=not Net.allowJoin
+            refresh()
+            showToast(Net.allowJoin and "Members can join this server and access its server chat." or "Server joins turned off.",HubTheme.accent)
+            if VH.refreshChatActivity then VH.refreshChatActivity() end
+        end)
     end
 end
 
@@ -3478,7 +3579,7 @@ refreshUIList = function(data)
     for _,list in ipairs({onlineList,offlineList}) do
         table.insert(keys,tostring(#list))
         for _,u in ipairs(list) do
-            table.insert(keys,table.concat({tostring(u.user_id),u.username,tostring(u.executor),tostring(u.current_game),tostring(u.job_id),tostring(u.is_admin),tostring(u.is_sub_admin)},"/"))
+            table.insert(keys,table.concat({tostring(u.user_id),u.username,tostring(u.executor),tostring(u.current_game),tostring(u.join_place),tostring(u.join_place and Net.here(u)),tostring(u.profile_id),tostring(Net.supportsJoin),tostring(Net.allowJoin),tostring(u.is_admin),tostring(u.is_sub_admin)},"/"))
         end
     end
     local sig=table.concat(keys,"|")
@@ -3521,7 +3622,7 @@ refreshUIList = function(data)
             targetThumb.Size = UDim2.new(0, 22, 0, 22)
             targetThumb.Position = UDim2.new(0, 6, 0.5, -11)
             targetThumb.BackgroundTransparency = 1
-            targetThumb.Image = getAvatarThumb(user.user_id, uName)
+            Net.avatar(targetThumb, user.user_id, uName, user.profile_id)
             targetThumb.Parent = TargetSelectorBtn
             Instance.new("UICorner", targetThumb).CornerRadius = UDim.new(1, 0)
 
@@ -3658,7 +3759,7 @@ refreshChatUI = function(messages, adminPool)
         AvatarBtn.Position = UDim2.new(0, 0, 0, 0)
         AvatarBtn.BackgroundColor3 = HubTheme.sidebarBg
         AvatarBtn.BorderSizePixel = 0
-        AvatarBtn.Image = getAvatarThumb(msg.user_id, uName)
+        Net.avatar(AvatarBtn, msg.user_id, uName, msg.profile_id)
         AvatarBtn.Parent = MsgFrame
         Instance.new("UICorner", AvatarBtn).CornerRadius = UDim.new(1, 0)
 
@@ -4115,7 +4216,7 @@ function Net.saveDirectory()
         for _,u in ipairs(list) do
             if #rows<2000 and tonumber(u.user_id) and not seen[u.user_id] then
                 seen[u.user_id]=true
-                table.insert(rows,{user_id=u.user_id,username=u.username,executor="Undisclosed",current_game="Undisclosed",updated_at="1970-01-01T00:00:00Z"})
+                table.insert(rows,{user_id=u.user_id,profile_id=u.profile_id,username=u.username,executor="Undisclosed",current_game="Undisclosed",updated_at="1970-01-01T00:00:00Z"})
             end
         end
     end
@@ -4149,6 +4250,7 @@ function Net.page(query,offline)
                 u.is_admin,u.is_sub_admin=live.is_admin,live.is_sub_admin
                 u.updated_at=live.updated_at
                 u.executor,u.current_game=live.executor,live.current_game
+                u.join_place=live.join_place
             else u.updated_at="1970-01-01T00:00:00Z" end
         end
         return result.users
@@ -4210,7 +4312,7 @@ function Net.publish(rows,query,offline)
             local ex=sanitizeExecutor(u.executor)
             -- Do not infer an executor usage history from presence.
             cachedUserExecutors[u.user_id]=ex
-            if u.user_id then cachedUserIds[u.username]=u.user_id end
+            if tonumber(u.profile_id) and u.profile_id>0 then cachedUserIds[u.username]=u.profile_id end
             if u.is_admin==true or u.is_sub_admin==true then cachedAdminPool[u.username]=true end
             if tostring(u.user_id)==tostring(UserId) then IsAdmin,IsSubAdmin=u.is_admin==true,u.is_sub_admin==true end
         end
@@ -4379,15 +4481,6 @@ end
 
 local function animateOpen() setVisible(true) end
 local function animateClose(onDone) setVisible(false, onDone) end
-local shortcut = UserInputService.InputBegan:Connect(function(input, gameProcessed)
-    if gameProcessed or UserInputService:GetFocusedTextBox() then return end
-    if input.KeyCode == Enum.KeyCode.RightControl or input.KeyCode == Enum.KeyCode.Insert then
-        local mod = VH.UI.moduleButtons["Network Chat Hub"]
-        if mod then mod.SetActive(not requestedVisible, true) end
-    end
-end)
-ScreenGui.Destroying:Connect(function() shortcut:Disconnect() end)
-
 SoundBtn.MouseButton1Click:Connect(function()
     soundEnabled = not soundEnabled
     SoundBtn.Text = soundEnabled and "🔊" or "🔇"
@@ -4475,6 +4568,17 @@ end)
 local function cleanupSelf(skipGui)
     if not running then return end
     running=false
+    Net.clearAvatars()
+    if Net.joinFailed then Net.joinFailed:Disconnect() end
+    if Net.allowJoin and Net.supportsJoin then
+        Net.allowJoin=false
+        local auth=TOKEN
+        task.spawn(function()
+            pcall(chatRequest,{Url=API_URL.."/rpc",Method="POST",Timeout=5,
+                Headers={Authorization="Bearer "..auth,["Content-Type"]="application/json"},
+                Body=HttpService:JSONEncode({op="stop_join",job_id=JobId})})
+        end)
+    end
     Net.dropSocket()
     for thread in pairs(Net.jobs) do
         if thread~=coroutine.running() then pcall(task.cancel,thread) end
@@ -4543,6 +4647,7 @@ ScreenGui:GetPropertyChangedSignal("Enabled"):Connect(Net.refreshVisibleTab)
 VH.refreshChatRoster = function() fetchUsers(false) end
 VH.refreshChatActivity = function()
     if not running or not Net.identityOK then return end
+    if Config.shareGame and not Config.shareGame() then Net.allowJoin=false end
     Net.spawn(function()
         updatePresence()
         Net.nextHistory=0
@@ -4551,11 +4656,16 @@ VH.refreshChatActivity = function()
 end
 Net.spawn(function()
     local ok,info=pcall(function() return MarketplaceService:GetProductInfoAsync(PlaceId) end)
-    if not ok then ok,info=pcall(function() return MarketplaceService["GetProductInfo"](MarketplaceService,PlaceId) end) end
+    if not ok or type(info)~="table" or not info.Name then
+        ok,info=pcall(function() return MarketplaceService["GetProductInfo"](MarketplaceService,PlaceId) end)
+    end
     if not running then return end
     if ok and type(info)=="table" and type(info.Name)=="string" then
         local title=info.Name:gsub("[%c<>]"," "):gsub(utf8.char(0x200D),""):match("^%s*(.-)%s*$")
-        if title~="" and #title<=160 then gameName=title end
+        if title~="" then
+            local cut=#title>160 and utf8.offset(title,0,161)
+            gameName=cut and title:sub(1,cut-1) or title
+        end
     end
     Net.gameResolved=true
     if Net.identityOK and Config.shareActivity and Config.shareActivity() and (not Config.shareGame or Config.shareGame()) then VH.refreshChatActivity() end
@@ -4590,6 +4700,7 @@ Net.spawn(function()
             if hello and hello.user and tonumber(hello.user.user_id)==UserId and hello.user.username==Username then
                 Net.authRejected=false
                 Net.identityOK=true
+                Net.supportsJoin=hello.supports_join==true
                 Net.profileId=hello.user.profile_id or UserId
                 Net.helloFailures=0
                 Net.nextUsers=0
@@ -4606,7 +4717,7 @@ Net.spawn(function()
                 Net.helloFailures=(Net.helloFailures or 0)+1
                 if VH.UI.setChatStatus then VH.UI.setChatStatus("Reconnecting") end
                 if hello or (Net.authRejected and not Config.renew) then
-                    if VH.onChatAuthFailed then task.defer(VH.onChatAuthFailed, Net.onlineUsers) end
+                    task.defer(Net.notifyAuthFailure)
                     return
                 end
                 if reason~="retry later" and os.clock()>=(Net.nextLoginWarning or 0) then
@@ -4643,7 +4754,7 @@ Net.spawn(function()
 end)
 
 local function syncWithWasorTheme()
-    local currentVH = _G.VoidHub
+    local currentVH = _G.WASOR
     local curS = currentVH and currentVH.State and currentVH.State.S
     local c1 = currentVH and currentVH.State and currentVH.State.currentThemeColor
     local c2 = (currentVH and currentVH.State and currentVH.State.currentThemeGradientColor) or c1
@@ -4719,7 +4830,7 @@ local function syncWithWasorTheme()
 end
 
 pcall(function()
-    local currentVH = _G.VoidHub
+    local currentVH = _G.WASOR
     if currentVH and currentVH.UI and type(currentVH.UI.themeToggles) == "table" then
         Net.themeList=currentVH.UI.themeToggles
         Net.themeHandler=function()
@@ -4734,7 +4845,7 @@ Net.spawn(function()
     while running do
         task.wait(0.25)
         if running then
-            local currentVH = _G.VoidHub
+            local currentVH = _G.WASOR
             local st = currentVH and currentVH.State
             local curS = st and st.S
             local c = st and st.currentThemeColor

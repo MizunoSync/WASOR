@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local State = VH.State
 local S = State.S
 local Utils = VH.Utils
@@ -63,7 +63,7 @@ local camChildConnection = nil
 
 local function getGuiParent()
     local success, core = pcall(function()
-        return (gethui and gethui()) or (get_hidden_gui and get_hidden_gui()) or CoreGui
+        return ((gethui and gethui()) or (get_hidden_gui and get_hidden_gui()))
     end)
     if success and core then return core end
     return localPlayer:WaitForChild("PlayerGui")
@@ -176,8 +176,8 @@ local function portraitDistance(size, aspect, fov, padding)
 end
 
 local fitDistance, fitCenter, fitDelay, fitTarget, centerTarget
-local function setupDollModel()
-    fitDistance, fitCenter, fitDelay = nil, nil, 0
+local function clearDollModel()
+    fitDistance, fitCenter, fitDelay, fitTarget, centerTarget = nil, nil, 0, nil, nil
     if dollCharClone then
         pcall(function() dollCharClone:Destroy() end)
         dollCharClone = nil
@@ -199,6 +199,10 @@ local function setupDollModel()
     dollTrackedMotors = {}
     dollTrackedDirty = true
     lastDollScanTime = 0
+end
+
+local function setupDollModel()
+    clearDollModel()
     if not worldModel then return end
 
     local char = localPlayer.Character
@@ -1192,30 +1196,8 @@ local function updateDollStep(dt)
     updatePortraitCamera(dt, realHRP, localVel)
 end
 
-local function togglePaperDollHUD(v)
-    S.PaperDollActive = v
-    saveConfig()
-    if v then
-        initPaperDollHUD()
-        connectCharListeners(localPlayer.Character)
-        setupDollModel()
-        if hudFrame then
-            hudFrame.Visible = true
-            if UI and UI.clampFrameToViewport then UI.clampFrameToViewport(hudFrame, false, 1, 0) end
-        end
-        pcall(function()
-            RunService:BindToRenderStep("VoidPaperDollUpdate", Enum.RenderPriority.Camera.Value + 1, updateDollStep)
-        end)
-    else
-        connectCharListeners(nil)
-        if hudFrame then hudFrame.Visible = false end
-        pcall(function()
-            RunService:UnbindFromRenderStep("VoidPaperDollUpdate")
-        end)
-    end
-end
-
-local respawn = localPlayer.CharacterAdded:Connect(function(newChar)
+local respawn
+local function onRespawn(newChar)
     if not S.PaperDollActive then return end
     connectCharListeners(newChar)
     local version = avatarGeneration
@@ -1223,16 +1205,40 @@ local respawn = localPlayer.CharacterAdded:Connect(function(newChar)
         if version ~= avatarGeneration or not State.uiRunning then return end
         if S.PaperDollActive and hudFrame and hudFrame.Parent and hudFrame.Visible and newChar == localPlayer.Character then setupDollModel() end
     end)
-end)
-Utils.registerCleanup("PaperDollHUD", function()
-    respawn:Disconnect()
+end
+
+local function releasePaperDoll()
+    if respawn then respawn:Disconnect(); respawn = nil end
     connectCharListeners(nil)
-    RunService:UnbindFromRenderStep("VoidPaperDollUpdate")
-    if hudFrame and hudFrame.Parent and hudFrame.Parent.Name == "WASOR_PaperDollHUD" then hudFrame.Parent:Destroy() end
-    hudFrame = nil
-end)
+    if dollInitialized then
+        RunService:UnbindFromRenderStep("VoidPaperDollUpdate")
+        clearDollModel()
+        if hudScreenGui then hudScreenGui:Destroy() end
+        hudScreenGui, hudFrame, viewport, worldModel, dollCamera, viewToggleBtn = nil, nil, nil, nil, nil, nil
+        dollInitialized = false
+    end
+end
 
+local function togglePaperDollHUD(v)
+    S.PaperDollActive = v
+    if not v then
+        releasePaperDoll()
+    elseif not respawn or not hudFrame or not hudFrame.Parent then
+        if respawn then releasePaperDoll() end
+        initPaperDollHUD()
+        respawn = localPlayer.CharacterAdded:Connect(onRespawn)
+        connectCharListeners(localPlayer.Character)
+        setupDollModel()
+        if hudFrame then
+            hudFrame.Visible = true
+            if UI and UI.clampFrameToViewport then UI.clampFrameToViewport(hudFrame, false, 1, 0) end
+        end
+        RunService:BindToRenderStep("VoidPaperDollUpdate", Enum.RenderPriority.Camera.Value + 1, updateDollStep)
+    end
+    saveConfig()
+end
 
+Utils.registerCleanup("PaperDollHUD", releasePaperDoll)
 
 registerModule("Render", "Paper DollView", 440, 50, true, S.PaperDollActive, function(v)
     togglePaperDollHUD(v)

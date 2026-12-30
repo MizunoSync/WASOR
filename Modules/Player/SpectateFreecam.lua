@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local Services = VH.Services
 local State = VH.State
 local S = State.S
@@ -528,8 +528,19 @@ registerModule("Player", "Spectate / Freecam / Camera", 160, 50, false, false, n
     local function addPlayer(p)
         if p ~= LP and not cards[p] then cards[p] = createCard(p) end
     end
-    local addedCon = Players.PlayerAdded:Connect(function(p)
-        addPlayer(p)
+    local addedCon
+    UI.watchPanelVisibility(drawer, function(open)
+        if not open then
+            if addedCon then addedCon:Disconnect(); addedCon = nil end
+            return
+        end
+        addedCon = Players.PlayerAdded:Connect(function(p)
+            if not addedCon or not State.uiRunning then return end
+            addPlayer(p)
+            renderPlayers()
+            filterCards()
+        end)
+        for _, p in ipairs(Players:GetPlayers()) do addPlayer(p) end
         renderPlayers()
         filterCards()
     end)
@@ -540,14 +551,12 @@ registerModule("Player", "Spectate / Freecam / Camera", 160, 50, false, false, n
             cards[p].card:Destroy()
             cards[p] = nil
         end
-        filterCards()
+        if addedCon then filterCards() end
     end)
-    for _, p in ipairs(Players:GetPlayers()) do addPlayer(p) end
-    filterCards()
 
     box.Destroying:Connect(function()
         cancelTeleport()
-        addedCon:Disconnect(); removedCon:Disconnect()
+        removedCon:Disconnect()
         if UI.refreshSpectateSelector == renderPlayers then
             UI.refreshSpectateSelector, UI.syncFreecamToggle, UI.syncSpectateSettings = nil, nil, nil
             spectateStatsLabels.name, spectateStatsLabels.hp, spectateStatsLabels.team = nil, nil, nil
@@ -555,7 +564,6 @@ registerModule("Player", "Spectate / Freecam / Camera", 160, 50, false, false, n
         end
         table.clear(cards)
     end)
-    table.insert(S.Connections, addedCon)
     table.insert(S.Connections, removedCon)
     renderPlayers()
 end, true, 340, 480)

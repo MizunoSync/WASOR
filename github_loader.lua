@@ -1,52 +1,73 @@
-local _loaderNow = tick()
-if _G.WASOR_Loading == true and _G.WASOR_LoadingTime and (_loaderNow - _G.WASOR_LoadingTime) < 15 then
-    warn("[WASOR 5.5] Injection already in progress. Aborting duplicate execution.")
-    return
+local previous = _G.WASOR_LoaderSession
+if type(previous) == "table" and type(previous.owner) == "thread" then
+    if coroutine.status(previous.owner) ~= "dead" then
+        warn("[WASOR] Already loading.")
+        return
+    end
+    if previous.close then pcall(previous.close) end
+    _G.WASOR_Loaded = false
+    _G.WASOR_LoaderSession = nil
+    _G.WASOR_Loading = false
 end
 
-local _hasLiveGui = (_G.WASOR_ScreenGui and _G.WASOR_ScreenGui.Parent ~= nil)
-    and (_G.VoidHub and _G.VoidHub.UI and _G.VoidHub.UI.GetMainContainer and _G.VoidHub.UI.GetMainContainer() and _G.VoidHub.UI.GetMainContainer().Parent ~= nil)
+local legacy = _G.VoidHub
+if type(legacy) ~= "table" or not (legacy.UI and legacy.State and legacy.Cleanup)
+    or (_G.WASOR ~= nil and legacy ~= _G.WASOR) then
+    legacy = nil
+end
+if legacy then _G.WASOR = legacy end
+
+local hasContainer, container = pcall(function()
+    local ui = _G.WASOR and _G.WASOR.UI
+    return ui and ui.GetMainContainer and ui.GetMainContainer()
+end)
+local _hasLiveGui = _G.WASOR_ScreenGui and _G.WASOR_ScreenGui.Parent and hasContainer and container and container.Parent
 if _G.WASOR_Loaded == true and _hasLiveGui and not _G.WASOR_IsReloading then
     pcall(function()
-        if _G.VoidHub and _G.VoidHub.UI then
-            local c = _G.VoidHub.UI.GetMainContainer and _G.VoidHub.UI.GetMainContainer()
+        if _G.WASOR and _G.WASOR.UI then
+            local c = container
             if c then
                 c.Visible = true
-                if _G.VoidHub.State then _G.VoidHub.State.uiVisible = true end
+                if _G.WASOR.State then _G.WASOR.State.uiVisible = true end
             end
-            if _G.VoidHub.Utils and _G.VoidHub.Utils.notify then
-                _G.VoidHub.Utils.notify("WASOR is already running! (UI Shown)", Color3.fromRGB(141, 47, 196))
+            if _G.WASOR.Utils and _G.WASOR.Utils.notify then
+                _G.WASOR.Utils.notify("WASOR is already running! (UI Shown)", Color3.fromRGB(141, 47, 196))
             end
         end
     end)
     return
 end
 
+local session = {owner = coroutine.running()}
+_G.WASOR_LoaderSession = session
+_G.WASOR_Loaded = false
 _G.WASOR_Loading = true
-_G.WASOR_LoadingTime = _loaderNow
+_G.WASOR_LoadingTime = tick()
 
-task.spawn(function()
-    pcall(function()
-        local s = Instance.new("Sound")
-        s.Name = "WASOR_StartupSound"
-        s.SoundId = "rbxassetid://92927842693188"
-        s.Volume = 1
-        s.Parent = game:GetService("SoundService") or workspace
-        if not s.IsLoaded then
-            pcall(function() s.Loaded:Wait() end)
+local function rollback(hub)
+    if not hub or _G.WASOR ~= hub then return end
+    if hub.Cleanup and hub.Cleanup.cleanupAll then pcall(hub.Cleanup.cleanupAll) end
+    local state = hub.State
+    if state then
+        state.uiRunning = false
+        if state.releaseHumanoidWatchers then pcall(state.releaseHumanoidWatchers) end
+        for _, conn in pairs(state.S and state.S.Connections or {}) do
+            pcall(function() conn:Disconnect() end)
         end
-        s:Play()
-        s.Ended:Connect(function()
-            pcall(function() s:Destroy() end)
-        end)
-        task.delay(15, function()
-            if s and s.Parent then
-                pcall(function() s:Destroy() end)
-            end
-        end)
-    end)
-end)
+    end
+    for _, fn in pairs(hub.CleanupCallbacks or {}) do pcall(fn) end
+    hub.CleanupCallbacks = {}
+    if _G.WASOR == hub then _G.WASOR = nil end
+    if _G.VoidHub == hub then _G.VoidHub = nil end
+    if getgenv then pcall(function()
+        if getgenv().WASOR == hub then getgenv().WASOR = nil end
+        if getgenv().VoidHub == hub then getgenv().VoidHub = nil end
+    end) end
+end
 
+local function runLoader()
+if type(previous) == "table" and previous.hub then rollback(previous.hub) end
+previous = nil
 if not _G.WASOR_ActiveDrawings then _G.WASOR_ActiveDrawings = {} end
 
 local isReloadingSession = (_G.WASOR_IsReloading == true)
@@ -58,8 +79,8 @@ if isReloadingSession then
         _G.WASOR_ChatHub_LoadedCode = nil
     end)
     pcall(function()
-        if _G.VoidHub and type(_G.VoidHub) == "table" and _G.VoidHub.Cleanup and _G.VoidHub.Cleanup.cleanupAll then
-            _G.VoidHub.Cleanup.cleanupAll()
+        if _G.WASOR and type(_G.WASOR) == "table" and _G.WASOR.Cleanup and _G.WASOR.Cleanup.cleanupAll then
+            _G.WASOR.Cleanup.cleanupAll()
         end
     end)
     pcall(function()
@@ -74,33 +95,18 @@ if isReloadingSession then
             _G.WASOR_ActiveDrawings = {}
         end
     end)
-    pcall(function()
-        if cleardrawcache then
-            cleardrawcache()
-        end
-    end)
-    _G.VoidHub = nil
+    _G.WASOR = nil
     _G.WASOR_Loaded = nil
     _G.WASOR_Reloading = nil
     _G.WASOR_IsReloading = nil
-    print("[WASOR 5.5] Existing instance detected. Cleaned up and reloading...")
+    print("[WASOR 5.6] Existing instance detected. Cleaned up and reloading...")
 end
 
-if _G.VoidHub and type(_G.VoidHub) == "table" and _G.VoidHub.Cleanup and _G.VoidHub.Cleanup.cleanupAll then
-    pcall(_G.VoidHub.Cleanup.cleanupAll)
+if _G.WASOR and type(_G.WASOR) == "table" and _G.WASOR.Cleanup and _G.WASOR.Cleanup.cleanupAll then
+    pcall(_G.WASOR.Cleanup.cleanupAll)
 end
 
-pcall(function()
-    if cleardrawcache then
-        cleardrawcache()
-    end
-end)
-
-pcall(function()
-    if delfile and isfile and isfile("autoexec/WASOR.lua") then
-        delfile("autoexec/WASOR.lua")
-    end
-end)
+_G.WASOR_Loading = true
 
 pcall(function()
     local RunService = game:GetService("RunService")
@@ -118,8 +124,6 @@ pcall(function()
     local lp = Players.LocalPlayer
     local char = lp and lp.Character
     if char then
-        local hrp = char:FindFirstChild("HumanoidRootPart")
-        if hrp then hrp.CanCollide = false end
         for _, d in ipairs(char:GetDescendants()) do
             if d:IsA("Sound") and string.sub(d.Name, 1, 3) == "WW_" then
                 pcall(function() d:Destroy() end)
@@ -149,7 +153,7 @@ pcall(function()
     for _, parent in ipairs(containers) do
         pcall(function()
             for _, child in ipairs(parent:GetChildren()) do
-                if child.Name == "MeteorRobloxGUI" or child.Name == "WallWalkToggleUI" or child.Name == "DiscordNetworkHub" or child.Name == "MinimapGui" or child.Name == "VoidCustomNametag" or child.Name == "EulaFrame" or child.Name == "WASOR_PaperDollHUD" or child.Name == "WASOR_ESPPreviewGui" or child.Name == "MinimalVisualizerGui" or child.Name == "VoidNo3DCoverGui" or child.Name == "TranscendingViewportGui" or child.Name == "xzypMusicPlayer" or child.Name == "WASOR_MobileFloatingBinds" or child.Name == "WASOR_PlaceCheckpointsGui" or child.Name == "WASOR_PlayerLogsGui" or child.Name == "WASOR_DeltaKeyboardPrompt" or child:FindFirstChild("MainUIContainer") or child:FindFirstChild("StudioTopRibbon") then
+                if child.Name == "WASOR_UI" or child.Name == "MeteorRobloxGUI" or child.Name == "WallWalkToggleUI" or child.Name == "DiscordNetworkHub" or child.Name == "MinimapGui" or child.Name == "VoidCustomNametag" or child.Name == "EulaFrame" or child.Name == "WASOR_PaperDollHUD" or child.Name == "WASOR_ESPPreviewGui" or child.Name == "MinimalVisualizerGui" or child.Name == "VoidNo3DCoverGui" or child.Name == "TranscendingViewportGui" or child.Name == "xzypMusicPlayer" or child.Name == "WASOR_MobileFloatingBinds" or child.Name == "WASOR_PlaceCheckpointsGui" or child.Name == "WASOR_PlayerLogsGui" or child.Name == "WASOR_DeltaKeyboardPrompt" then
                     pcall(function() child:Destroy() end)
                 end
             end
@@ -157,8 +161,16 @@ pcall(function()
     end
 end)
 
-_G.VoidHub = {}
-if getgenv then pcall(function() getgenv().VoidHub = _G.VoidHub end) end
+if legacy and legacy == _G.VoidHub then
+    _G.VoidHub = nil
+    if getgenv then pcall(function()
+        if getgenv().VoidHub == legacy then getgenv().VoidHub = nil end
+    end) end
+end
+legacy = nil
+_G.WASOR = {}
+session.hub = _G.WASOR
+if getgenv then pcall(function() getgenv().WASOR = _G.WASOR end) end
 
 local Wallpapers = {
     "https://i.pinimg.com/736x/3d/60/f1/3d60f1d1d3d16d222b0e9944cc26c631.jpg",
@@ -176,7 +188,9 @@ local Wallpapers = {
 local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
-local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
+local playerDeadline = os.clock() + 15
+while not Players.LocalPlayer and os.clock() < playerDeadline do task.wait() end
+local LocalPlayer = assert(Players.LocalPlayer, "Local player unavailable")
 
 local function getSafeContainer()
     if gethui then
@@ -189,7 +203,7 @@ local function getSafeContainer()
     end
     local ok, coreGui = pcall(function() return game:GetService("CoreGui") end)
     if ok and coreGui then return coreGui end
-    return LocalPlayer:WaitForChild("PlayerGui")
+    return assert(LocalPlayer:WaitForChild("PlayerGui", 10), "Player interface unavailable")
 end
 
 local function getGuiContainers()
@@ -377,6 +391,33 @@ local function stopLoadingRenderLoop()
     end
 end
 
+local UpdateWarningGui, startupSound, wallpaperThread, warningThread
+session.close = function()
+    loadingClosed = true
+    stopLoadingRenderLoop()
+    for _, thread in pairs({wallpaperThread, warningThread}) do
+        if thread ~= coroutine.running() and coroutine.status(thread) ~= "dead" then
+            pcall(task.cancel, thread)
+        end
+    end
+    for _, object in pairs({LoadingScreenGui, UpdateWarningGui, startupSound}) do
+        pcall(function() object:Destroy() end)
+    end
+    LoadingScreenGui, UpdateWarningGui, startupSound = nil, nil, nil
+end
+
+pcall(function()
+    local s = Instance.new("Sound")
+    startupSound = s
+    s.Name = "WASOR_StartupSound"
+    s.SoundId = "rbxassetid://92927842693188"
+    s.Volume = 1
+    s.Parent = game:GetService("SoundService")
+    game:GetService("Debris"):AddItem(s, 15)
+    s.Ended:Once(function() s:Destroy() end)
+    s:Play()
+end)
+
 loadingScreenMode = tostring(loadingScreenMode):match("^%s*(.-)%s*$")
 if not table.find({"Fully Hidden", "No Image", "Transparent", "Normal"}, loadingScreenMode) then loadingScreenMode = "Normal" end
 if loadingScreenMode ~= "Fully Hidden" then
@@ -497,7 +538,7 @@ if loadingScreenMode ~= "Fully Hidden" then
     local white = Color3.fromRGB(245, 247, 255)
     local muted = Color3.fromRGB(175, 182, 202)
     local title = label("TitleLabel", "WASOR", 20, 14, 106, 30, 24, white, true)
-    local version = label("Version", "v5.5", 0, 19, 0, 21, 11, white, true)
+    local version = label("Version", "v5.6", 0, 19, 0, 21, 11, white, true)
     version.Position = UDim2.new(1, -66, 0, 19)
     version.Size = UDim2.fromOffset(46, 21)
     version.TextXAlignment = Enum.TextXAlignment.Center
@@ -550,7 +591,7 @@ if loadingScreenMode ~= "Fully Hidden" then
     end
 
     if BgImage and chosenUrl then
-        task.spawn(function()
+        wallpaperThread = task.spawn(function()
             local function active()
                 return not loadingClosed and BgImage.Parent
             end
@@ -643,7 +684,14 @@ local CoreModules = {
     "Core/Localization",
     "Core/Logger",
     "Core/Cleanup",
-    "Core/UI"
+    "Core/UILists",
+    "Core/UIAnimations",
+    "Core/UITheme",
+    "Core/UINotifications",
+    "Core/UIControls",
+    "Core/UI",
+    "Core/UIHistory",
+    "Core/HUDStats"
 }
 
 local Modules = {
@@ -909,7 +957,6 @@ if hasFileSystem and delfile and isfile and (forceUpdate or (latestSHA and cache
 end
 local commitDisplay = (latestSHA and #latestSHA >= 7 and latestSHA:sub(1, 7)) or (latestSHA or "latest")
 
-local UpdateWarningGui = nil
 local showWarning = isReloadingSession or (isUpdatingRepo and (loadingScreenMode == "Fully Hidden" or not LoadingScreenGui))
 if showWarning then
     UpdateWarningGui = ScreenContainer:FindFirstChild("WASOR_ReloadWarning") or ScreenContainer:FindFirstChild("WASOR_UpdateWarning")
@@ -978,19 +1025,27 @@ end
 local downloadFailed = false
 
 -- Keep playback on the same revision as the overlay, even after a branch update.
-_G.VoidHub.readMusicPlayer = function()
+local function prepareSource(content)
+    if type(content) == "string" and _G.WASOR == session.hub and _G.VoidHub == nil
+        and content:find("_G.VoidHub", 1, true) then
+        _G.VoidHub = session.hub
+    end
+    return content
+end
+
+_G.WASOR.readMusicPlayer = function()
     local url = latestSHA and string.format("https://raw.githubusercontent.com/%s/%s/%s/musicplayer.lua",
         GITHUB_USERNAME, GITHUB_REPO, latestSHA) or (BASE_URL .. "musicplayer.lua")
-    return httpRequest(url)
+    return prepareSource(httpRequest(url))
 end
 
-_G.VoidHub.readChatHub = function()
+_G.WASOR.readChatHub = function()
     local url = latestSHA and string.format("https://raw.githubusercontent.com/%s/%s/%s/CompatibleScripts/Chathub.lua",
         GITHUB_USERNAME, GITHUB_REPO, latestSHA) or (BASE_URL .. "CompatibleScripts/Chathub.lua")
-    return httpRequest(url)
+    return prepareSource(httpRequest(url))
 end
 
-local function executeFile(path)
+local function readModuleSource(path)
     local content = nil
     local cachePath = "WASOR_Cache/" .. path .. ".lua"
 
@@ -1033,33 +1088,46 @@ local function executeFile(path)
         end
     end
 
-    if content then
-        local func, err = loadstring(content, path)
-        if func then
-            local errTrace = nil
-            local runSuccess, runErr = xpcall(func, function(e)
-                errTrace = debug.traceback(tostring(e), 2)
-                return e
-            end)
-            if not runSuccess then
-                error(errTrace or tostring(runErr), 0)
-            end
-        else
-            error("Parse error in " .. path .. ": " .. tostring(err), 0)
-        end
-    else
-        error("Failed to retrieve " .. path, 0)
+    if not content then
+        error("Missing " .. path .. ".lua in GitHub build " .. commitDisplay .. " and local cache. Check the published Core folder.", 0)
+    end
+    return content
+end
+
+local function selectCoreLayout(paths, uiSource)
+    if not uiSource:find("UI.InitializeUI", 1, true) then return end
+    local embedded = {
+        ["Core/UILists"] = not uiSource:find("VH.UILists", 1, true),
+        ["Core/UIAnimations"] = not uiSource:find("VH.UIAnimations", 1, true),
+        ["Core/UITheme"] = not uiSource:find("VH.UITheme", 1, true),
+        ["Core/UINotifications"] = not uiSource:find("VH.UINotifications", 1, true),
+        ["Core/UIControls"] = not uiSource:find("VH.UIControls", 1, true),
+        ["Core/UIHistory"] = not uiSource:find("UI.addNotificationHistory", 1, true),
+        ["Core/HUDStats"] = not uiSource:find("VH.HUDStats", 1, true) and not uiSource:find("UI.addNotificationHistory", 1, true),
+    }
+    for i = #paths, 1, -1 do
+        if embedded[paths[i]] then table.remove(paths, i) end
     end
 end
 
+local function executeFile(path, source)
+    local content = source or readModuleSource(path)
+    local func, err = loadstring(prepareSource(content), path)
+    if not func then error("Parse error in " .. path .. ": " .. tostring(err), 0) end
+    local ok, trace = xpcall(func, function(reason)
+        return debug.traceback(tostring(reason), 2)
+    end)
+    if not ok then error(trace, 0) end
+end
+
 local failedModules = {}
-_G.VoidHub.moduleErrors = failedModules
-local function runFile(path)
-    local ok, err = pcall(executeFile, path)
+_G.WASOR.moduleErrors = failedModules
+local function runFile(path, source)
+    local ok, err = pcall(executeFile, path, source)
     if ok then return end
     downloadFailed = true
     writeCrashLog(path, err, debug.traceback())
-    if path:sub(1, 5) == "Core/" then error("Failed to load " .. path, 0) end
+    if path:sub(1, 5) == "Core/" then error("Failed to load " .. path .. ": " .. tostring(err), 0) end
     table.insert(failedModules, path)
 end
 
@@ -1100,15 +1168,19 @@ local function updateLoaderProgress(name)
 end
 
 local initSuccess, initErr = pcall(function()
+    local uiSource = readModuleSource("Core/UI")
+    selectCoreLayout(CoreModules, uiSource)
+    totalModules = #CoreModules + #Modules + 3
     for _, modulePath in ipairs(CoreModules) do
         updateLoaderProgress(modulePath)
-        runFile(modulePath)
+        runFile(modulePath, modulePath == "Core/UI" and uiSource or nil)
     end
+    uiSource = nil
 
-    if _G.VoidHub and _G.VoidHub.UI and _G.VoidHub.UI.InitializeUI then
+    if _G.WASOR and _G.WASOR.UI and _G.WASOR.UI.InitializeUI then
         updateLoaderProgress("Core/UI")
-        _G.VoidHub.UI.InitializeUI()
-        local c = _G.VoidHub.UI.GetMainContainer and _G.VoidHub.UI.GetMainContainer()
+        _G.WASOR.UI.InitializeUI()
+        local c = _G.WASOR.UI.GetMainContainer and _G.WASOR.UI.GetMainContainer()
         if c then c.Visible = false end
         task.wait()
     end
@@ -1123,15 +1195,15 @@ local initSuccess, initErr = pcall(function()
 
     updateLoaderProgress("Finalizing...")
 
-    if _G.VoidHub and _G.VoidHub.Config and _G.VoidHub.Config.restoreTeleportSession then
-        pcall(_G.VoidHub.Config.restoreTeleportSession)
+    if _G.WASOR and _G.WASOR.Config and _G.WASOR.Config.restoreTeleportSession then
+        pcall(_G.WASOR.Config.restoreTeleportSession)
     end
 
-    if _G.VoidHub and _G.VoidHub.UI and _G.VoidHub.UI.selectTab then
-        pcall(_G.VoidHub.UI.selectTab, "Modules")
+    if _G.WASOR and _G.WASOR.UI and _G.WASOR.UI.selectTab then
+        pcall(_G.WASOR.UI.selectTab, "Modules")
     end
-    if _G.VoidHub and _G.VoidHub.UI and _G.VoidHub.UI.updateAllModuleVisuals then
-        pcall(_G.VoidHub.UI.updateAllModuleVisuals)
+    if _G.WASOR and _G.WASOR.UI and _G.WASOR.UI.updateAllModuleVisuals then
+        pcall(_G.WASOR.UI.updateAllModuleVisuals)
     end
 end)
 
@@ -1157,8 +1229,9 @@ if UpdateLabel then
     end
 end
 
+local warningDeadline = os.clock() + 1.1
 if UpdateWarningGui and UpdateWarningGui.Parent then
-    task.spawn(function()
+    warningThread = task.spawn(function()
         pcall(function()
             local wl = UpdateWarningGui:FindFirstChild("UpdateWarningText") or UpdateWarningGui:FindFirstChild("ReloadWarningText")
             if wl then
@@ -1176,7 +1249,7 @@ if UpdateWarningGui and UpdateWarningGui.Parent then
                 task.wait(0.65)
                 local tw = TweenService:Create(wl, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { TextTransparency = 1, TextStrokeTransparency = 1 })
                 tw:Play()
-                tw.Completed:Wait()
+                task.wait(0.30)
             end
             if UpdateWarningGui and UpdateWarningGui.Parent then
                 UpdateWarningGui:Destroy()
@@ -1187,95 +1260,78 @@ if UpdateWarningGui and UpdateWarningGui.Parent then
 end
 
 pcall(function()
-    if _G.VoidHub and _G.VoidHub.Utils and _G.VoidHub.Utils.notify then
+    if _G.WASOR and _G.WASOR.Utils and _G.WASOR.Utils.notify then
         if loadWarning then
-            _G.VoidHub.Utils.notify(loadWarning, Color3.fromRGB(235, 158, 63))
+            _G.WASOR.Utils.notify(loadWarning, Color3.fromRGB(235, 158, 63))
         elseif isReloadingSession then
             if isUpdatingRepo then
-                _G.VoidHub.Utils.notify("W-A-S-O-R: Reload and update finished to commit " .. commitDisplay .. " (100%)", Color3.fromRGB(50, 195, 75))
+                _G.WASOR.Utils.notify("W-A-S-O-R: Reload and update finished to commit " .. commitDisplay .. " (100%)", Color3.fromRGB(50, 195, 75))
             else
-                _G.VoidHub.Utils.notify("W-A-S-O-R: Reload finished (100%)", Color3.fromRGB(50, 195, 75))
+                _G.WASOR.Utils.notify("W-A-S-O-R: Reload finished (100%)", Color3.fromRGB(50, 195, 75))
             end
         elseif isUpdatingRepo then
-            _G.VoidHub.Utils.notify("W-A-S-O-R: Update finished to commit " .. commitDisplay .. " (100%)", Color3.fromRGB(50, 195, 75))
+            _G.WASOR.Utils.notify("W-A-S-O-R: Update finished to commit " .. commitDisplay .. " (100%)", Color3.fromRGB(50, 195, 75))
         end
     end
 end)
 
-local function finishLoadingAndStartUI()
-    loadingClosed = true
-    stopLoadingRenderLoop()
-    _G.WASOR_Loading = false
-    if initSuccess and _G.VoidHub and _G.VoidHub.UI and _G.VoidHub.UI.startPostLoadSequence then
-        pcall(_G.VoidHub.UI.startPostLoadSequence)
-    end
-end
-
 if LoadingScreenGui and LoadingScreenGui.Parent then
-    task.spawn(function()
-        pcall(function()
-            local waitStart = os.clock()
-            while displayedProgressAlpha < 0.99 and (os.clock() - waitStart) < 0.28 do
-                task.wait()
+    pcall(function()
+        local waitStart = os.clock()
+        while displayedProgressAlpha < 0.99 and (os.clock() - waitStart) < 0.28 do
+            task.wait()
+        end
+        if BgImage and BgImage.Parent then
+            local deadline = waitStart + 0.85
+            while not wallpaperShownAt and BgImage.Parent and os.clock() < deadline do task.wait() end
+            if wallpaperShownAt then
+                local remaining = 0.65 - (os.clock() - wallpaperShownAt)
+                if remaining > 0 then task.wait(remaining) end
             end
-            if BgImage and BgImage.Parent then
-                local deadline = waitStart + 0.85
-                while not wallpaperShownAt and BgImage.Parent and os.clock() < deadline do task.wait() end
-                if wallpaperShownAt then
-                    local remaining = 0.65 - (os.clock() - wallpaperShownAt)
-                    if remaining > 0 then task.wait(remaining) end
-                end
-            end
-            displayedProgressAlpha = 1
-            if BarFill and BarFill.Parent then BarFill.Size = UDim2.new(1, 0, 1, 0) end
-            if PercentText and PercentText.Parent then PercentText.Text = "100%" end
+        end
+        displayedProgressAlpha = 1
+        if BarFill and BarFill.Parent then BarFill.Size = UDim2.new(1, 0, 1, 0) end
+        if PercentText and PercentText.Parent then PercentText.Text = "100%" end
 
-            stopLoadingRenderLoop()
-            if not loaderMotion then return end
-            local fadeDur = useCache and 0.16 or 0.24
-            if BgImage and BgImage.Parent then
-                TweenService:Create(BgImage, TweenInfo.new(fadeDur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { ImageTransparency = 1 }):Play()
-            end
-            if RightContainer and RightContainer.Parent then
-                TweenService:Create(RightContainer, TweenInfo.new(fadeDur, Enum.EasingStyle.Quad), {
-                    BackgroundTransparency = 1, Position = UDim2.new(1, -20, 1, -12)
-                }):Play()
-                for _, desc in ipairs(RightContainer:GetDescendants()) do
-                    if desc:IsA("TextLabel") then
-                        TweenService:Create(desc, TweenInfo.new(fadeDur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { TextTransparency = 1, TextStrokeTransparency = 1, BackgroundTransparency = 1 }):Play()
-                    elseif desc:IsA("UIStroke") then
-                        TweenService:Create(desc, TweenInfo.new(fadeDur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Transparency = 1 }):Play()
-                    elseif desc:IsA("Frame") then
-                        TweenService:Create(desc, TweenInfo.new(fadeDur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
-                    end
+        stopLoadingRenderLoop()
+        if not loaderMotion then return end
+        local fadeDur = useCache and 0.16 or 0.24
+        if BgImage and BgImage.Parent then
+            TweenService:Create(BgImage, TweenInfo.new(fadeDur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { ImageTransparency = 1 }):Play()
+        end
+        if RightContainer and RightContainer.Parent then
+            TweenService:Create(RightContainer, TweenInfo.new(fadeDur, Enum.EasingStyle.Quad), {
+                BackgroundTransparency = 1, Position = UDim2.new(1, -20, 1, -12)
+            }):Play()
+            for _, desc in ipairs(RightContainer:GetDescendants()) do
+                if desc:IsA("TextLabel") then
+                    TweenService:Create(desc, TweenInfo.new(fadeDur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { TextTransparency = 1, TextStrokeTransparency = 1, BackgroundTransparency = 1 }):Play()
+                elseif desc:IsA("UIStroke") then
+                    TweenService:Create(desc, TweenInfo.new(fadeDur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Transparency = 1 }):Play()
+                elseif desc:IsA("Frame") then
+                    TweenService:Create(desc, TweenInfo.new(fadeDur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
                 end
             end
-            if MainFrame and MainFrame.Parent then
-                for _, desc in ipairs(MainFrame:GetChildren()) do
-                    if desc.Name == "Vignette" then
-                        TweenService:Create(desc, TweenInfo.new(fadeDur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
-                    end
-                end
-                if MainFrame.BackgroundTransparency < 1 then
-                    TweenService:Create(MainFrame, TweenInfo.new(fadeDur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
+        end
+        if MainFrame and MainFrame.Parent then
+            for _, desc in ipairs(MainFrame:GetChildren()) do
+                if desc.Name == "Vignette" then
+                    TweenService:Create(desc, TweenInfo.new(fadeDur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
                 end
             end
-            task.wait(fadeDur + 0.03)
-        end)
-        if LoadingScreenGui then LoadingScreenGui:Destroy(); LoadingScreenGui = nil end
-        finishLoadingAndStartUI()
+            if MainFrame.BackgroundTransparency < 1 then
+                TweenService:Create(MainFrame, TweenInfo.new(fadeDur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
+            end
+        end
+        task.wait(fadeDur + 0.03)
     end)
-else
-    finishLoadingAndStartUI()
 end
-
-_G.WASOR_Loading = false
-_G.WASOR_Loaded = initSuccess
-_G.WASOR_IsReloading = nil
-_G.WASOR_LoadingTime = nil
+stopLoadingRenderLoop()
+while warningThread and coroutine.status(warningThread) ~= "dead" and os.clock() < warningDeadline do
+    task.wait()
+end
 
 if not initSuccess then
-    _G.WASOR_Loaded = nil
     writeCrashLog("Loader Initialization", initErr, debug.traceback())
 else
     print("[WASOR] Loader: FileBuild (GitHub)")
@@ -1283,4 +1339,30 @@ end
 
 if initSuccess and not useCache and hasFileSystem and latestSHA and not downloadFailed then
     pcall(writefile, "WASOR_Cache/commit_sha.txt", latestSHA)
+end
+session.ready = initSuccess
+end
+
+local ok, err = xpcall(runLoader, function(reason)
+    return debug.traceback(tostring(reason), 2)
+end)
+if session.close then pcall(session.close) end
+if _G.WASOR_LoaderSession ~= session then return end
+local hub = session.hub
+local ready = ok and session.ready and hub and _G.WASOR == hub and not hub.cleanupStarted
+if not ready then pcall(rollback, hub) end
+_G.WASOR_Loaded = ready == true
+_G.WASOR_Loading = false
+_G.WASOR_IsReloading = nil
+_G.WASOR_LoadingTime = nil
+_G.WASOR_LoaderSession = nil
+if not ok then
+    warn("[WASOR] Startup failed: " .. tostring(err))
+elseif ready and hub.UI and hub.UI.startPostLoadSequence then
+    local started, reason = pcall(hub.UI.startPostLoadSequence)
+    if not started and _G.WASOR == hub then
+        _G.WASOR_Loaded = false
+        pcall(rollback, hub)
+        warn("[WASOR] UI startup failed: " .. tostring(reason))
+    end
 end

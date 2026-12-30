@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local Services = VH.Services
 local State = VH.State
 local Utils = VH.Utils
@@ -19,6 +19,16 @@ local countHeaderLabel = nil
 
 local cached, fetched = nil, 0
 local pending, version = false, 0
+local searchJob, queryJob
+local generation = 0
+local function cancelWork()
+    generation += 1
+    version += 1
+    if queryJob then pcall(task.cancel, queryJob); queryJob = nil end
+    if searchJob then pcall(task.cancel, searchJob); searchJob = nil end
+    pending = false
+end
+Utils.registerCleanup("OnlineFriends", cancelWork)
 local function rebuildFriends(scroll, filter, force)
     if not scroll then return end
     currentFilter = filter or currentFilter or ""
@@ -42,16 +52,19 @@ local function rebuildFriends(scroll, filter, force)
     loadingLabel.Parent = scroll
 
     pending = true
-    task.spawn(function()
+    local ticket = generation
+    queryJob = task.defer(function()
         local ok, onlineFriends = true, cached
         if not cached or os.clock() - fetched > 30 then
             ok, onlineFriends = pcall(function() return LP:GetFriendsOnline(200) end)
+            if ticket ~= generation or not State.uiRunning then return end
             if ok and type(onlineFriends) == "table" then
                 cached, fetched = onlineFriends, os.clock()
             else
                 ok = false
             end
         end
+        queryJob = nil
         pending = false
         if not State.uiRunning or not activeScroll or not activeScroll.Parent then return end
         if activeScroll ~= scroll then rebuildFriends(activeScroll, currentFilter); return end
@@ -338,7 +351,9 @@ registerModule("Misc", "Online Friends", 720, 50, false, false, nil, function(dr
     searchBox:GetPropertyChangedSignal("Text"):Connect(function()
         version += 1
         local this = version
-        task.delay(0.14, function()
+        if searchJob then task.cancel(searchJob) end
+        searchJob = task.delay(0.14, function()
+            searchJob = nil
             if this == version and scroll.Parent and activeScroll == scroll then
                 rebuildFriends(scroll, searchBox.Text)
             end
@@ -351,5 +366,7 @@ registerModule("Misc", "Online Friends", 720, 50, false, false, nil, function(dr
         notify("Refreshing online friends...", Color3.fromRGB(141, 47, 196))
     end)
 
-    rebuildFriends(scroll, "")
+    UI.watchPanelVisibility(drawer, function(open)
+        if open then rebuildFriends(scroll, searchBox.Text) else cancelWork() end
+    end)
 end, true, 300, 340)

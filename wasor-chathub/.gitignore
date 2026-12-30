@@ -1,0 +1,8 @@
+node_modules/
+.wrangler/
+.dev.vars*
+.env*
+provision-*.sql
+*.key
+*.enc
+*token*.txt

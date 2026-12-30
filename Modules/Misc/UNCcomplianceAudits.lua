@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local Utils = VH.Utils
 local UI = VH.UI
 
@@ -236,6 +236,16 @@ registerModule("Misc", "Map and Executor tests", 720, 50, false, false, nil, fun
             local compact = body < height * 0.95
             local buttonHeight = compact and 32 or (touch and 42 or 36)
             local titleHeight = compact and 16 or 21
+            if compact then
+                local pairsCount, fixed = 0, -4
+                for _, row in ipairs(page.Controls:GetChildren()) do
+                    if row:IsA("Frame") then
+                        fixed += 4
+                        if row.Name == "Pair" then pairsCount += 1 else fixed += titleHeight end
+                    end
+                end
+                buttonHeight = math.clamp(math.floor((body / 0.76 - fixed) / math.max(1, pairsCount)), 26, buttonHeight)
+            end
             height = -4
             for _, row in ipairs(page.Controls:GetChildren()) do
                 if row:IsA("Frame") then

@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local Services = VH.Services
 local State = VH.State
 local S = State.S
@@ -91,23 +91,26 @@ local function getExecutorLower()
     return ""
 end
 
+local function mobileStartup()
+    if UI.shouldStartMobileSetup then return UI.shouldStartMobileSetup() end
+    return UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+end
+
 local function isArceusOrDelta()
     local ex = getExecutorLower()
     return ex:find("arceus", 1, true) ~= nil or ex:find("delta", 1, true) ~= nil
 end
 
-local pcWarnShown = false
 local function warnIfPCExperimental(showModalIfFirst)
-    if not isMobileDevice() and not isArceusOrDelta() then
-        if showModalIfFirst and S.PCMobileEggWarned ~= true and UI.openPCMobileEasterEggPrompt then
-            pcall(UI.openPCMobileEasterEggPrompt, false)
-        end
-        if not pcWarnShown then
-            pcWarnShown = true
-            if notify then
-                notify(t("Notice: Mobile Floating Binds is built for Mobile and is EXPERIMENTAL (allowed on PC for testing)."), Color3.fromRGB(245, 175, 55))
-            end
-        end
+    if S.PCMobileEggWarned or mobileStartup() then return end
+    if showModalIfFirst and UI.openPCMobileEasterEggPrompt then
+        pcall(UI.openPCMobileEasterEggPrompt, false)
+        if S.PCMobileEggWarned then return end
+    end
+    S.PCMobileEggWarned = true
+    if saveConfig then pcall(saveConfig) end
+    if notify then
+        notify(t("Notice: Mobile Floating Binds is built for Mobile and is EXPERIMENTAL (allowed on PC for testing)."), Color3.fromRGB(245, 175, 55))
     end
 end
 
@@ -164,7 +167,7 @@ local ACTION_LIST = {
     {
         id = "Action: Sprint Boost", label = "Sprint", icon = LUCIDE.Movement, hold = true,
         onHold = function(down)
-            State.mobileSprintHold = (down == true)
+            State.mobileSprintHold = down == true and (S.SprintEnabled or State.isFreecam or S.GhostMode) == true
             if not down and not State.shiftSprintHeld then Utils.releaseSprint() end
         end,
         isActive = function() return State.mobileSprintHold == true end
@@ -370,7 +373,13 @@ local dockItems = {}
 local liveButtonRefs = {}
 local guiConnections = {}
 local pillConnections = {}
-local syncLoopRunning = false
+local syncThread, searchThread, dragThread
+local stopSheetDrag, stopDockDrag
+local destroyOverlay
+local disposed = false
+local function cancelJob(thread)
+    if thread and thread ~= coroutine.running() then pcall(task.cancel, thread) end
+end
 local lockToggleControl, mainToggleControl, shapeDropRef = nil, nil, nil
 local actionFlashUntil = {}
 
@@ -435,9 +444,17 @@ local function sanitizeBindEntries()
     end
     S.MobileBinds = clean
 end
-sanitizeBindEntries()
+
+local bindsLoaded = false
+local function ensureBindsLoaded()
+    if bindsLoaded then return end
+    if VH.Config and VH.Config.loadMobileBinds then VH.Config.loadMobileBinds() end
+    sanitizeBindEntries()
+    bindsLoaded = true
+end
 
 local function getBindByTarget(targetName)
+    ensureBindsLoaded()
     for idx, item in ipairs(S.MobileBinds) do
         if item.target == targetName then return item, idx end
     end
@@ -586,7 +603,15 @@ local function isTargetActive(targetName, forHoldPill)
     return false
 end
 
+local mobileHolds = {}
 local function setTargetActive(targetName, stateBool, isHoldGesture)
+    if isHoldGesture then
+        if stateBool then
+            if not isTargetActive(targetName, true) and not (UI.isModuleDisabled and UI.isModuleDisabled(targetName)) then mobileHolds[targetName] = true end
+        else
+            mobileHolds[targetName] = nil
+        end
+    end
     local act = ACTION_MAP[targetName]
     if act then
         if act.onHold then
@@ -706,14 +731,10 @@ local function releaseAllActiveHolds()
     State.mobileFlyDown = false
     State.mobileSprintHold = false
     State.mobileAimbotHold = false
-    if State.triggerOptifineZoomHold then
-        pcall(State.triggerOptifineZoomHold, false)
+    for targetName in pairs(mobileHolds) do
+        pcall(setTargetActive, targetName, false, true)
     end
-    for _, entry in ipairs(S.MobileBinds) do
-        if entry.hold and isTargetActive(entry.target, true) then
-            pcall(setTargetActive, entry.target, false, true)
-        end
-    end
+    table.clear(mobileHolds)
 end
 
 local function clampPositionFraction(xFrac, yFrac, btnW, btnH)
@@ -839,7 +860,8 @@ rebuildFloatingButtons = function()
     bindsLayer.Visible = (S.MobileFloatingBindsEnabled == true)
     for _, ch in ipairs(bindsLayer:GetChildren()) do ch:Destroy() end
     liveButtonRefs = {}
-    sanitizeBindEntries()
+    if not S.MobileFloatingBindsEnabled then return end
+    ensureBindsLoaded()
 
     local effPillScale = computeEffectiveBindScale()
     local shapeName = S.MobileBindShape or "Pill"
@@ -935,7 +957,8 @@ rebuildFloatingButtons = function()
                 if saveMobileBinds then pcall(saveMobileBinds) end
             elseif holdTriggeredOnPress then
                 holdTriggeredOnPress = false
-                setTargetActive(entry.target, false, true); syncAllVisuals()
+                if mobileHolds[entry.target] then setTargetActive(entry.target, false, true) end
+                if not wasCancelled then syncAllVisuals() end
             elseif not wasCancelled then
                 if entry.hold then
                     setTargetActive(entry.target, not isTargetActive(entry.target, true), true)
@@ -960,7 +983,6 @@ rebuildFloatingButtons = function()
                     finishPillInput(false)
                 end
             end)
-            table.insert(pillConnections, stateConn)
             if entry.hold and S.MobileBindLock then
                 if UI.isModuleDisabled and UI.isModuleDisabled(entry.target) then
                     if notify then notify(t("'%s' is disabled in Module Manager", t(entry.target)), Color3.fromRGB(180, 180, 185)) end
@@ -972,11 +994,12 @@ rebuildFloatingButtons = function()
             end
         end)
 
+        table.insert(pillConnections, {Disconnect = function() finishPillInput(true) end})
         pill.Destroying:Connect(function()
             if stateConn then pcall(function() stateConn:Disconnect() end); stateConn = nil end
             if holdTriggeredOnPress then
                 holdTriggeredOnPress = false
-                pcall(setTargetActive, entry.target, false, true)
+                if mobileHolds[entry.target] then pcall(setTargetActive, entry.target, false, true) end
             end
         end)
 
@@ -1014,6 +1037,10 @@ local DOCK_EXPANDED_WIDTH = {
 }
 
 local function setSheetOpen(open, tabName)
+    if destroyOverlay and not open and not S.MobileFloatingBindsEnabled and not S.ShowMobileDockOnPC then
+        destroyOverlay()
+        return
+    end
     local changedTab = tabName and activeDockTab ~= tabName
     if tabName then activeDockTab = tabName end
     sheetOpen = open
@@ -1242,7 +1269,7 @@ renderSheetPage = function()
             rebuildFloatingButtons(); renderSheetPage()
         end)
 
-        local isPCMode = (not isMobileDevice() and not isArceusOrDelta())
+        local isPCMode = not mobileStartup()
         local expBanner = Instance.new("TextButton"); expBanner.Size = UDim2.new(1, 0, 0, 24)
         expBanner.BackgroundColor3 = Color3.fromRGB(36, 26, 12); expBanner.BackgroundTransparency = math.max(0.35, getCardTrans(0))
         expBanner.BorderSizePixel = 0; expBanner.AutoButtonColor = false; expBanner.Text = ""; expBanner.ZIndex = 44; expBanner.Parent = pageScroll
@@ -1332,7 +1359,7 @@ renderSheetPage = function()
             renderSheetPage()
         end)
 
-        local isDockModePC = (S.ShowMobileDockOnPC == true) and (not isMobileDevice()) and (not isArceusOrDelta())
+        local isDockModePC = not mobileStartup()
         local disBtn = Instance.new("TextButton"); disBtn.Size = UDim2.new(0.29, -4, 1, 0)
         disBtn.BackgroundColor3 = (isDockModePC and not S.MobileFloatingBindsEnabled) and Color3.fromRGB(22, 56, 36) or Color3.fromRGB(48, 22, 26)
         disBtn.BackgroundTransparency = getCardTrans(0.08); disBtn.BorderSizePixel = 0
@@ -1838,7 +1865,8 @@ renderSheetPage = function()
             tb.MouseButton1Click:Connect(function()
                 if UI.applyThemeColor then UI.applyThemeColor(tName) else S.ThemeColor = tName end
                 if saveConfig then pcall(saveConfig) end
-                syncAllVisuals(); updateDockVisuals(); renderSheetPage()
+                if not overlayGui then return end
+        syncAllVisuals(); updateDockVisuals(); renderSheetPage()
             end)
         end
     end
@@ -1928,7 +1956,7 @@ local function createMobileDockAndSheet()
 
     do
         local panel, origin = sheetPanel, nil
-        UI.bindPointer(shHeader, UserInputService, function()
+        stopSheetDrag = UI.bindPointer(shHeader, UserInputService, function()
             origin = panel.Position
         end, function(_, delta)
             if delta.Magnitude < 4 then return end
@@ -1999,7 +2027,9 @@ local function createMobileDockAndSheet()
         searchQuery = modulesSearchBox.Text
         if modulesSearchClear then modulesSearchClear.Visible = (searchQuery ~= "") end
         local query, box = searchQuery, modulesSearchBox
-        task.delay(0.1, function()
+        cancelJob(searchThread)
+        searchThread = task.delay(0.1, function()
+            searchThread = nil
             if box.Parent and box == modulesSearchBox and query == searchQuery and activeDockTab == "Modules" and sheetOpen then
                 if pageScroll then pageScroll.CanvasPosition = Vector2.zero end
                 renderSheetPage()
@@ -2094,7 +2124,7 @@ local function createMobileDockAndSheet()
 
     do
         local bar, origin = dockBar, nil
-        UI.bindPointer(bar, UserInputService, function()
+        stopDockDrag = UI.bindPointer(bar, UserInputService, function()
             origin = bar.Position
             dockDragSuppressClick = false
         end, function(_, delta)
@@ -2104,8 +2134,12 @@ local function createMobileDockAndSheet()
             bar.Position = origin + UDim2.fromOffset(delta.X, delta.Y)
             if UI.clampFrameToViewport then UI.clampFrameToViewport(bar, false, 1, 12) end
         end, function()
+            if not overlayGui then return end
             if bar.Parent and UI.clampFrameToViewport then UI.clampFrameToViewport(bar, false, 1) end
-            task.defer(function()
+            if bar ~= dockBar or not bar.Parent then return end
+            cancelJob(dragThread)
+            dragThread = task.defer(function()
+                dragThread = nil
                 if bar == dockBar then dockDragSuppressClick = false end
             end)
         end)
@@ -2114,15 +2148,27 @@ local function createMobileDockAndSheet()
     updateDockVisuals()
 end
 
-local function destroyOverlay()
-    syncLoopRunning = false
-    releaseAllActiveHolds()
+destroyOverlay = function()
+    local old = overlayGui
+    overlayGui = nil
+    sheetOpen = false
+    if stopSheetDrag then stopSheetDrag(true); stopSheetDrag = nil end
+    if stopDockDrag then stopDockDrag(true); stopDockDrag = nil end
+    cancelJob(syncThread)
+    cancelJob(searchThread)
+    cancelJob(dragThread)
+    syncThread, searchThread, dragThread = nil, nil, nil
+    if not old then return end
     State.mobileClickTpMode = false; State.mobileClickDelMode = false
     for _, conn in ipairs(pillConnections) do pcall(function() conn:Disconnect() end) end
     pillConnections = {}
     for _, conn in ipairs(guiConnections) do pcall(function() conn:Disconnect() end) end
     guiConnections = {}; liveButtonRefs = {}; dockItems = {}
-    if overlayGui and overlayGui.Parent then pcall(function() overlayGui:Destroy() end) end
+    releaseAllActiveHolds()
+    pcall(function() old:Destroy() end)
+    sheetScale, dockBgGrad = nil, nil
+    searchQuery = ""
+    table.clear(actionFlashUntil)
     overlayGui = nil; overlayRoot = nil; rootUiScale = nil
     bindsLayer = nil; dockBar = nil; dockItemsHolder = nil
     sheetPanel = nil; pageScroll = nil; shHeaderRef = nil; fillLRef = nil; fillRRef = nil; shOffBtnRef = nil
@@ -2130,7 +2176,34 @@ local function destroyOverlay()
     sheetUserDragged = false; dockUserDragged = false; dockDragSuppressClick = false; lastMeasuredDockOffY = nil
 end
 
+local function syncPolling()
+    if not S.MobileFloatingBindsEnabled then
+        cancelJob(syncThread)
+        syncThread = nil
+        return
+    end
+    if syncThread or not overlayGui then return end
+    local currentOverlay = overlayGui
+    syncThread = coroutine.create(function()
+        local lastDockCheck = os.clock()
+        while State.uiRunning and currentOverlay == overlayGui and currentOverlay.Parent and S.MobileFloatingBindsEnabled do
+            syncAllVisuals()
+            if os.clock() - lastDockCheck >= 0.45 then
+                lastDockCheck = os.clock()
+                if not dockUserDragged and lastMeasuredDockOffY ~= computeDockBottomOffset() then
+                    layoutDockAndSheet()
+                end
+            end
+            task.wait(0.14)
+        end
+        if syncThread == coroutine.running() then syncThread = nil end
+    end)
+    task.spawn(syncThread)
+end
+
 local function ensureOverlay()
+    if disposed then return end
+    ensureBindsLoaded()
     if overlayGui and overlayGui.Parent and dockBar and dockBar.Parent and sheetPanel and sheetPanel.Parent then
         return overlayGui
     end
@@ -2142,6 +2215,10 @@ local function ensureOverlay()
     overlayGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     pcall(function() overlayGui.ScreenInsets = Enum.ScreenInsets.None end)
     overlayGui.Parent = getGuiParent()
+    local owner = overlayGui
+    table.insert(guiConnections, owner.Destroying:Connect(function()
+        if overlayGui == owner then destroyOverlay() end
+    end))
 
     overlayRoot = Instance.new("Frame"); overlayRoot.Name = "Root"; overlayRoot.Size = UDim2.fromScale(1, 1); overlayRoot.BackgroundTransparency = 1; overlayRoot.Parent = overlayGui
     rootUiScale = nil
@@ -2162,34 +2239,14 @@ local function ensureOverlay()
     end))
 
     createMobileDockAndSheet()
-    layoutDockAndSheet()
-    rebuildFloatingButtons()
-
-    if not syncLoopRunning then
-        syncLoopRunning = true
-        local currentOverlay = overlayGui
-        task.spawn(function()
-            local lastDockCheck = os.clock()
-            while syncLoopRunning and State.uiRunning and currentOverlay == overlayGui and currentOverlay.Parent do
-                syncAllVisuals()
-                if os.clock() - lastDockCheck >= 0.45 then
-                    lastDockCheck = os.clock()
-                    local curOff = computeDockBottomOffset()
-                    if lastMeasuredDockOffY ~= curOff and not dockUserDragged then
-                        layoutDockAndSheet()
-                    end
-                end
-                task.wait(0.14)
-            end
-        end)
-    end
     return overlayGui
 end
 
 local function setFloatingBindsEnabled(enabled, openSheetNow)
+    if disposed then return end
     S.MobileFloatingBindsEnabled = (enabled == true)
     local keepDockOverlay = S.MobileFloatingBindsEnabled or (S.ShowMobileDockOnPC == true)
-    if not S.MobileFloatingBindsEnabled then
+    if keepDockOverlay and not S.MobileFloatingBindsEnabled and overlayGui then
         releaseAllActiveHolds()
         State.mobileClickTpMode = false; State.mobileClickDelMode = false
     end
@@ -2198,6 +2255,7 @@ local function setFloatingBindsEnabled(enabled, openSheetNow)
         if gui then gui.Enabled = true end
         rebuildFloatingButtons()
         layoutDockAndSheet()
+        syncPolling()
         if openSheetNow and not suppressAutoOpenSheet then
             sheetUserDragged = false
             setSheetOpen(true, "Home")
@@ -2205,10 +2263,7 @@ local function setFloatingBindsEnabled(enabled, openSheetNow)
             renderSheetPage()
         end
     else
-        if overlayGui and overlayGui.Parent then
-            setSheetOpen(false)
-            overlayGui.Enabled = false
-        end
+        destroyOverlay()
     end
     if UI.refreshMobileBindPins then pcall(UI.refreshMobileBindPins) end
     if UI.updateMobileBarBtn then pcall(UI.updateMobileBarBtn) end
@@ -2216,10 +2271,8 @@ local function setFloatingBindsEnabled(enabled, openSheetNow)
 end
 
 local function openManagerWindow(tabOverride)
-    local isPC = (not isMobileDevice() and not isArceusOrDelta())
-    if isPC then
-        S.ShowMobileDockOnPC = true
-    end
+    if disposed then return end
+    local isPC = not mobileStartup()
     warnIfPCExperimental(true)
     if not isPC and UI.isModuleDisabled and UI.isModuleDisabled("Mobile Floating Binds") and UI.setModuleDisabled then
         pcall(UI.setModuleDisabled, "Mobile Floating Binds", false)
@@ -2236,6 +2289,7 @@ local function openManagerWindow(tabOverride)
     if not gui then return end
     gui.Enabled = true
     rebuildFloatingButtons()
+    syncPolling()
     sheetUserDragged = false
     layoutDockAndSheet()
     syncAllMobileOptionControls()
@@ -2292,10 +2346,14 @@ UI.toggleKeybindOnMobile = function(bindLabel)
     if sheetOpen and renderSheetPage then pcall(renderSheetPage) end
 end
 
-Utils.registerCleanup("MobileFloatingBinds", destroyOverlay)
+Utils.registerCleanup("MobileFloatingBinds", function()
+    disposed = true
+    destroyOverlay()
+end)
 
 if UI.themeToggles then
     table.insert(UI.themeToggles, function()
+        if not overlayGui then return end
         syncAllVisuals(); updateDockVisuals()
         if sheetOpen and renderSheetPage then pcall(renderSheetPage) end
     end)
@@ -2336,27 +2394,27 @@ end
 UI._syncMobilePromptStatus = updatePromptStatusDisplay
 
 UI.setMobileFloatingBindsEnabled = function(v, fromUser)
-    local enabled = (v == true)
-    if fromUser ~= false then
-        S.MobileBindsUserOverride = enabled
-        if enabled and S.MobileInputMode == "keyboard" then
-            S.MobileInputMode = (S.DeltaKeyboardRemembered == true) and "both" or "modules"
-        elseif not enabled and S.MobileInputMode ~= "keyboard" then
-            S.MobileInputMode = "keyboard"
+    if disposed then return end
+    local enabled = v == true and not (UI.isModuleDisabled and UI.isModuleDisabled("Mobile Floating Binds"))
+    if fromUser == false then
+        if mainToggleControl and mainToggleControl.SyncActive then mainToggleControl.SyncActive(enabled) end
+        if enabled ~= S.MobileFloatingBindsEnabled or (enabled and not overlayGui) then
+            setFloatingBindsEnabled(enabled, false)
         end
+        return
     end
-    suppressAutoOpenSheet = (fromUser == false)
-    if mainToggleControl and mainToggleControl.SetActive then
-        mainToggleControl.SetActive(enabled)
-    end
-    suppressAutoOpenSheet = false
-    if enabled and (not S.MobileFloatingBindsEnabled or (fromUser ~= false and not UI.isMobileMenuSheetOpen())) then
-        S.MobileFloatingBindsEnabled = true
-        setFloatingBindsEnabled(true, fromUser ~= false)
+    S.MobileBindsUserOverride = enabled
+    if enabled and S.MobileInputMode == "keyboard" then
+        S.MobileInputMode = (S.DeltaKeyboardRemembered == true) and "both" or "modules"
     elseif not enabled then
-        S.MobileFloatingBindsEnabled = false
-        setFloatingBindsEnabled(false, false)
+        S.MobileInputMode = "keyboard"
     end
+    if mainToggleControl and mainToggleControl.IsActive and mainToggleControl.IsActive() ~= enabled then
+        mainToggleControl.SetActive(enabled)
+        return
+    end
+    if S.MobilePromptRememberMode == "remember" then S.MobileFloatingRemembered = enabled end
+    setFloatingBindsEnabled(enabled, enabled)
     if saveConfig then pcall(saveConfig) end
     syncAllMobileOptionControls()
 end
@@ -2402,12 +2460,18 @@ if S.MobilePromptRememberMode == "remember" then
         S.MobileFloatingBindsEnabled = (S.MobileFloatingRemembered == true)
         S.MobileBindsUserOverride = S.MobileFloatingBindsEnabled
     end
-elseif (isArceusOrDelta() or (S.MobileBindsAutoShow and isMobileDevice())) and S.MobileBindsUserOverride ~= false then
+elseif mobileStartup() and (isArceusOrDelta() or S.MobileBindsAutoShow) and S.MobileBindsUserOverride ~= false then
     S.MobileFloatingBindsEnabled = true
     S.MobileBindsAutoShow = true
 end
 
-if not isArceusOrDelta() and not isMobileDevice()
+if S.DisabledModules["Mobile Floating Binds"] == true then
+    S.MobileFloatingBindsEnabled = false
+elseif not mobileStartup() and S.MobileBindsUserOverride ~= true and S.MobileFloatingRemembered ~= true then
+    S.MobileFloatingBindsEnabled = false
+end
+
+if not mobileStartup() and not S.ShowMobileDockOnPC
     and S.MobileBindsPCAutoHiddenDone ~= true
     and S.DisabledModules["Mobile Floating Binds"] == nil
     and S.MobileBindsUserOverride ~= true
@@ -2434,7 +2498,7 @@ mainToggleControl = registerModule("Misc", "Mobile Floating Binds", 720, 50, tru
     if v and not suppressAutoOpenSheet then
         warnIfPCExperimental(true)
     end
-    if notify then
+    if notify and not suppressAutoOpenSheet then
         notify(t(v and "Mobile Floating Binds enabled" or "Mobile Floating Binds disabled"), v and Color3.fromRGB(50, 195, 75) or Color3.fromRGB(218, 170, 42))
     end
 end, function(drawer)
@@ -2522,6 +2586,7 @@ end, function(drawer)
         if saveConfig then pcall(saveConfig) end
     end, 48)
     addButtonOption(drawer, "Reset Button Positions", function()
+        ensureBindsLoaded()
         for i, item in ipairs(S.MobileBinds) do
             local col = (i - 1) % 2; local rowIdx = math.floor((i - 1) / 2)
             item.x = math.clamp(0.88 - col * 0.13, 0.12, 0.90)
@@ -2538,10 +2603,10 @@ if S.DisabledModules and S.DisabledModules["Mobile Floating Binds"] == true then
     if UI._syncMobileModuleHiddenToggle then pcall(UI._syncMobileModuleHiddenToggle, true) end
     if UI.refreshDisabledModulesList then pcall(UI.refreshDisabledModulesList) end
     if UI.updateMobileBarBtn then pcall(UI.updateMobileBarBtn) end
-    if UI.relayoutCategoryWindows then task.defer(UI.relayoutCategoryWindows) end
+    if UI.relayoutCategoryWindows then pcall(UI.relayoutCategoryWindows) end
 end
 
 if S.MobileFloatingBindsEnabled or (S.ShowMobileDockOnPC == true) then
     setFloatingBindsEnabled(S.MobileFloatingBindsEnabled == true, false)
 end
-if UI.refreshMobileBindPins then task.defer(UI.refreshMobileBindPins) end
+if UI.refreshMobileBindPins then pcall(UI.refreshMobileBindPins) end

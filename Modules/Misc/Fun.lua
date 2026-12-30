@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local Utils = VH.Utils
 local UI = VH.UI
 
@@ -12,8 +12,15 @@ local runExternalScript = Utils.runExternalScript
 
 local WASOR_COMPAT_RAW_BASE = "https://raw.githubusercontent.com/MizunoSync/WASOR/main/CompatibleScripts/"
 
+UI.funWindows = UI.funWindows or {}
 local function loadCompatibleOrRemote(name, fileName, fallbackUrl)
+    local reopen = UI.funWindows[fileName]
+    if reopen and reopen(true) then return end
     local loaded = false
+    local function compatible(code)
+        if type(code) ~= "string" or #code <= 50 then return false end
+        return fileName ~= "gamepassbypass.lua" or code:find("local function watchFinishedPrompt(", 1, true) ~= nil
+    end
     if isfile and readfile and loadstring then
         local candidates = {
             "CompatibleScripts/" .. fileName,
@@ -21,13 +28,13 @@ local function loadCompatibleOrRemote(name, fileName, fallbackUrl)
             "WASORCLASSIC/CompatibleScripts/" .. fileName,
             fileName
         }
-        if fileName == "OutfitCopier.lua" then
+        if fileName == "OutfitCopier.lua" or fileName == "gamepassbypass.lua" then
             candidates[1], candidates[2] = candidates[2], candidates[1]
         end
         for _, path in ipairs(candidates) do
             if isfile(path) then
                 local code = readfile(path)
-                if code and #code > 50 then
+                if compatible(code) then
                     local fn, parseErr = loadstring(code, path)
                     if fn then
                         loaded = true
@@ -58,7 +65,7 @@ local function loadCompatibleOrRemote(name, fileName, fallbackUrl)
             end
             for _, u in ipairs(urls) do
                 local okHttp, body = pcall(function() return game:HttpGet(u) end)
-                if okHttp and type(body) == "string" and #body > 50 then
+                if okHttp and compatible(body) then
                     local fn = loadstring(body, fileName)
                     if fn then
                         local okRun, runErr = pcall(fn)
@@ -100,14 +107,18 @@ local function simulateVirtualKey(keyEnum)
 end
 
 VH.State.triggerEmoteHubKey = function()
-    simulateVirtualKey(S.EmoteHubKey or Enum.KeyCode.Comma)
+    local toggle = UI.funWindows["FeEmotes.lua"]
+    if toggle and toggle() then return end
+    simulateVirtualKey(S.EmoteHubKey)
 end
 VH.State.triggerAnimPickerKey = function()
-    simulateVirtualKey(S.AnimPickerKey or Enum.KeyCode.Comma)
+    local toggle = UI.funWindows["AnimationPicker.lua"]
+    if toggle and toggle() then return end
+    simulateVirtualKey(S.AnimPickerKey)
 end
 
 local function shortcut(drawer, label, key)
-    local opt = UI.addKeybindOption(drawer, label, S[key] or Enum.KeyCode.Comma, function(value)
+    local opt = UI.addKeybindOption(drawer, label, S[key] or Enum.KeyCode.Unknown, function(value)
         S[key] = value
         saveConfig()
         if UI.syncCustomBindDisplay then UI.syncCustomBindDisplay(label, value) end
@@ -130,7 +141,7 @@ registerModule("Misc", "Fun", 720, 50, false, false, nil, function(drawer)
     shortcut(drawer, "AnimPicker Menu", "AnimPickerKey")
 
     addButtonOption(drawer, "Load Gamepass Bypass", function()
-        loadCompatibleOrRemote("Gamepass Bypass", "gamepassbypass.lua", "https://raw.githubusercontent.com/VenezzaX/Usefulthings/refs/heads/main/gamepassbypass.lua")
+        loadCompatibleOrRemote("Gamepass Bypass", "gamepassbypass.lua")
     end)
 
     addButtonOption(drawer, "Load Coordinate UI", function()

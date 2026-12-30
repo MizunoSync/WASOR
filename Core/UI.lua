@@ -1,5 +1,7 @@
-local VH = _G.VoidHub or {}
+local VH = _G.WASOR or {}
 local UI = {}
+local Lists = VH.UILists
+local newRowPool = Lists and Lists.newRowPool
 
 local Services = VH.Services or {}
 local State = VH.State or {}
@@ -146,7 +148,7 @@ local moduleStatusInfo = {
     },
     ["silent aim"] = {
         tag = "PARTIAL",
-        reason = "Partial: requires hookmetamethod + game-specific raycast/remote support.",
+        reason = "Partial support. Compatibility varies by game.",
         color = Color3.fromRGB(235, 165, 65),
     },
     ["instant respawn"] = {
@@ -182,7 +184,6 @@ local hudCoords = nil
 local hudServerAge = nil
 local hudArrayListFrame = nil
 local toastContainer = nil
-local activeToasts = {}
 local navBar = nil
 local searchBox = nil
 local toggleAnimToken = 0
@@ -190,7 +191,9 @@ local toggleAnimToken = 0
 local cachedTopBarY = 58
 local cachedTopBarH = 30
 local effectiveUIScale = 1.0
-local activeTweens = setmetatable({}, { __mode = "k" })
+assert(VH.UIAnimations and VH.UITheme and VH.UIControls and VH.UINotifications, "[WASOR] Missing UI components. Update Core and the loader together.")
+local animation = VH.UIAnimations
+local cancelTween, playTween = animation.cancel, animation.play
 
 local transparencyEntries = {}
 local function isClassicOpaque()
@@ -200,7 +203,10 @@ end
 
 local function registerTransparencyTarget(obj, classicTrans, glassTrans)
     if not obj then return end
-    table.insert(transparencyEntries, { obj = obj, classic = classicTrans, glass = glassTrans })
+    if not transparencyEntries[obj] then
+        obj.Destroying:Connect(function() transparencyEntries[obj] = nil end)
+    end
+    transparencyEntries[obj] = {classic = classicTrans, glass = glassTrans}
     obj.BackgroundTransparency = isClassicOpaque() and classicTrans or glassTrans
 end
 UI.isClassicOpaque = isClassicOpaque
@@ -269,19 +275,16 @@ local function styleScrollBar(sf, thickness)
     end)
     table.insert(themeScrollBars, sf)
     table.insert(scrollBarRefreshers, syncScrollBarVisibility)
+    sf.Destroying:Connect(function()
+        local index = table.find(themeScrollBars, sf)
+        if index then table.remove(themeScrollBars, index) end
+        index = table.find(scrollBarRefreshers, syncScrollBarVisibility)
+        if index then table.remove(scrollBarRefreshers, index) end
+    end)
     task.defer(syncScrollBarVisibility)
     return syncScrollBarVisibility
 end
 UI.styleScrollBar = styleScrollBar
-
-local function cancelTween(obj)
-    if not obj then return end
-    local prev = activeTweens[obj]
-    if prev then
-        pcall(function() prev:Cancel() end)
-        activeTweens[obj] = nil
-    end
-end
 
 local captureGeneration = 0
 local function beginKeybindListen()
@@ -299,217 +302,9 @@ local function finishKeybindListen()
     end
 end
 
-local function playTween(obj, duration, props, style, dir)
-    if not obj or not obj.Parent then return nil end
-    cancelTween(obj)
-    if State.S and State.S.UIAnimations == false or not Services.TweenService then
-        for k, v in pairs(props) do
-            pcall(function() obj[k] = v end)
-        end
-        return nil
-    end
-    local info = TweenInfo.new(
-        duration or 0.22,
-        style or Enum.EasingStyle.Quint,
-        dir or Enum.EasingDirection.Out
-    )
-    local tw = Services.TweenService:Create(obj, info, props)
-    activeTweens[obj] = tw
-    tw.Completed:Connect(function()
-        if activeTweens[obj] == tw then
-            activeTweens[obj] = nil
-        end
-    end)
-    tw:Play()
-    return tw
-end
+VH.UITheme(UI, themeToggles, themeHeaders, themeLeftCornerFills, themeRightCornerFills, themeGradientsList)
+local addHeaderGradient = UI.addHeaderGradient
 
-UI.Design = { motion = playTween, settingsHeight = 560 }
-do
-    local Design = UI.Design
-    local roles = {
-        windowBg = "BgWindow", headerBg = "BgTopBar", titleBg = "BgTopBar",
-        panelBg = "BgPanel", sidebarBg = "BgSidebar", surfaceBg = "BgSurface",
-        panelAlt = "BgSurface", listBg = "BgPanel", categoryBg = "BgElevated",
-        cardBg = "BgElevated", cardHover = "BgHover", btnBg = "BgElevated",
-        btnHover = "BgHover", insetBg = "BgSidebar", inputBg = "BgSidebar",
-        tabInactive = "BgPanel", tabActive = "BgElevated", border = "Border",
-        borderSubtle = "BorderSoft", text = "TextMain", textMuted = "TextMuted", textDim = "TextDim"
-    }
-
-    function Design.palette(theme)
-        if not theme.isModern then return end
-        for key, role in pairs(roles) do
-            if theme[key] ~= nil then theme[key] = PALETTE[role] end
-        end
-    end
-
-    function Design.header(header, window, bright)
-        local line = Instance.new("Frame")
-        line.Name = "WASORTrim"
-        line.BorderSizePixel = 0
-        line.Position = UDim2.new(0, 0, 1, -1)
-        line.Size = UDim2.new(1, 0, 0, 1)
-        line.ZIndex = header.ZIndex + 2
-        line.BackgroundColor3 = Color3.new(1, 1, 1)
-        line.Parent = header
-        local gradient = Instance.new("UIGradient", line)
-        gradient.Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.85), NumberSequenceKeypoint.new(0.18, 0),
-            NumberSequenceKeypoint.new(0.65, 0.35), NumberSequenceKeypoint.new(1, 1)
-        })
-        local function refresh()
-            if not bright then
-                local accent = State.currentThemeColor or PALETTE.TextMuted
-                gradient.Color = ColorSequence.new(accent, State.currentThemeGradientColor or accent)
-            end
-        end
-        refresh()
-        if not bright then
-            table.insert(themeToggles, refresh)
-            line.Destroying:Connect(function()
-                local i = table.find(themeToggles, refresh)
-                if i then table.remove(themeToggles, i) end
-            end)
-        end
-        local idle = bright and 0.85 or 0.54
-        line.BackgroundTransparency = idle
-        header.MouseEnter:Connect(function()
-            playTween(line, 0.13, {BackgroundTransparency = bright and 0.45 or 0})
-        end)
-        header.MouseLeave:Connect(function()
-            playTween(line, 0.22, {BackgroundTransparency = idle})
-        end)
-        local function reveal()
-            if not window.Visible then return end
-            cancelTween(gradient)
-            gradient.Offset = Vector2.new(-1, 0)
-            playTween(gradient, 0.42, {Offset = Vector2.zero}, Enum.EasingStyle.Quart)
-        end
-        window:GetPropertyChangedSignal("Visible"):Connect(reveal)
-        reveal()
-    end
-
-    function Design.companion(window, header, theme, fit)
-        if not theme.isModern then return end
-        local rim = window:FindFirstChildOfClass("UIStroke")
-        if rim then rim.Color = PALETTE.Border end
-        local corner = window:FindFirstChildOfClass("UICorner")
-        if corner then corner.CornerRadius = UDim.new(0, 5) end
-        Design.header(header, window, false)
-        local root = window.Parent
-        if root:IsA("ScreenGui") then
-            root:GetPropertyChangedSignal("Enabled"):Connect(function()
-                if root.Enabled then
-                    local trim = header:FindFirstChild("WASORTrim")
-                    if trim then
-                        trim.BackgroundTransparency = 1
-                        playTween(trim, 0.24, {BackgroundTransparency = 0.27})
-                    end
-                end
-            end)
-        end
-        if not fit or window:FindFirstChildOfClass("UIScale") then return end
-        local scale = Instance.new("UIScale")
-        scale.Name = "ViewportFit"
-        scale.Parent = window
-        local function resize()
-            local viewport, size = root.AbsoluteSize, window.Size
-            if viewport.X <= 24 or viewport.Y <= 24 then return end
-            local w, h = size.X.Offset, math.max(size.Y.Offset, tonumber(fit) or 0)
-            if w <= 0 or h <= 0 then return end
-            local factor = math.min(1, (viewport.X - 24) / w, (viewport.Y - 24) / h)
-            scale.Scale = factor
-            local pos = window.Position
-            local ax, ay = window.AnchorPoint.X * w * factor, window.AnchorPoint.Y * h * factor
-            local left = math.clamp(pos.X.Scale * viewport.X + pos.X.Offset - ax, 12, math.max(12, viewport.X - w * factor - 12))
-            local top = math.clamp(pos.Y.Scale * viewport.Y + pos.Y.Offset - ay, 12, math.max(12, viewport.Y - h * factor - 12))
-            window.Position = UDim2.new(pos.X.Scale, left + ax - pos.X.Scale * viewport.X, pos.Y.Scale, top + ay - pos.Y.Scale * viewport.Y)
-        end
-        root:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
-        window:GetPropertyChangedSignal("Size"):Connect(resize)
-        resize()
-    end
-
-    function Design.tab(button, indicator, selected, theme)
-        playTween(button, 0.16, {
-            TextColor3 = selected and theme.text or theme.textMuted,
-            BackgroundColor3 = selected and theme.tabActive or theme.tabInactive
-        })
-        indicator.Visible = true
-        indicator.AnchorPoint = Vector2.new(0.5, 1)
-        indicator.Position = UDim2.fromScale(0.5, 1)
-        playTween(indicator, 0.2, {
-            Size = UDim2.new(selected and 0.84 or 0, 0, 0, 2),
-            BackgroundTransparency = selected and 0 or 1
-        })
-    end
-
-    function Design.button(button, idle, hover)
-        local over, focused, down = false, false, nil
-        local function paint()
-            local color = (over or focused) and hover or idle
-            if down then color = color:Lerp(Color3.new(1, 1, 1), 0.16) end
-            playTween(button, down and 0.07 or 0.16, {BackgroundColor3 = color})
-        end
-        button.MouseEnter:Connect(function() over = true; paint() end)
-        button.MouseLeave:Connect(function() over = false; down = nil; paint() end)
-        button.SelectionGained:Connect(function() focused = true; paint() end)
-        button.SelectionLost:Connect(function() focused = false; paint() end)
-        button.InputBegan:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                down = input
-                paint()
-            end
-        end)
-        button.InputEnded:Connect(function(input)
-            if input == down then down = nil; paint() end
-        end)
-    end
-
-    function Design.search(wrap, box, icon, stroke)
-        local clear = Instance.new("TextButton")
-        clear.Name = "ClearSearch"
-        clear.Size = UDim2.new(0, 20, 1, 0)
-        clear.Position = UDim2.new(1, -20, 0, 0)
-        clear.BackgroundTransparency = 1
-        clear.Text = "×"
-        clear.TextSize = 16
-        clear.Font = Enum.Font.GothamMedium
-        clear.TextColor3 = PALETTE.TextSecondary
-        clear.ZIndex = box.ZIndex + 1
-        clear.Visible = false
-        clear.Parent = wrap
-        local count = Instance.new("TextLabel")
-        count.Name = "MatchCount"
-        count.BackgroundTransparency = 1
-        count.Size = UDim2.new(0, 26, 1, 0)
-        count.Position = UDim2.new(1, -45, 0, 0)
-        count.Text = ""
-        count.TextSize = 10
-        count.Font = Enum.Font.GothamBold
-        count.ZIndex = box.ZIndex + 1
-        count.Parent = wrap
-        local function focus(on)
-            playTween(stroke, 0.16, {Color = on and State.currentThemeColor or PALETTE.Border})
-            playTween(icon, 0.16, {ImageColor3 = on and State.currentThemeColor or PALETTE.TextMuted})
-            playTween(wrap, 0.16, {BackgroundColor3 = on and PALETTE.BgHover or PALETTE.BgElevated})
-        end
-        box.Focused:Connect(function() focus(true) end)
-        box.FocusLost:Connect(function() focus(false) end)
-        icon.Activated:Connect(function() box:CaptureFocus() end)
-        clear.Activated:Connect(function() box.Text = "" end)
-        return function(total)
-            local active = box.Text ~= ""
-            clear.Visible = active
-            count.Text = active and tostring(total) or ""
-            count.TextColor3 = total == 0 and Color3.fromRGB(255, 157, 138) or PALETTE.TextSecondary
-            box.Size = UDim2.new(1, active and -67 or -24, 1, 0)
-        end
-    end
-end
-
--- UI CLICK & INTERACTION SOUNDS
 local SOUND_IDS = {
     click = "rbxassetid://6895079853",
     toggle_on = "rbxassetid://6895079853",
@@ -648,6 +443,11 @@ local function isIdentifiedAsMobile()
     return isMobileDevice() or isMobileExecutor()
 end
 
+UI.shouldStartMobileSetup = function()
+    local input = Services.UserInputService
+    return input and input.TouchEnabled and not input.KeyboardEnabled
+end
+
 local function getTopGuiInsetY()
     local insetY = 0
     pcall(function()
@@ -705,11 +505,11 @@ local function getGuiContainers()
 end
 
 local function getGuiParent()
-    local success, core = pcall(function()
-        return (gethui and gethui()) or (get_hidden_gui and get_hidden_gui()) or game:GetService("CoreGui")
+    local success, hidden = pcall(function()
+        return (gethui and gethui()) or (get_hidden_gui and get_hidden_gui())
     end)
-    if success and core then return core end
-    return Services.LP:WaitForChild("PlayerGui")
+    if success and hidden then return hidden end
+    return nil
 end
 
 local HIDEABLE_MISC_MODULES = { ["Mobile Floating Binds"] = true }
@@ -740,9 +540,12 @@ UI.updateModuleVisual = function(name)
     if not container or not btn or not label then return end
 
     local cat = UI.moduleCategories and UI.moduleCategories[name]
+    local window = UI.windows[cat]
+    local entry = window and window.ModuleRows[name]
+    local matches = not entry or Lists.matches(entry, name, UI.moduleQuery or "", tr)
     local activeBar = btn:FindFirstChild("ActiveBar")
     if cat == "Misc" and not HIDEABLE_MISC_MODULES[name] then
-        container.Visible = true
+        container.Visible = matches
         local isMiscAct = (itemObj and itemObj.IsActive and itemObj.IsActive() == true)
         if activeBar then
             activeBar.Visible = true
@@ -763,7 +566,7 @@ UI.updateModuleVisual = function(name)
         if style == "Invisible" and not isSelectMode then
             container.Visible = false
         else
-            container.Visible = true
+            container.Visible = matches
             btn.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
             btn.BackgroundTransparency = isClassicOpaque() and 0.35 or 0.62
             label.TextColor3 = Color3.fromRGB(95, 98, 108)
@@ -778,7 +581,7 @@ UI.updateModuleVisual = function(name)
             if gear then gear.Visible = false end
         end
     else
-        container.Visible = true
+        container.Visible = matches
         local isAct = itemObj and itemObj.IsActive and itemObj.IsActive()
         local c = Color3.fromRGB(200, 200, 200)
         local modInfo = (moduleStatusInfo and moduleStatusInfo[name:lower()])
@@ -874,16 +677,10 @@ UI.setModuleDisabled = function(name, disabled)
     if UI.relayoutCategoryWindows then
         pcall(UI.relayoutCategoryWindows)
     end
-    if name == "Mobile Floating Binds" and not disabled and not isIdentifiedAsMobile() and not State.S.PCMobileEggWarned then
-        task.defer(function()
-            if UI.openPCMobileEasterEggPrompt then pcall(UI.openPCMobileEasterEggPrompt, true) end
-        end)
-    end
     return true
 end
 
 UI.revertAllDisabled = function()
-    local wasMobileHidden = UI.isModuleDisabled("Mobile Floating Binds")
     State.S.DisabledModules = {}
     UI.updateAllModuleVisuals()
     if UI.updateMobileBarBtn then pcall(UI.updateMobileBarBtn) end
@@ -893,250 +690,9 @@ UI.revertAllDisabled = function()
     if UI.refreshMobileSheetPage then pcall(UI.refreshMobileSheetPage) end
     VH.Config.saveConfig()
     UI.showToast("All hidden modules restored!", Color3.fromRGB(46, 204, 113))
-    if wasMobileHidden and not isIdentifiedAsMobile() and not State.S.PCMobileEggWarned then
-        task.defer(function()
-            if UI.openPCMobileEasterEggPrompt then pcall(UI.openPCMobileEasterEggPrompt, true) end
-        end)
-    end
 end
 
-do
-local function forgetToast(item)
-    if item.timer then task.cancel(item.timer); item.timer = nil end
-    cancelTween(item.progressBar)
-    local index = table.find(activeToasts, item)
-    if index then table.remove(activeToasts, index) end
-end
-
-local function dismissToast(item, immediate)
-    if item.closed then return end
-    item.closed = true
-    forgetToast(item)
-    local frame = item.frame
-    if immediate or not frame.Parent or State.S.UIAnimations == false then
-        frame:Destroy()
-        return
-    end
-    playTween(item.label, 0.11, {TextTransparency = 1})
-    playTween(item.stroke, 0.12, {Transparency = 1})
-    playTween(frame, 0.18, {Size = UDim2.new(1, 0, 0, 0), BackgroundTransparency = 1}, Enum.EasingStyle.Quad)
-    task.delay(0.19, function() frame:Destroy() end)
-end
-
-function UI.fitSupportToasts()
-    if not UI.supportHeight or not toastContainer then return end
-    local room = toastContainer.AbsoluteSize.Y / getUIScale() - UI.supportHeight
-    local used = 0
-    for _, item in ipairs(activeToasts) do used += (item.height or 44) + 7 end
-    while #activeToasts > 1 and used > room do
-        local oldest = activeToasts[1]
-        used -= (oldest.height or 44) + 7
-        dismissToast(oldest, true)
-    end
-end
-
-local function resumeToast(item)
-    if item.closed or item.timer or not item.frame.Parent then return end
-    item.paused = false
-    item.started = os.clock()
-    if State.S.UIAnimations ~= false then
-        playTween(item.progressBar, item.remaining, {Size = UDim2.fromScale(0, 1)}, Enum.EasingStyle.Linear)
-    end
-    item.timer = task.delay(item.remaining, function()
-        item.timer = nil
-        dismissToast(item)
-    end)
-end
-
-local function pauseToast(item)
-    if item.closed or not item.timer then return end
-    item.paused = true
-    item.remaining = math.max(0.6, item.remaining - (os.clock() - item.started))
-    task.cancel(item.timer)
-    item.timer = nil
-    cancelTween(item.progressBar)
-end
-
-local function restartToast(item)
-    if item.timer then task.cancel(item.timer) end
-    local label = item.label
-    label.Text = item.message .. (item.count > 1 and ("  ×" .. item.count) or "")
-    local width = math.max(80, toastContainer.AbsoluteSize.X / getUIScale() + label.Size.X.Offset)
-    local bounds = game:GetService("TextService"):GetTextSize(label.ContentText, label.TextSize, (label.Font and label.Font == Enum.Font.Unknown) and Enum.Font.GothamBold or label.Font, Vector2.new(width, 1000))
-    local height = math.clamp(bounds.Y + 20, 44, 108)
-    item.height = height
-    UI.fitSupportToasts()
-    if item.closed then return end
-    local duration = math.clamp(3.5 + (height - 44) / 16, 3.5, 7)
-    playTween(item.frame, 0.22, {Size = UDim2.new(1, 0, 0, height)}, Enum.EasingStyle.Quart)
-    cancelTween(item.progressBar)
-    item.progressBar.Size = UDim2.fromScale(1, 1)
-    item.remaining, item.timer = duration, nil
-    if not item.paused then resumeToast(item) end
-end
-
-function UI.clearToasts()
-    while #activeToasts > 0 do dismissToast(activeToasts[1], true) end
-end
-
-UI.warnNetworkPaused = function(name)
-    UI.showToast(name .. " - Disabled temporarily", Color3.fromRGB(241, 196, 15), nil, true)
-end
-
-UI.showToast = function(message, color, iconOrUserId, directFeedback)
-    local S = State.S
-    if not S.ToastEnabled and directFeedback ~= true then return end
-    if not toastContainer or not toastContainer.Parent then return end
-
-    local i18n = VH and VH.I18n
-    if i18n and i18n.translateDynamic and type(message) == "string" then
-        message = i18n.translateDynamic(message)
-    end
-
-    local toastColor = color or State.currentThemeColor or Color3.fromRGB(141, 47, 196)
-    local msgStr = tostring(message or "")
-    UI.noticeHistory = UI.noticeHistory or {}
-    local history = UI.noticeHistory
-    local recent = history[#history]
-    if recent and recent.message == msgStr and os.clock() - recent.at < 5 then
-        recent.count += 1
-        recent.at = os.clock()
-        if recent.count > 4 and not directFeedback then return end
-    else
-        table.insert(history, {at=os.clock(), stamp=os.date("%H:%M:%S"), message=msgStr, count=1})
-        if #history > 50 then table.remove(history, 1) end
-    end
-    local isJoinLeave = (iconOrUserId ~= nil)
-        or (msgStr:find("joined the server", 1, true) ~= nil)
-        or (msgStr:find("left the server", 1, true) ~= nil)
-
-    for _, item in ipairs(activeToasts) do
-        if item.frame.Parent and item.message == msgStr and item.icon == iconOrUserId and item.color == toastColor then
-            item.count = item.count + 1
-            restartToast(item)
-            return
-        end
-    end
-    local limit = math.clamp(math.floor(toastContainer.AbsoluteSize.Y / 115), 1, 4)
-    while #activeToasts >= limit do dismissToast(activeToasts[1], true) end
-
-    local toast = Instance.new("Frame")
-    toast.Size = UDim2.new(1, 0, 0, 0)
-    toast.BackgroundColor3 = PALETTE.BgPanel
-    toast.BackgroundTransparency = (S.UITransparencyMode == "See-Through") and 0.14 or 0.04
-    toast.BorderSizePixel = 0
-    toast.ClipsDescendants = true
-    toast.Parent = toastContainer
-    toast.Name = "Notification"
-    toast.ZIndex = 3
-    toast.LayoutOrder = activeToasts[#activeToasts] and activeToasts[#activeToasts].frame.LayoutOrder + 1 or 1
-    local corner = Instance.new("UICorner"); corner.CornerRadius = UDim.new(0, 5); corner.Parent = toast
-    local grad = Instance.new("UIGradient", toast)
-    grad.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(195, 198, 215))
-    grad.Rotation = 135
-    local stroke = Instance.new("UIStroke"); stroke.Color = PALETTE.Border; stroke.Thickness = 1; stroke.Transparency = 1; stroke.Parent = toast
-
-    if S.PanelCarbonBg ~= false and UI._attachCarbonBg then
-        local cbg = UI._attachCarbonBg(toast, 1, 0.22, 0.45, 0)
-        if cbg then cbg.ImageTransparency = 1; playTween(cbg, 0.2, {ImageTransparency = (S.UITransparencyMode == "See-Through") and 0.45 or 0.22}, Enum.EasingStyle.Quad) end
-    end
-
-    local accentRail = Instance.new("Frame")
-    accentRail.Size = UDim2.new(0, 3, 1, -12)
-    accentRail.Position = UDim2.new(0, 5, 0, 6)
-    accentRail.BackgroundColor3 = toastColor
-    accentRail.BorderSizePixel = 0
-    accentRail.ZIndex = 3
-    accentRail.Parent = toast
-    Instance.new("UICorner", accentRail).CornerRadius = UDim.new(1, 0)
-
-    local iconImg = nil
-    if isJoinLeave then
-        local hasUid = (type(iconOrUserId) == "number" and iconOrUserId > 0)
-        local iconBadge = Instance.new("Frame")
-        iconBadge.Size = UDim2.new(0, 26, 0, 26)
-        iconBadge.Position = UDim2.new(0, 14, 0.5, -13)
-        iconBadge.BackgroundColor3 = toastColor
-        iconBadge.BackgroundTransparency = hasUid and 0.65 or 0.84
-        iconBadge.BorderSizePixel = 0
-        iconBadge.ZIndex = 3
-        iconBadge.Parent = toast
-        Instance.new("UICorner", iconBadge).CornerRadius = hasUid and UDim.new(1, 0) or UDim.new(0, 6)
-        if hasUid then
-            local bStroke = Instance.new("UIStroke", iconBadge)
-            bStroke.Color = toastColor; bStroke.Thickness = 1.2
-        end
-
-        iconImg = Instance.new("ImageLabel")
-        if hasUid then
-            iconImg.Size = UDim2.new(1, -2, 1, -2)
-            iconImg.Position = UDim2.new(0, 1, 0, 1)
-            iconImg.Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(iconOrUserId) .. "&w=100&h=100"
-            iconImg.ImageColor3 = Color3.fromRGB(255, 255, 255)
-            Instance.new("UICorner", iconImg).CornerRadius = UDim.new(1, 0)
-        else
-            iconImg.Size = UDim2.new(0, 14, 0, 14)
-            iconImg.Position = UDim2.new(0.5, -7, 0.5, -7)
-            iconImg.Image = (type(iconOrUserId) == "string" and iconOrUserId) or LUCIDE_ICONS.users or ""
-            iconImg.ImageColor3 = toastColor
-        end
-        iconImg.BackgroundTransparency = 1
-        iconImg.ScaleType = Enum.ScaleType.Fit
-        iconImg.ImageTransparency = 1
-        iconImg.ZIndex = 4
-        iconImg.Parent = iconBadge
-    end
-
-    local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(1, isJoinLeave and -83 or -52, 1, -12)
-    lbl.TextTruncate = Enum.TextTruncate.AtEnd
-    lbl.Position = isJoinLeave and UDim2.new(0, 47, 0, 3) or UDim2.new(0, 15, 0, 3)
-    lbl.BackgroundTransparency = 1; lbl.Font = Enum.Font.GothamMedium; lbl.TextSize = 11
-    lbl.TextColor3 = Color3.fromRGB(246, 248, 255); lbl.Text = msgStr; lbl.RichText = true; lbl.TextSize = 11
-    lbl.TextWrapped = true; lbl.TextXAlignment = Enum.TextXAlignment.Left; lbl.TextTransparency = 1; lbl.ZIndex = 3; lbl.Parent = toast
-
-    local progressBg = Instance.new("Frame")
-    progressBg.Size = UDim2.new(1, -12, 0, 2); progressBg.Position = UDim2.new(0, 6, 1, -4)
-    progressBg.BackgroundColor3 = Color3.fromRGB(32, 34, 46); progressBg.BorderSizePixel = 0; progressBg.ZIndex = 3; progressBg.Parent = toast
-    Instance.new("UICorner", progressBg).CornerRadius = UDim.new(1, 0)
-
-    local progressBar = Instance.new("Frame")
-    progressBar.Size = UDim2.new(1, 0, 1, 0)
-    progressBar.BackgroundColor3 = toastColor; progressBar.BorderSizePixel = 0; progressBar.ZIndex = 4; progressBar.Parent = progressBg
-    Instance.new("UICorner", progressBar).CornerRadius = UDim.new(1, 0)
-
-    local close = Instance.new("TextButton")
-    close.Name = "Dismiss"
-    close.Size = UDim2.new(0, 34, 1, -6)
-    close.Position = UDim2.new(1, -34, 0, 0)
-    close.BackgroundTransparency = 1
-    close.Text = "×"
-    close.Font = Enum.Font.GothamMedium
-    close.TextSize = 13
-    close.TextColor3 = PALETTE.TextDim
-    close.ZIndex = 5
-    close.Parent = toast
-    close.MouseEnter:Connect(function() playTween(close, 0.12, {TextColor3 = PALETTE.TextPrimary}) end)
-    close.MouseLeave:Connect(function() playTween(close, 0.16, {TextColor3 = PALETTE.TextMuted}) end)
-    playTween(lbl, 0.19, {TextTransparency = 0})
-    if iconImg then playTween(iconImg, 0.18, {ImageTransparency = 0}) end
-    playTween(stroke, 0.2, {Transparency = 0.58})
-    local item = {
-        message = msgStr, icon = iconOrUserId, color = toastColor, count = 1,
-        frame = toast, label = lbl, stroke = stroke, progressBar = progressBar
-    }
-    table.insert(activeToasts, item)
-    close.Activated:Connect(function() dismissToast(item) end)
-    toast.MouseEnter:Connect(function()
-        if Services.UserInputService.MouseEnabled then pauseToast(item) end
-    end)
-    toast.MouseLeave:Connect(function()
-        if item.paused then resumeToast(item) end
-    end)
-    toast.Destroying:Connect(function() forgetToast(item) end)
-    restartToast(item)
-end
-end
+VH.UINotifications(UI, getUIScale, function() return toastContainer end)
 
 local lastHUDArrayListSig = ""
 local lastHUDThemeColor = nil
@@ -1304,7 +860,20 @@ do
         return label
     end
 
-    local hiddenUntil
+    local hiddenUntil, wake, pending
+    function UI.cancelArrayListWake()
+        if wake then task.cancel(wake); wake = nil end
+        hiddenUntil = nil
+    end
+
+    function UI.requestArrayListUpdate()
+        if pending or not State.uiRunning or not hudArrayListFrame then return end
+        pending = true
+        task.defer(function()
+            pending = false
+            if State.uiRunning then UI.updateHUDArrayList() end
+        end)
+    end
     function UI.arrayListEnabled()
         return State.S.HUDArrayList and not hiddenUntil
     end
@@ -1314,7 +883,7 @@ do
     end
 
     function UI.setArrayListEnabled(enabled)
-        hiddenUntil = nil
+        UI.cancelArrayListWake()
         State.S.HUDArrayList = enabled
         syncSwitch()
         UI.updateHUDArrayList()
@@ -1327,7 +896,17 @@ do
             UI.setArrayListEnabled(false)
             message = "ArrayList disabled."
         else
+            UI.cancelArrayListWake()
             hiddenUntil = duration == "session" and math.huge or os.clock() + duration * 60
+            if duration ~= "session" then
+                wake = task.delay(duration * 60, function()
+                    wake = nil
+                    if not State.uiRunning then return end
+                    hiddenUntil = nil
+                    syncSwitch()
+                    UI.updateHUDArrayList()
+                end)
+            end
             message = duration == "session" and "ArrayList hidden for this session." or ("ArrayList hidden for " .. duration .. " min.")
             syncSwitch()
             UI.updateHUDArrayList()
@@ -1340,7 +919,7 @@ do
         if not panel or not panel.Parent then return end
         local S = State.S
         if hiddenUntil and os.clock() >= hiddenUntil then
-            hiddenUntil = nil
+            UI.cancelArrayListWake()
             syncSwitch()
         end
         if not UI.arrayListEnabled() or not (State.uiVisible or S.HUDArrayListOutside) then
@@ -1422,7 +1001,6 @@ do
     end
 end
 
--- FONT & RESPONSIVE SCALE APPLICATION
 local function applyTextOutlineStyle(obj)
     if not obj or (not obj:IsA("TextLabel") and not obj:IsA("TextButton")) then return end
     if obj:GetAttribute("KeepOutline") then return end
@@ -1440,7 +1018,7 @@ local function applyTextOutlineStyle(obj)
     end)
 end
 
-local outlineTargets = setmetatable({}, {__mode = "k"})
+local fontTargets = {}
 function UI.setTextFont(obj, name)
     if name == "RobotoBold" or not name then
         local ok = pcall(function()
@@ -1456,17 +1034,17 @@ function UI.setTextFont(obj, name)
 end
 
 local function protectUIFonts(gui)
-    outlineTargets = setmetatable({}, {__mode = "k"})
+    table.clear(fontTargets)
     local function lockFont(obj)
         if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then
             if not obj:GetAttribute("KeepFont") then
                 UI.setTextFont(obj, State.S.UIFont)
             end
-            if not obj:IsA("TextBox") then outlineTargets[obj] = true end
+            fontTargets[obj] = not obj:IsA("TextBox")
             applyTextOutlineStyle(obj)
         end
     end
-    gui.DescendantRemoving:Connect(function(obj) outlineTargets[obj] = nil end)
+    gui.DescendantRemoving:Connect(function(obj) fontTargets[obj] = nil end)
     for _, desc in ipairs(gui:GetDescendants()) do lockFont(desc) end
     gui.DescendantAdded:Connect(lockFont)
 end
@@ -1476,7 +1054,9 @@ UI.applyTextOutlineMode = function(mode)
         State.S.UITextOutlineMode = mode
     end
     if screenGui then
-        for desc in pairs(outlineTargets) do applyTextOutlineStyle(desc) end
+        for desc, outlined in pairs(fontTargets) do
+            if outlined then applyTextOutlineStyle(desc) end
+        end
     end
     for _, fn in ipairs(themeToggles) do pcall(fn) end
 end
@@ -1484,9 +1064,10 @@ end
 UI.applyUIFont = function(fontName)
     local S = State.S
     S.UIFont = fontName or "RobotoBold"
+    UI.requestArrayListUpdate()
     if not screenGui then return end
-    for _, desc in ipairs(screenGui:GetDescendants()) do
-        if (desc:IsA("TextLabel") or desc:IsA("TextButton") or desc:IsA("TextBox")) and not desc:GetAttribute("KeepFont") then
+    for desc in pairs(fontTargets) do
+        if not desc:GetAttribute("KeepFont") then
             UI.setTextFont(desc, S.UIFont)
         end
     end
@@ -1745,6 +1326,7 @@ UI.applyUIScale = function(scaleFactor)
     S.UIScale = scaleFactor
     local autoPart = (S.UIAutoScale ~= false) and computeResponsiveBaseScale() or 1.0
     effectiveUIScale = math.clamp(autoPart * scaleFactor, 0.58, 1.50)
+    UI.requestArrayListUpdate()
     if screenGui then
         local uiScale = screenGui:FindFirstChildOfClass("UIScale") or screenGui:FindFirstChild("VoidUIScale")
         if not uiScale then
@@ -1761,7 +1343,6 @@ UI.applyUIScale = function(scaleFactor)
 end
 
 UI.updateMenuBlur = function()
-    if not menuBlur then return end
     local tutOpen = (tutorialPanel and tutorialPanel.Visible) == true
     local needBlur = (modalBlurCount > 0)
         or (State.uiVisible and (tutOpen or activeTab == "Settings" or activeTab == "Binds" or activeTab == "(Chat)"))
@@ -1781,110 +1362,34 @@ UI.updateMenuBlur = function()
         end
     end
     if needBlur then
-        menuBlur.Enabled = true
-        local targetBlur = tutOpen and 18 or 14
-        playTween(menuBlur, 0.25, {Size = targetBlur}, Enum.EasingStyle.Quad)
-    else
-        playTween(menuBlur, 0.25, {Size = 0}, Enum.EasingStyle.Quad)
+        if (not menuBlur or not menuBlur.Parent) and Services.Lighting then
+            menuBlur = Services.Lighting:FindFirstChild("WeAreSkiddingBlur")
+            if not menuBlur then
+                menuBlur = Instance.new("BlurEffect")
+                menuBlur.Name = "WeAreSkiddingBlur"
+                menuBlur.Size = 0
+                menuBlur.Enabled = false
+                menuBlur.Parent = Services.Lighting
+            end
+        end
+        if menuBlur then
+            menuBlur.Enabled = true
+            local targetBlur = tutOpen and 18 or 14
+            playTween(menuBlur, 0.25, {Size = targetBlur}, Enum.EasingStyle.Quad)
+        end
+    elseif menuBlur and menuBlur.Parent then
+        local currentBlur = menuBlur
+        playTween(currentBlur, 0.25, {Size = 0}, Enum.EasingStyle.Quad)
         task.delay(0.26, function()
             local stillNeed = (modalBlurCount > 0)
                 or (State.uiVisible and ((tutorialPanel and tutorialPanel.Visible) or activeTab == "Settings" or activeTab == "Binds" or activeTab == "(Chat)"))
-            if not stillNeed and menuBlur then
-                menuBlur.Enabled = false
+            if not stillNeed and currentBlur and currentBlur.Parent then
+                currentBlur.Enabled = false
+                currentBlur:Destroy()
+                if menuBlur == currentBlur then menuBlur = nil end
             end
         end)
     end
-end
-
-local function formatVal(val)
-    if type(val) == "number" then
-        local str = string.format("%.2f", val):gsub("%.00$", "")
-        if str:find("%.") then str = str:gsub("0+$", "") end
-        return str
-    end
-    return tostring(val)
-end
-
-local function getGradientAngle(angleStr)
-    if angleStr == "Horizontal (0°)" then return 0
-    elseif angleStr == "Diagonal (45°)" then return 45
-    elseif angleStr == "Vertical (90°)" then return 90
-    elseif angleStr == "Reverse Diagonal (135°)" then return 135
-    end
-    return 0
-end
-
-UI.getGradientSequence = function(col1, col2, style)
-    col1 = col1 or State.currentThemeColor
-    col2 = col2 or State.currentThemeGradientColor or col1
-    style = style or State.S.ThemeGradientStyle or "Linear Gradient"
-    if style == "Solid Color" then
-        return ColorSequence.new({ ColorSequenceKeypoint.new(0, col1), ColorSequenceKeypoint.new(1, col1) })
-    elseif style == "Glow Accent" then
-        return ColorSequence.new({ ColorSequenceKeypoint.new(0, col1), ColorSequenceKeypoint.new(0.5, col2), ColorSequenceKeypoint.new(1, col1) })
-    elseif style == "Rainbow Animated" then
-        local t = tick() * 0.2
-        return ColorSequence.new({
-            ColorSequenceKeypoint.new(0, Color3.fromHSV(t % 1, 0.85, 1)),
-            ColorSequenceKeypoint.new(0.5, Color3.fromHSV((t + 0.33) % 1, 0.85, 1)),
-            ColorSequenceKeypoint.new(1, Color3.fromHSV((t + 0.66) % 1, 0.85, 1))
-        })
-    else
-        return ColorSequence.new({ ColorSequenceKeypoint.new(0, col1), ColorSequenceKeypoint.new(1, col2) })
-    end
-end
-
-UI.updateSingleGradient = function(grad)
-    if not grad or not grad.Parent then return end
-    pcall(function()
-        grad.Rotation = getGradientAngle(State.S.ThemeGradientAngle)
-        grad.Color = UI.getGradientSequence(State.currentThemeColor, State.currentThemeGradientColor, State.S.ThemeGradientStyle)
-    end)
-end
-
-UI.updateAllGradients = function()
-    for i = #themeGradientsList, 1, -1 do
-        local grad = themeGradientsList[i]
-        if grad and grad.Parent then UI.updateSingleGradient(grad)
-        else table.remove(themeGradientsList, i) end
-    end
-end
-
-local function addHeaderGradient(obj)
-    if not obj then return end
-    local grad = obj:FindFirstChildOfClass("UIGradient")
-    if not grad then grad = Instance.new("UIGradient"); grad.Parent = obj end
-    if not table.find(themeGradientsList, grad) then table.insert(themeGradientsList, grad) end
-    UI.updateSingleGradient(grad)
-    return grad
-end
-UI.addHeaderGradient = addHeaderGradient
-
-UI.registerThemeHeader = function(headerObj, fillL, fillR)
-    if headerObj and not table.find(themeHeaders, headerObj) then
-        table.insert(themeHeaders, headerObj)
-        addHeaderGradient(headerObj)
-    end
-    if fillL and not table.find(themeLeftCornerFills, fillL) then
-        table.insert(themeLeftCornerFills, fillL)
-    end
-    if fillR and not table.find(themeRightCornerFills, fillR) then
-        table.insert(themeRightCornerFills, fillR)
-    end
-end
-
-UI.parseHexColor = function(hexStr)
-    if not hexStr or typeof(hexStr) ~= "string" then return nil end
-    hexStr = hexStr:gsub("#", ""):gsub("%s+", "")
-    if #hexStr == 6 then
-        local r = tonumber(hexStr:sub(1, 2), 16)
-        local g = tonumber(hexStr:sub(3, 4), 16)
-        local b = tonumber(hexStr:sub(5, 6), 16)
-        if r and g and b then return Color3.fromRGB(r, g, b) end
-    end
-    local ok, col = pcall(function() return Color3.fromHex(hexStr) end)
-    if ok and col then return col end
-    return nil
 end
 
 local function getGalaxyBgColor()
@@ -1899,31 +1404,27 @@ end
 UI.getGalaxyBgColor = getGalaxyBgColor
 
 local galaxyContainers = {}
-local galaxyStars = {}
+local effects = {sparkJobs = {}, sparkSync = {}}
 local galaxyActive = false
 local customGalaxyPanels = {}
 
-UI.attachGalaxyTarget = function(obj, count, bgTrans, zIndex)
-    if not obj then return end
-    for _, item in ipairs(customGalaxyPanels) do
-        if item.obj == obj then
-            item.count = count or item.count
-            item.bgTrans = bgTrans or item.bgTrans
-            item.zIndex = zIndex or item.zIndex
-            return
-        end
-    end
-    table.insert(customGalaxyPanels, { obj = obj, count = count or 16, bgTrans = bgTrans or 0.25, zIndex = zIndex or 1 })
-    if State and State.S and State.S.ThemeColor == "Galaxy" then
-        task.defer(function()
-            if UI.applyThemeColor then pcall(UI.applyThemeColor, "Galaxy") end
-        end)
+function effects.stop(key)
+    local job = effects[key]
+    effects[key] = nil
+    if job and job ~= coroutine.running() then pcall(task.cancel, job) end
+end
+
+function effects.clearGalaxy()
+    effects.stop("refresh")
+    effects.stop("galaxy")
+    galaxyActive = false
+    for frame in pairs(galaxyContainers) do
+        galaxyContainers[frame] = nil
+        frame:Destroy()
     end
 end
 
 local function initGalaxyBackground()
-    galaxyContainers = {}
-    galaxyStars = {}
     local starColors = {
         Color3.fromRGB(255, 255, 255), Color3.fromRGB(210, 235, 255),
         Color3.fromRGB(195, 155, 255), Color3.fromRGB(150, 225, 255), Color3.fromRGB(255, 220, 185)
@@ -1943,12 +1444,10 @@ local function initGalaxyBackground()
             table.insert(targets, { obj = pnl, count = 18, bgTrans = 0.25 })
         end
     end
-    for i = #customGalaxyPanels, 1, -1 do
-        local item = customGalaxyPanels[i]
-        if item.obj and item.obj.Parent then
-            table.insert(targets, { obj = item.obj, count = item.count, bgTrans = item.bgTrans, zIndex = item.zIndex, isExternal = not (screenGui and item.obj:IsDescendantOf(screenGui)) })
-        else
-            table.remove(customGalaxyPanels, i)
+    for panel, item in pairs(customGalaxyPanels) do
+        if panel.Parent then
+            table.insert(targets, {obj = panel, count = item.count, bgTrans = item.bgTrans, zIndex = item.zIndex,
+                isExternal = not (screenGui and panel:IsDescendantOf(screenGui))})
         end
     end
 
@@ -1972,17 +1471,27 @@ local function initGalaxyBackground()
             c.BackgroundColor3 = bgCol
             c.BackgroundTransparency = item.bgTrans
             c.Visible = true
-            for _, ch in ipairs(c:GetChildren()) do
-                if ch:IsA("Frame") and ch.Name == "Star" then ch:Destroy() end
-            end
         end
         local parentCorner = parentObj:FindFirstChildOfClass("UICorner")
         if parentCorner and not c:FindFirstChildOfClass("UICorner") then
             local cCorner = Instance.new("UICorner"); cCorner.CornerRadius = parentCorner.CornerRadius; cCorner.Parent = c
         end
-        table.insert(galaxyContainers, { frame = c, bgTrans = item.bgTrans, isExternal = item.isExternal == true })
-
-        for _ = 1, item.count do
+        local entry = galaxyContainers[c]
+        if not entry then
+            entry = {frame = c, stars = {}}
+            galaxyContainers[c] = entry
+            c.Destroying:Connect(function() galaxyContainers[c] = nil end)
+            for _, child in ipairs(c:GetChildren()) do
+                if child:IsA("Frame") and child.Name == "Star" then child:Destroy() end
+            end
+        end
+        entry.bgTrans = item.bgTrans
+        entry.isExternal = item.isExternal == true
+        for i = #entry.stars, item.count + 1, -1 do
+            entry.stars[i].frame:Destroy()
+            entry.stars[i] = nil
+        end
+        for _ = #entry.stars + 1, item.count do
             local sz = math.random(1, 2)
             local star = Instance.new("Frame")
             star.Name = "Star"
@@ -1994,7 +1503,7 @@ local function initGalaxyBackground()
             star.BackgroundTransparency = 0.25 + math.random() * 0.45
             local sc = Instance.new("UICorner"); sc.CornerRadius = UDim.new(1, 0); sc.Parent = star
             star.Parent = c
-            table.insert(galaxyStars, {
+            table.insert(entry.stars, {
                 frame = star, x = sx, y = sy,
                 speed = 0.002 + math.random() * 0.006,
                 drift = (math.random() - 0.5) * 0.003,
@@ -2007,7 +1516,7 @@ end
 
 local function setGalaxyContainersVisible(vis, allowExternalOnly)
     local bgCol = getGalaxyBgColor()
-    for _, entry in ipairs(galaxyContainers) do
+    for _, entry in pairs(galaxyContainers) do
         local c = entry.frame
         if c and c.Parent then
             local showThis = vis or (allowExternalOnly and entry.isExternal == true)
@@ -2023,43 +1532,49 @@ local function setGalaxyContainersVisible(vis, allowExternalOnly)
     end
 end
 
+function effects.queueGalaxy()
+    if effects.refresh or not State.uiRunning or State.S.ThemeColor ~= "Galaxy" then return end
+    effects.refresh = task.defer(function()
+        effects.refresh = nil
+        if State.uiRunning and State.S.ThemeColor == "Galaxy" and screenGui and screenGui.Parent then
+            initGalaxyBackground()
+            setGalaxyContainersVisible(State.uiVisible, State.S.MobileFloatingBindsEnabled or State.S.ShowMobileDockOnPC)
+        end
+    end)
+end
+
+UI.attachGalaxyTarget = function(obj, count, bgTrans, zIndex)
+    if not obj then return end
+    local item = customGalaxyPanels[obj]
+    if not item then
+        item = {}
+        obj.Destroying:Connect(function() customGalaxyPanels[obj] = nil end)
+    end
+    item.count = count or item.count or 16
+    item.bgTrans = bgTrans or item.bgTrans or 0.25
+    item.zIndex = zIndex or item.zIndex or 1
+    customGalaxyPanels[obj] = item
+    effects.queueGalaxy()
+end
+
 local function startGalaxyCycle()
     if galaxyActive then return end
     galaxyActive = true
-    task.spawn(function()
-        initGalaxyBackground()
-        local overlayVisible = (State.S.MobileFloatingBindsEnabled == true) or (State.S.ShowMobileDockOnPC == true)
-        setGalaxyContainersVisible(State.uiVisible, overlayVisible)
-        local wasMainVis = State.uiVisible
-        local wasOverlayVis = overlayVisible
+    effects.galaxy = task.spawn(function()
         while State.S.ThemeColor == "Galaxy" and State.uiRunning do
-            local extVis = (State.S.MobileFloatingBindsEnabled == true) or (State.S.ShowMobileDockOnPC == true)
-            local arrayVisible = hudArrayListFrame and hudArrayListFrame.Visible and State.S.HUDArrayListOutside
-            if not State.uiVisible and not extVis and not arrayVisible then
-                if wasMainVis or wasOverlayVis then
-                    wasMainVis = false; wasOverlayVis = false
-                    setGalaxyContainersVisible(false, false)
-                end
-                task.wait(0.2)
-            else
-                if wasMainVis ~= State.uiVisible or wasOverlayVis ~= extVis then
-                    wasMainVis = State.uiVisible; wasOverlayVis = extVis
-                    setGalaxyContainersVisible(State.uiVisible, extVis)
-                end
-                local elapsed = task.wait(State.S.UIAnimations == false and 0.25 or 0.04)
-                if State.S.UIAnimations == false then continue end
-                local step = math.min(elapsed / 0.04, 2.5)
-                local now = tick()
-                for _, s in ipairs(galaxyStars) do
-                    if s.frame and s.frame.Parent then
-                        s.y = s.y - s.speed * step
-                        if s.y < 0 then s.y = 1; s.x = math.random() end
-                        s.x = (s.x + s.drift * step) % 1
-                        local alpha = 0.2 + 0.5 * math.abs(math.sin(now * s.twinkleSpeed + s.seed))
-                        pcall(function()
-                            s.frame.Position = UDim2.new(s.x, 0, s.y, 0)
-                            s.frame.BackgroundTransparency = alpha
-                        end)
+            local elapsed = task.wait(0.04)
+            local step = math.min(elapsed / 0.04, 2.5)
+            local now = tick()
+            for frame, entry in pairs(galaxyContainers) do
+                if not frame.Parent then
+                    galaxyContainers[frame] = nil
+                elseif frame.Visible and (not frame.Parent:IsA("GuiObject") or frame.Parent.Visible) then
+                    for _, star in ipairs(entry.stars) do
+                        star.y -= star.speed * step
+                        if star.y < 0 then star.y = 1; star.x = math.random() end
+                        star.x = (star.x + star.drift * step) % 1
+                        star.frame.Position = UDim2.fromScale(star.x, star.y)
+                        star.frame.BackgroundTransparency = 0.2 + 0.5 * math.abs(math.sin(now * star.twinkleSpeed + star.seed))
                     end
                 end
             end
@@ -2069,48 +1584,43 @@ local function startGalaxyCycle()
     end)
 end
 
-local textAnimActive = false
-local function startTextAnimationLoop()
-    if textAnimActive then return end
-    textAnimActive = true
-    task.spawn(function()
-        local wasAnimated = false
-        local previousStyle
-        while State.uiRunning do
-            local style = State.S.TextAnimationStyle or "Static"
-            if style ~= "Static" and State.uiVisible and State.S.UIAnimations ~= false then
-                wasAnimated = true
-                task.wait(0.04)
-                local now = tick()
-                local idx = 0
-                for _, winData in pairs(UI.windows) do
-                    idx = idx + 1
-                    local label = winData.TitleLabel
-                    if label then
-                        local base = label:GetAttribute("BaseX") or 8
-                        if previousStyle ~= style then label.Position = UDim2.fromOffset(base, 0); label.TextTransparency = 0 end
-                        if style == "Jumping Gummy" then
-                            label.Position = UDim2.new(0, base, 0, -math.abs(math.sin(now * 6 + idx * 0.5)) * 3.0)
-                        elseif style == "Wave" then
-                            label.Position = UDim2.new(0, base + math.sin(now * 4 + idx * 0.5) * 3, 0, 0)
-                        elseif style == "Pulse" then
-                            label.TextTransparency = 1 - (0.75 + 0.25 * math.sin(now * 6))
-                        end
-                    end
-                end
-                previousStyle = style
-            else
-                if wasAnimated then
-                    wasAnimated = false
-                    for _, winData in pairs(UI.windows) do
-                        local label = winData.TitleLabel
-                        if label then label.Position = UDim2.fromOffset(label:GetAttribute("BaseX") or 8, 0); label.TextTransparency = 0 end
-                    end
-                end
-                task.wait(0.2)
+local function syncTitleAnimation()
+    local style = State.S.TextAnimationStyle or "Static"
+    local enabled = State.uiRunning and mainUIContainer and mainUIContainer.Visible
+        and activeTab == "Modules" and State.S.UIAnimations ~= false and style ~= "Static"
+    if effects.text and enabled and effects.titleStyle == style then return end
+    if effects.text then
+        effects.stop("text")
+        for _, winData in pairs(UI.windows) do
+            local label = winData.TitleLabel
+            if label then
+                label.Position = UDim2.fromOffset(label:GetAttribute("BaseX") or 8, 0)
+                label.TextTransparency = 0
             end
         end
-        textAnimActive = false
+    end
+    if not enabled then return end
+    effects.titleStyle = style
+    effects.text = task.spawn(function()
+        while State.uiRunning do
+            task.wait(0.04)
+            local now = tick()
+            local idx = 0
+            for _, winData in pairs(UI.windows) do
+                idx = idx + 1
+                local label = winData.TitleLabel
+                if label then
+                    local base = label:GetAttribute("BaseX") or 8
+                    if style == "Jumping Gummy" then
+                        label.Position = UDim2.new(0, base, 0, -math.abs(math.sin(now * 6 + idx * 0.5)) * 3.0)
+                    elseif style == "Wave" then
+                        label.Position = UDim2.new(0, base + math.sin(now * 4 + idx * 0.5) * 3, 0, 0)
+                    elseif style == "Pulse" then
+                        label.TextTransparency = 1 - (0.75 + 0.25 * math.sin(now * 6))
+                    end
+                end
+            end
+        end
     end)
 end
 
@@ -2118,18 +1628,22 @@ local rainbowActive = false
 local function startRainbowCycle()
     if rainbowActive then return end
     rainbowActive = true
-    task.spawn(function()
+    effects.rainbow = task.spawn(function()
         local hue = 0
         local nextOutline = 0
         while (State.S.ThemeColor == "Rainbow" or State.S.ThemeGradientStyle == "Rainbow Animated") and State.uiRunning do
-            local dt = task.wait(State.S.UIAnimations == false and 0.25 or 0.04)
-            if State.S.UIAnimations == false then continue end
+            local dt = task.wait(0.04)
             hue = (hue + math.min(dt, 0.1) / 0.03) % 360
             local col1 = Color3.fromHSV(hue / 360, 0.8, 0.9)
             local col2 = Color3.fromHSV(((hue + 120) % 360) / 360, 0.8, 0.9)
             State.currentThemeColor = col1
             State.currentThemeGradientColor = col2
-            if hudWatermark then hudWatermark.TextColor3 = col1 end
+            if hudWatermark and hudWatermark.Visible then hudWatermark.TextColor3 = col1 end
+            if hudArrayListFrame and hudArrayListFrame.Visible then
+                lastHUDThemeColor = col1
+                hudArrayListFrame.Rows.ScrollBarImageColor3 = col1
+                for _, row in pairs(hudRows) do row.Rail.BackgroundColor3 = col1 end
+            end
             if State.uiVisible then
                 for _, obj in ipairs(themeHeaders) do pcall(function() obj.BackgroundColor3 = Color3.fromRGB(255, 255, 255) end) end
                 for _, obj in ipairs(themeTexts) do pcall(function() obj.TextColor3 = Color3.fromRGB(245, 245, 245) end) end
@@ -2140,8 +1654,8 @@ local function startRainbowCycle()
                 for _, updateFunc in ipairs(themeToggles) do pcall(updateFunc) end
                 if State.S and (State.S.UITextOutlineMode == "Match Theme" or State.S.UITextOutlineMode == "Match Menu Theme") and os.clock() >= nextOutline then
                     nextOutline = os.clock() + 0.1
-                    for label in pairs(outlineTargets) do
-                        if label.Visible and not label:GetAttribute("KeepOutline") then label.TextStrokeColor3 = col1 end
+                    for label, outlined in pairs(fontTargets) do
+                        if outlined and label.Visible and not label:GetAttribute("KeepOutline") then label.TextStrokeColor3 = col1 end
                     end
                 end
                 UI.updateAllGradients()
@@ -2149,6 +1663,29 @@ local function startRainbowCycle()
         end
         rainbowActive = false
     end)
+end
+
+function effects.syncThemeMotion()
+    if not State.uiRunning then return end
+    local S = State.S
+    local main = mainUIContainer and mainUIContainer.Visible or false
+    local external = S.MobileFloatingBindsEnabled == true or S.ShowMobileDockOnPC == true
+    local array = hudArrayListFrame and hudArrayListFrame.Visible and S.HUDArrayListOutside
+    if S.ThemeColor == "Galaxy" then
+        setGalaxyContainersVisible(main, external)
+        if S.UIAnimations ~= false and (main or external or array) then
+            startGalaxyCycle()
+        else
+            effects.stop("galaxy")
+            galaxyActive = false
+        end
+    end
+    if S.UIAnimations ~= false and (S.ThemeColor == "Rainbow" or S.ThemeGradientStyle == "Rainbow Animated") then
+        startRainbowCycle()
+    else
+        effects.stop("rainbow")
+        rainbowActive = false
+    end
 end
 
 local function updateTabButtonsVisual(animate)
@@ -2207,30 +1744,21 @@ UI.applyThemeColor = function(colorName)
     State.currentThemeGradientColor = col2
 
     if colorName == "Galaxy" then
+        effects.stop("refresh")
         initGalaxyBackground()
         local bgCol = getGalaxyBgColor()
-        for _, entry in ipairs(galaxyContainers) do
-            if entry.frame and entry.frame.Parent then
-                entry.frame.BackgroundColor3 = bgCol
-                entry.frame.BackgroundTransparency = entry.bgTrans
-            end
-        end
         for _, obj in ipairs(themeHeaders) do pcall(function() obj.BackgroundColor3 = bgCol end) end
         for _, obj in ipairs(themeLeftCornerFills) do pcall(function() obj.BackgroundColor3 = bgCol end) end
         for _, obj in ipairs(themeRightCornerFills) do pcall(function() obj.BackgroundColor3 = bgCol end) end
-        setGalaxyContainersVisible(State.uiVisible, (S.MobileFloatingBindsEnabled == true) or (S.ShowMobileDockOnPC == true))
-        task.spawn(startGalaxyCycle)
     else
         for _, obj in ipairs(themeHeaders) do pcall(function() obj.BackgroundColor3 = Color3.fromRGB(255, 255, 255) end) end
         local rightCol = (S.ThemeGradientStyle == "Solid Color" or S.ThemeGradientStyle == "Glow Accent") and col1 or col2
         for _, obj in ipairs(themeLeftCornerFills) do pcall(function() obj.BackgroundColor3 = col1 end) end
         for _, obj in ipairs(themeRightCornerFills) do pcall(function() obj.BackgroundColor3 = rightCol end) end
-        setGalaxyContainersVisible(false)
+        effects.clearGalaxy()
     end
 
-    if colorName == "Rainbow" or S.ThemeGradientStyle == "Rainbow Animated" then
-        task.spawn(startRainbowCycle)
-    end
+    effects.syncThemeMotion()
 
     for _, obj in ipairs(themeTexts) do pcall(function() obj.TextColor3 = col1 end) end
     for _, obj in ipairs(themeFills) do pcall(function() obj.BackgroundColor3 = col1 end) end
@@ -2241,7 +1769,7 @@ UI.applyThemeColor = function(colorName)
     if UI.applyTextOutlineMode then UI.applyTextOutlineMode() end
     UI.updateAllGradients()
     UI.updateAllModuleVisuals()
-    task.defer(UI.updateHUDArrayList)
+    UI.requestArrayListUpdate()
     if VH.Utils and VH.Utils.updateLocalNametag then task.defer(VH.Utils.updateLocalNametag) end
 end
 
@@ -2257,13 +1785,8 @@ end
 
 UI.applyCarbonTint = function()
     local tintCol = UI.getCarbonTintColor()
-    for i = #carbonBgTargets, 1, -1 do
-        local entry = carbonBgTargets[i]
-        if not entry.img or not entry.img.Parent then
-            table.remove(carbonBgTargets, i)
-        else
-            entry.img.ImageColor3 = tintCol
-        end
+    for img in pairs(carbonBgTargets) do
+        if img.Parent then img.ImageColor3 = tintCol end
     end
     if UI._carbonTintCallbacks then
         for _, fn in ipairs(UI._carbonTintCallbacks) do
@@ -2276,15 +1799,11 @@ UI.applyTransparencyMode = function(mode)
     local S = State and State.S
     local resolved = (mode == "See-Through") and "See-Through" or "Classic"
     if S then S.UITransparencyMode = resolved end
+    UI.requestArrayListUpdate()
     local showCarbon = (not S) or (S.PanelCarbonBg ~= false)
     local tintCol = UI.getCarbonTintColor()
-    for i = #transparencyEntries, 1, -1 do
-        local entry = transparencyEntries[i]
-        if not entry.obj or not entry.obj.Parent then
-            table.remove(transparencyEntries, i)
-        else
-            entry.obj.BackgroundTransparency = (resolved == "Classic") and entry.classic or entry.glass
-        end
+    for obj, entry in pairs(transparencyEntries) do
+        if obj.Parent then obj.BackgroundTransparency = (resolved == "Classic") and entry.classic or entry.glass end
     end
     for i = #tabPageTargets, 1, -1 do
         local page = tabPageTargets[i]
@@ -2294,15 +1813,12 @@ UI.applyTransparencyMode = function(mode)
             page.BackgroundTransparency = showCarbon and 1 or ((resolved == "Classic") and 0.04 or 0.55)
         end
     end
-    for i = #carbonBgTargets, 1, -1 do
-        local entry = carbonBgTargets[i]
-        if not entry.img or not entry.img.Parent then
-            table.remove(carbonBgTargets, i)
-        else
-            local mode = entry.img:GetAttribute("CarbonMode")
-            entry.img.Visible = (mode == "Carbon" or (mode ~= "Solid" and showCarbon)) and entry.img.Image ~= ""
-            entry.img.ImageTransparency = (resolved == "Classic") and entry.classic or entry.glass
-            entry.img.ImageColor3 = tintCol
+    for img, entry in pairs(carbonBgTargets) do
+        if img.Parent then
+            local mode = img:GetAttribute("CarbonMode")
+            img.Visible = (mode == "Carbon" or (mode ~= "Solid" and showCarbon)) and img.Image ~= ""
+            img.ImageTransparency = (resolved == "Classic") and entry.classic or entry.glass
+            img.ImageColor3 = tintCol
         end
     end
     UI.syncArrayListCarbon()
@@ -2314,7 +1830,6 @@ UI.applyTransparencyMode = function(mode)
 end
 
 local registeredClampTargets = {}
-local visibleClampHooked = setmetatable({}, { __mode = "k" })
 
 local function getAncestorUIScale(frame)
     if not frame then return getUIScale() end
@@ -2379,40 +1894,36 @@ local function clampFrameToViewport(frame, animate, scaleOverride, extraMarginPx
 end
 UI.clampFrameToViewport = clampFrameToViewport
 
+local function unregisterClampTarget(frame)
+    local hooks = registeredClampTargets[frame]
+    if not hooks then return end
+    registeredClampTargets[frame] = nil
+    hooks.visible:Disconnect()
+    hooks.destroy:Disconnect()
+end
+
 UI.registerClampTarget = function(frame)
-    if not frame or not frame:IsA("GuiObject") then return end
-    for i = #registeredClampTargets, 1, -1 do
-        local f = registeredClampTargets[i]
-        if not f or not f.Parent then
-            table.remove(registeredClampTargets, i)
-        elseif f == frame then
-            return
+    if not frame or registeredClampTargets[frame] or not frame:IsA("GuiObject") then return end
+    local hooks = {}
+    registeredClampTargets[frame] = hooks
+    hooks.destroy = frame.Destroying:Connect(function()
+        unregisterClampTarget(frame)
+    end)
+    hooks.visible = frame:GetPropertyChangedSignal("Visible"):Connect(function()
+        if frame.Visible and frame.Parent and State.uiRunning then
+            clampFrameToViewport(frame, false)
         end
-    end
-    table.insert(registeredClampTargets, frame)
-    if not visibleClampHooked[frame] then
-        frame.Destroying:Connect(function()
-            visibleClampHooked[frame]=nil
-            local index=table.find(registeredClampTargets,frame)
-            if index then table.remove(registeredClampTargets,index) end
-        end)
-        visibleClampHooked[frame] = true
-        frame:GetPropertyChangedSignal("Visible"):Connect(function()
-            if frame.Visible and frame.Parent and State.uiRunning then
-                clampFrameToViewport(frame, false)
-            end
-        end)
-    end
+    end)
 end
 
 UI.clampAllWindowsToViewport = function(animate)
     for _, wData in pairs(UI.windows) do
-        if wData.UserDragged and wData.Frame and wData.Frame.Parent then
+        if wData.UserDragged and wData.Frame and wData.Frame.Parent and not registeredClampTargets[wData.Frame] then
             clampFrameToViewport(wData.Frame, animate, nil, 0)
         end
     end
     for _, fWin in ipairs(UI.floatingWindows) do
-        if fWin and fWin.Parent then
+        if fWin and fWin.Parent and not registeredClampTargets[fWin] then
             clampFrameToViewport(fWin, animate, nil, 0)
         end
     end
@@ -2422,11 +1933,10 @@ UI.clampAllWindowsToViewport = function(animate)
     if mobileToggleBtn and mobileToggleBtn.Parent then
         clampFrameToViewport(mobileToggleBtn, false, nil, 0)
     end
-    for i = #registeredClampTargets, 1, -1 do
-        local f = registeredClampTargets[i]
-        if not f or not f.Parent then
-            table.remove(registeredClampTargets, i)
-        elseif f ~= topBar and f ~= clientLogoFrame then
+    for f in pairs(registeredClampTargets) do
+        if not f.Parent then
+            unregisterClampTarget(f)
+        elseif f ~= topBar and f ~= clientLogoFrame and f ~= hudArrayListFrame and f ~= mobileToggleBtn then
             clampFrameToViewport(f, animate, nil, 0)
         end
     end
@@ -2550,6 +2060,12 @@ local function createCornerResizeGrip(parentWin, zIdx, targetSize)
         table.insert(themeFills, sq)
         table.insert(dots, sq)
     end
+    grip.Destroying:Connect(function()
+        for _, sq in ipairs(dots) do
+            local index = table.find(themeFills, sq)
+            if index then table.remove(themeFills, index) end
+        end
+    end)
     grip.MouseEnter:Connect(function()
         for _, sq in ipairs(dots) do sq.BackgroundTransparency = 0 end
     end)
@@ -2598,440 +2114,15 @@ local function styleCardRow(row, parent, height)
     end
 end
 
-UI.addToggleOption = function(parent, name, defaultVal, callback)
-    local isCard = (parent and parent:GetAttribute("UseCardSurface") == true)
-    local row = Instance.new("Frame")
-    styleCardRow(row, parent, isCard and 30 or 20)
-
-    local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(1, -46, 1, 0)
-    label.Position = UDim2.new(0, isCard and 10 or 4, 0, 0)
-    label.BackgroundTransparency = 1
-    label.Font = Enum.Font.GothamMedium
-    label.TextSize = isCard and 11 or 10
-    label.TextColor3 = PALETTE.TextMain
-    label.TextXAlignment = Enum.TextXAlignment.Left
-    label.TextTruncate = Enum.TextTruncate.AtEnd
-    bindTr(label, "Text", name)
-    label.Parent = row
-
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(0, 30, 0, 16)
-    btn.Position = UDim2.new(1, isCard and -38 or -34, 0.5, -8)
-    btn.BackgroundColor3 = defaultVal and State.currentThemeColor or Color3.fromRGB(48, 50, 62)
-    btn.BorderSizePixel = 0
-    btn.AutoButtonColor = false
-    btn.Text = ""
-    btn.Parent = row
-    local btnCorner = Instance.new("UICorner"); btnCorner.CornerRadius = UDim.new(1, 0); btnCorner.Parent = btn
-    local btnStroke = Instance.new("UIStroke"); btnStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; btnStroke.Thickness = 1; btnStroke.Color = defaultVal and State.currentThemeColor or Color3.fromRGB(70, 74, 92); btnStroke.Parent = btn
-
-    local knob = Instance.new("Frame")
-    knob.Size = UDim2.new(0, 12, 0, 12)
-    knob.Position = defaultVal and UDim2.new(1, -14, 0.5, -6) or UDim2.new(0, 2, 0.5, -6)
-    knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    knob.BorderSizePixel = 0
-    knob.Parent = btn
-    local knobCorner = Instance.new("UICorner"); knobCorner.CornerRadius = UDim.new(1, 0); knobCorner.Parent = knob
-
-    local active = defaultVal
-    local function updateToggle(animate)
-        local targetPos = active and UDim2.new(1, -14, 0.5, -6) or UDim2.new(0, 2, 0.5, -6)
-        local targetCol = active and State.currentThemeColor or Color3.fromRGB(48, 50, 62)
-        local targetStrokeCol = active and State.currentThemeColor or Color3.fromRGB(70, 74, 92)
-        if animate then
-            playTween(knob, 0.16, {Position = targetPos}, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-            playTween(btn, 0.16, {BackgroundColor3 = targetCol}, Enum.EasingStyle.Quad)
-            playTween(btnStroke, 0.16, {Color = targetStrokeCol}, Enum.EasingStyle.Quad)
-        else
-            knob.Position = targetPos; btn.BackgroundColor3 = targetCol; btnStroke.Color = targetStrokeCol
-        end
-    end
-    table.insert(themeToggles, function() updateToggle(false) end)
-
-    label.Size = UDim2.new(1, isCard and -56 or -44, 1, 0)
-    local hit = Instance.new("TextButton")
-    hit.Name = "ToggleHitArea"
-    hit.BackgroundTransparency = 1
-    hit.Text = ""
-    hit.Size = UDim2.fromScale(1, 1)
-    hit.ZIndex = btn.ZIndex + 1
-    hit.Parent = row
-    btn.Selectable = false
-    hit.Activated:Connect(function()
-        active = not active
-        UI.playSound(active and "toggle_on" or "toggle_off")
-        updateToggle(true)
-        callback(active)
-    end)
-    return { Row = row, Set = function(val) active = val; updateToggle(false) end }
-end
-
-UI.bindPointer = function(handle, service, begin, move, finish)
-    local owner, motion, release, blur
-    local function stop(cancelled)
-        if not owner then return end
-        owner = nil
-        motion:Disconnect()
-        release:Disconnect()
-        blur:Disconnect()
-        if finish then finish(cancelled) end
-    end
-    handle.Destroying:Connect(function() stop(true) end)
-    handle.InputBegan:Connect(function(input)
-        local mouse = input.UserInputType == Enum.UserInputType.MouseButton1
-        if owner or (not mouse and input.UserInputType ~= Enum.UserInputType.Touch) then return end
-        owner = input
-        local origin = input.Position
-        motion = service.InputChanged:Connect(function(nextInput)
-            if owner ~= input then return end
-            if (mouse and nextInput.UserInputType == Enum.UserInputType.MouseMovement)
-                or (not mouse and nextInput == input) then
-                move(nextInput, nextInput.Position - origin)
-            end
-        end)
-        release = service.InputEnded:Connect(function(ended)
-            if owner == input and (ended == input or (mouse and ended.UserInputType == input.UserInputType)) then
-                stop(ended.UserInputState == Enum.UserInputState.Cancel)
-            end
-        end)
-        blur = service.WindowFocusReleased:Connect(function() stop(true) end)
-        begin(input)
-    end)
-end
-
--- Floating ScreenGui tools use screen-space deltas and one active pointer.
-UI.bindOverlayDrag = function(win, handle)
-    local start
-    UI.bindPointer(handle, Services.UserInputService, function()
-        start = win.Position
-    end, function(_, delta)
-        if not win.Visible then return end
-        win.Position = UDim2.new(start.X.Scale, start.X.Offset + delta.X, start.Y.Scale, start.Y.Offset + delta.Y)
-        UI.clampFrameToViewport(win, false, 1, 12)
-    end, function(cancelled)
-        if win.Parent and win.Visible then UI.clampFrameToViewport(win, not cancelled, 1, 0) end
-    end)
-end
-
-UI.addSliderOption = function(parent, name, min, max, defaultVal, callback, defaultDotVal)
-    local isCard = (parent and parent:GetAttribute("UseCardSurface") == true)
-    local row = Instance.new("Frame")
-    styleCardRow(row, parent, isCard and 38 or 28)
-
-    local padX = isCard and 10 or 4
-    local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(0.7, -padX, 0, 14)
-    label.Position = UDim2.new(0, padX, 0, isCard and 4 or 1)
-    label.BackgroundTransparency = 1
-    label.Font = Enum.Font.GothamMedium
-    label.TextSize = isCard and 11 or 10
-    label.TextColor3 = PALETTE.TextMain
-    label.TextXAlignment = Enum.TextXAlignment.Left
-    label.TextTruncate = Enum.TextTruncate.AtEnd
-    bindTr(label, "Text", name)
-    label.Parent = row
-
-    local valLabel = Instance.new("TextLabel")
-    valLabel.Size = UDim2.new(0.3, -padX, 0, 14)
-    valLabel.Position = UDim2.new(0.7, 0, 0, isCard and 4 or 1)
-    valLabel.BackgroundTransparency = 1
-    valLabel.Font = Enum.Font.GothamBold
-    valLabel.TextSize = isCard and 11 or 10
-    valLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-    valLabel.TextXAlignment = Enum.TextXAlignment.Right
-    valLabel.Text = formatVal(defaultVal)
-    valLabel.Parent = row
-
-    local slideBg = Instance.new("Frame")
-    slideBg.Size = UDim2.new(1, -(padX * 2), 0, 6)
-    slideBg.Position = UDim2.new(0, padX, 0, isCard and 24 or 18)
-    slideBg.BackgroundColor3 = Color3.fromRGB(45, 48, 62)
-    slideBg.BorderSizePixel = 0
-    slideBg.Parent = row
-    local bgCorner = Instance.new("UICorner"); bgCorner.CornerRadius = UDim.new(1, 0); bgCorner.Parent = slideBg
-
-    local startPct = math.clamp((defaultVal - min) / math.max(1e-6, (max - min)), 0, 1)
-    local slideFill = Instance.new("Frame")
-    slideFill.Size = UDim2.new(startPct, 0, 1, 0)
-    slideFill.BackgroundColor3 = State.currentThemeColor
-    slideFill.BorderSizePixel = 0
-    slideFill.Parent = slideBg
-    table.insert(themeFills, slideFill)
-    local fillCorner = Instance.new("UICorner"); fillCorner.CornerRadius = UDim.new(1, 0); fillCorner.Parent = slideFill
-
-    local slideKnob = Instance.new("Frame")
-    slideKnob.Size = UDim2.new(0, 11, 0, 11)
-    slideKnob.AnchorPoint = Vector2.new(0.5, 0.5)
-    slideKnob.Position = UDim2.fromScale(1, 0.5)
-    slideKnob.BackgroundColor3 = Color3.fromRGB(250, 250, 255)
-    slideKnob.BorderSizePixel = 0
-    slideKnob.Parent = slideFill
-    local knobCorner = Instance.new("UICorner"); knobCorner.CornerRadius = UDim.new(1, 0); knobCorner.Parent = slideKnob
-
-    local dotMarker = nil
-    if defaultDotVal and defaultDotVal >= min and defaultDotVal <= max then
-        local dotPct = math.clamp((defaultDotVal - min) / math.max(1e-6, (max - min)), 0, 1)
-        dotMarker = Instance.new("Frame")
-        dotMarker.Name = "DefaultDotMarker"
-        dotMarker.Size = UDim2.new(0, 7, 0, 7)
-        dotMarker.AnchorPoint = Vector2.new(0.5, 0.5)
-        dotMarker.Position = UDim2.new(dotPct, 0, 0.5, 0)
-        dotMarker.BackgroundColor3 = Color3.fromRGB(255, 215, 0)
-        dotMarker.BorderSizePixel = 0
-        dotMarker.ZIndex = 4
-        dotMarker.Parent = slideBg
-        local dotCorner = Instance.new("UICorner"); dotCorner.CornerRadius = UDim.new(1, 0); dotCorner.Parent = dotMarker
-    end
-
-    local slideBtn = Instance.new("TextButton")
-    slideBtn.Size = UDim2.new(1, 0, 1, 10)
-    slideBtn.Position = UDim2.new(0, 0, 0, -5)
-    slideBtn.BackgroundTransparency = 1
-    slideBtn.Text = ""
-    slideBtn.Parent = slideBg
-
-    local lastVal = defaultVal
-    local function updateSlider(input)
-        local width = slideBg.AbsoluteSize.X
-        if width <= 0 then return end
-        local pct = math.clamp((input.Position.X - slideBg.AbsolutePosition.X) / width, 0, 1)
-        local val = math.clamp(math.floor(min + (max - min) * pct + 0.5), min, max)
-        slideFill.Size = UDim2.fromScale((val - min) / math.max(1e-6, max - min), 1)
-        if val ~= lastVal then
-            lastVal = val
-            valLabel.Text = formatVal(val)
-            callback(val)
-        end
-    end
-
-    UI.bindPointer(slideBtn, Services.UserInputService, function(input)
-        UI.playSound("click")
-        playTween(slideKnob, 0.11, {Size = UDim2.fromOffset(15, 15)})
-        playTween(valLabel, 0.11, {TextColor3 = State.currentThemeColor})
-        updateSlider(input)
-    end, updateSlider, function()
-        if not row.Parent then return end
-        playTween(slideKnob, 0.16, {Size = UDim2.fromOffset(11, 11)})
-        playTween(valLabel, 0.16, {TextColor3 = Color3.new(1, 1, 1)})
-    end)
-
-    return {
-        Row = row,
-        Set = function(val)
-            local pct = math.clamp((val - min) / math.max(1e-6, (max - min)), 0, 1)
-            slideFill.Size = UDim2.new(pct, 0, 1, 0)
-            valLabel.Text = formatVal(val)
-            lastVal = val
-        end,
-        SetDefaultDot = function(dotVal)
-            if not dotVal or dotVal < min or dotVal > max then
-                if dotMarker then dotMarker:Destroy(); dotMarker = nil end
-            else
-                local dotPct = math.clamp((dotVal - min) / math.max(1e-6, (max - min)), 0, 1)
-                if not dotMarker then
-                    dotMarker = Instance.new("Frame"); dotMarker.Name = "DefaultDotMarker"; dotMarker.Size = UDim2.new(0, 7, 0, 7)
-                    dotMarker.AnchorPoint = Vector2.new(0.5, 0.5); dotMarker.BackgroundColor3 = Color3.fromRGB(255, 215, 0)
-                    dotMarker.BorderSizePixel = 0; dotMarker.ZIndex = 4; dotMarker.Parent = slideBg
-                    local dotCorner = Instance.new("UICorner"); dotCorner.CornerRadius = UDim.new(1, 0); dotCorner.Parent = dotMarker
-                end
-                dotMarker.Position = UDim2.new(dotPct, 0, 0.5, 0)
-            end
-        end
-    }
-end
-
-function UI.capturePanel(panel)
-    panel.Active = true
-    local surface = Instance.new("TextButton")
-    surface.Name = "InputSurface"
-    surface.Text = ""
-    surface.Size = UDim2.fromScale(1,1)
-    surface.BackgroundTransparency = 1
-    surface.AutoButtonColor = false
-    surface.Active = true
-    surface.Selectable = false
-    surface.ZIndex = 0
-    surface.Parent = panel
-    return surface
-end
-
-function UI.popupShield(parent, z, dismiss)
-    local shield = Instance.new("TextButton")
-    shield.Name = "PopupDismiss"
-    shield.Text = ""
-    shield.Active = true
-    shield.Selectable = false
-    shield.AutoButtonColor = false
-    shield.BackgroundTransparency = 1
-    shield.Size = UDim2.fromScale(1,1)
-    shield.ZIndex = z
-    shield.Parent = parent
-    shield.Activated:Connect(dismiss)
-    shield.MouseButton2Click:Connect(dismiss)
-    return shield
-end
-
-UI.addDropdownOption = function(parent, name, optionsList, defaultValIndex, callback)
-    local isCard = (parent and parent:GetAttribute("UseCardSurface") == true)
-    local baseH = isCard and 44 or 34
-    local padX = isCard and 10 or 4
-    local row = Instance.new("Frame")
-    styleCardRow(row, parent, baseH)
-
-    local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(1, -(padX * 2), 0, 14)
-    label.Position = UDim2.new(0, padX, 0, isCard and 4 or 1)
-    label.BackgroundTransparency = 1
-    label.Font = Enum.Font.GothamMedium
-    label.TextSize = isCard and 11 or 10
-    label.TextColor3 = PALETTE.TextMain
-    label.TextXAlignment = Enum.TextXAlignment.Left
-    label.TextTruncate = Enum.TextTruncate.AtEnd
-    bindTr(label, "Text", name)
-    label.Parent = row
-
-    local buttonY, buttonH = isCard and 20 or 16, isCard and 20 or 16
-    local dropBtn = Instance.new("TextButton")
-    dropBtn.Size = UDim2.new(1, -(padX * 2), 0, buttonH)
-    dropBtn.Position = UDim2.new(0, padX, 0, buttonY)
-    dropBtn.BackgroundColor3 = PALETTE.BgElevated
-    dropBtn.BorderSizePixel = 0
-    dropBtn.AutoButtonColor = false
-    dropBtn.Font = Enum.Font.GothamBold
-    dropBtn.TextSize = 10
-    dropBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-    dropBtn.TextTruncate = Enum.TextTruncate.AtEnd
-    dropBtn.Text = optionsList[defaultValIndex] or "(none)"
-    dropBtn.Parent = row
-    local dropCorner = Instance.new("UICorner"); dropCorner.CornerRadius = UDim.new(0, 5); dropCorner.Parent = dropBtn
-    local stroke = Instance.new("UIStroke"); stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; stroke.Color = PALETTE.Border; stroke.Thickness = 1; stroke.Transparency = 0.35; stroke.Parent = dropBtn
-
-    local arrow = Instance.new("TextLabel")
-    arrow.Size = UDim2.new(0, 16, 1, 0); arrow.Position = UDim2.new(1, -18, 0, 0)
-    arrow.BackgroundTransparency = 1; arrow.Font = Enum.Font.GothamBold; arrow.TextSize = 9
-    arrow.TextColor3 = PALETTE.TextMuted; arrow.Text = "v"; arrow.Parent = dropBtn
-
-    dropBtn.MouseEnter:Connect(function() playTween(dropBtn, 0.12, {BackgroundColor3 = PALETTE.BgHover}, Enum.EasingStyle.Quad) end)
-    dropBtn.MouseLeave:Connect(function() playTween(dropBtn, 0.12, {BackgroundColor3 = PALETTE.BgElevated}, Enum.EasingStyle.Quad) end)
-
-    local open = false
-    local listContainer
-    local watches = {}
-    local function dispose()
-        for _, conn in ipairs(watches) do conn:Disconnect() end
-        table.clear(watches)
-        if listContainer then listContainer:Destroy(); listContainer = nil end
-    end
-    dropBtn.Destroying:Connect(dispose)
-    local function toggleDropdown()
-        open = not open
-        playTween(arrow, 0.16, {
-            Rotation = open and 180 or 0,
-            TextColor3 = open and State.currentThemeColor or PALETTE.TextMuted
-        })
-        playTween(stroke, 0.16, {Transparency = open and 0 or 0.35})
-        if open then
-            local itemH = isMobileDevice() and 34 or (isCard and 24 or 21)
-            local visible = math.clamp(#optionsList,1,6)
-            local inset = 5
-            local listH = visible * itemH + 2*inset
-            local listTop = buttonY + buttonH + 5
-            local popup = Instance.new("ScrollingFrame")
-            listContainer = popup
-            popup.Name = "DropdownOptions"
-            popup.Active = true
-            popup.BackgroundColor3 = PALETTE.BgPanel
-            popup.BackgroundTransparency = isClassicOpaque() and 0.02 or 0.16
-            popup.BorderSizePixel = 0
-            popup.ClipsDescendants = true
-            popup.Position = UDim2.fromOffset(padX,listTop)
-            popup.Size = UDim2.new(1,-2*padX,0,listH)
-            popup.ScrollingDirection = Enum.ScrollingDirection.Y
-            popup.ScrollBarImageColor3 = State.currentThemeColor or PALETTE.TextMuted
-            popup.VerticalScrollBarInset = Enum.ScrollBarInset.None
-            popup.CanvasSize = UDim2.fromOffset(0,#optionsList*itemH + 2*inset)
-            popup.ScrollingEnabled = #optionsList > visible
-            popup.ScrollBarThickness = popup.ScrollingEnabled and 3 or 0
-            row.Size = UDim2.new(1,0,0,listTop+listH+6)
-            popup.Parent = row
-
-            local ancestor = row
-            local scroll
-            while ancestor and ancestor ~= screenGui do
-                if ancestor:IsA("GuiObject") then
-                    local watched = ancestor
-                    if not scroll and watched:IsA("ScrollingFrame") then scroll = watched end
-                    table.insert(watches,watched:GetPropertyChangedSignal("Visible"):Connect(function()
-                        if not watched.Visible and listContainer == popup then toggleDropdown() end
-                    end))
-                end
-                ancestor = ancestor.Parent
-            end
-            if scroll then
-                task.defer(function()
-                    task.wait()
-                    if listContainer ~= popup or not row.Parent or not scroll.Parent then return end
-                    local scale = getAncestorUIScale(scroll)
-                    local top = (row.AbsolutePosition.Y-scroll.AbsolutePosition.Y)/scale
-                    local bottom = top + row.Size.Y.Offset
-                    local overflow = bottom - scroll.AbsoluteWindowSize.Y/scale + 4
-                    local shift = math.min(top-4, math.max(0,overflow))
-                    if shift > 0 then
-                        scroll.CanvasPosition += Vector2.new(0,math.ceil(shift))
-                    end
-                end)
-            end
-            local listCorner = Instance.new("UICorner"); listCorner.CornerRadius = UDim.new(0, 5); listCorner.Parent = listContainer
-            local listStroke = Instance.new("UIStroke"); listStroke.Color = PALETTE.Border; listStroke.Thickness = 1; listStroke.Parent = listContainer
-
-            for i, opt in ipairs(optionsList) do
-                local btn = Instance.new("TextButton")
-                btn.Position = UDim2.fromOffset(inset, inset + (i-1)*itemH)
-                btn.Size = UDim2.new(1, -2*inset, 0, itemH)
-                btn.TextXAlignment = Enum.TextXAlignment.Center
-                Instance.new("UICorner",btn).CornerRadius = UDim.new(0,3)
-                local selected = opt == dropBtn.Text
-                local surface = selected and PALETTE.BgPanel:Lerp(State.currentThemeColor, 0.18) or PALETTE.BgPanel
-                btn.BackgroundColor3 = surface
-                btn.BackgroundTransparency = isClassicOpaque() and 0.02 or 0.12
-                btn.BorderSizePixel = 0; btn.AutoButtonColor = false
-                btn.Font = Enum.Font.GothamMedium; btn.TextSize = 10
-                btn.TextTruncate = Enum.TextTruncate.AtEnd
-                btn.TextColor3 = PALETTE.TextMain; btn.Text = opt; btn.Parent = popup
-                btn.MouseEnter:Connect(function() btn.BackgroundColor3 = PALETTE.BgHover; btn.TextColor3 = Color3.fromRGB(255, 255, 255) end)
-                btn.MouseLeave:Connect(function() btn.BackgroundColor3 = surface; btn.TextColor3 = PALETTE.TextMain end)
-                btn.Activated:Connect(function()
-                    UI.playSound("click")
-                    if listContainer ~= popup then return end
-                    dropBtn.Text = opt
-                    toggleDropdown()
-                    callback(i, opt)
-                end)
-            end
-        else
-            dispose()
-            row.Size = UDim2.new(1,0,0,baseH)
-        end
-    end
-    dropBtn.Activated:Connect(function()
-        UI.playSound("click")
-        toggleDropdown()
-    end)
-    return {
-        Row = row,
-        Set = function(valText) dropBtn.Text = valText end,
-        SetOptions = function(newList)
-            optionsList = newList
-            if open then toggleDropdown(); toggleDropdown() end
-        end
-    }
-end
+VH.UIControls(UI, {
+    bindTr = bindTr, styleCardRow = styleCardRow, isMobileDevice = isMobileDevice,
+    getAncestorUIScale = getAncestorUIScale, themeFills = themeFills, themeToggles = themeToggles,
+})
 
 do
 local keybindRegistry = {}
 local sharedKeys = {
-    ["Sprint Speed Boost"] = "SprintKey",
+    ["Sprint Speed Boost"] = "SprintKey", ["Viewport ESP"] = "ViewportESPKey",
     ["Panic (Disable All)"] = "PanicKey", ["Panic Button (Disable All)"] = "PanicKey",
     ["Trigger Macro"] = "MacroKey", ["Trigger Macro Key"] = "MacroKey",
     ["Grab User ID"] = "UserIDGrabKey", ["Grab User ID (Hover)"] = "UserIDGrabKey"
@@ -3191,169 +2282,6 @@ UI.addKeybindOption = function(parent, name, defaultKey, callback)
 end
 end
 
-UI.addTextboxOption = function(parent, name, placeholder, callback, initialText)
-    local isCard = (parent and parent:GetAttribute("UseCardSurface") == true)
-    local padX = isCard and 10 or 4
-    local row = Instance.new("Frame")
-    styleCardRow(row, parent, isCard and 42 or 32)
-
-    local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(1, -(padX * 2), 0, 14)
-    label.Position = UDim2.new(0, padX, 0, isCard and 3 or 1)
-    label.BackgroundTransparency = 1
-    label.Font = Enum.Font.GothamMedium
-    label.TextSize = isCard and 11 or 10
-    label.TextColor3 = PALETTE.TextMain
-    label.TextXAlignment = Enum.TextXAlignment.Left
-    label.TextTruncate = Enum.TextTruncate.AtEnd
-    bindTr(label, "Text", name)
-    label.Parent = row
-
-    local box = Instance.new("TextBox")
-    box:SetAttribute("WASOR_InputField", true)
-    box.Size = UDim2.new(1, -(padX * 2), 0, isCard and 19 or 15)
-    box.Position = UDim2.new(0, padX, 0, isCard and 19 or 15)
-    box.BackgroundColor3 = Color3.fromRGB(20, 22, 32)
-    box.BorderSizePixel = 0
-    box.Font = Enum.Font.Gotham
-    box.TextSize = 10
-    box.TextColor3 = Color3.fromRGB(255, 255, 255)
-    box.PlaceholderColor3 = Color3.fromRGB(152, 160, 184)
-    bindTr(box, "PlaceholderText", placeholder)
-    box.Text = initialText or ""
-    box.ClearTextOnFocus = false
-    box.Parent = row
-    local boxCorner = Instance.new("UICorner"); boxCorner.CornerRadius = UDim.new(0, 4); boxCorner.Parent = box
-    local stroke = Instance.new("UIStroke"); stroke.Color = Color3.fromRGB(76, 82, 108); stroke.Thickness = 1; stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; stroke.Parent = box
-    local boxPad = Instance.new("UIPadding"); boxPad.PaddingLeft = UDim.new(0, 6); boxPad.PaddingRight = UDim.new(0, 6); boxPad.Parent = box
-
-    local function resolveOwningModuleName()
-        local cur = row
-        while cur do
-            if cur:IsA("Frame") and cur.Name:sub(1, 4) == "Mod_" then
-                return cur.Name:sub(5)
-            end
-            cur = cur.Parent
-        end
-        return nil
-    end
-
-    box.Focused:Connect(function() playTween(stroke, 0.14, {Color = State.currentThemeColor}, Enum.EasingStyle.Quad) end)
-    box:GetPropertyChangedSignal("Text"):Connect(function()
-        if box.Text ~= "" then
-            local mName = resolveOwningModuleName()
-            if mName then
-                State.mobileFieldConfigured = State.mobileFieldConfigured or {}
-                State.mobileFieldConfigured[mName] = true
-            end
-        end
-    end)
-    box.FocusLost:Connect(function()
-        local mName = resolveOwningModuleName()
-        if mName then
-            State.mobileFieldConfigured = State.mobileFieldConfigured or {}
-            State.mobileFieldConfigured[mName] = true
-        end
-        pcall(callback, box.Text)
-        playTween(stroke, 0.14, {Color = Color3.fromRGB(46, 204, 113)}, Enum.EasingStyle.Quad)
-        task.delay(0.65, function()
-            if stroke and stroke.Parent and not box:IsFocused() then
-                playTween(stroke, 0.18, {Color = Color3.fromRGB(76, 82, 108)}, Enum.EasingStyle.Quad)
-            end
-        end)
-    end)
-    return { Box = box, Set = function(valText) box.Text = valText end }
-end
-
-UI.addButtonOption = function(parent, name, callback)
-    local isCard = (parent and parent:GetAttribute("UseCardSurface") == true)
-    local padX = isCard and 0 or 4
-    local touch = isMobileDevice()
-    local row = Instance.new("Frame")
-    row.Size = UDim2.new(1, 0, 0, touch and 38 or isCard and 28 or 22)
-    row.BackgroundTransparency = 1
-    row.Parent = parent
-
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(1, -(padX * 2), 0, touch and 34 or isCard and 26 or 19)
-    btn.Position = UDim2.new(0, padX, 0.5, touch and -17 or isCard and -13 or -9)
-    btn.BackgroundColor3 = Color3.fromRGB(30, 33, 45)
-    registerTransparencyTarget(btn, 0.18, 0.36)
-    btn.BorderSizePixel = 0
-    btn.AutoButtonColor = false
-    btn.Font = Enum.Font.GothamBold
-    btn.TextSize = isCard and 11 or 10
-    btn.TextColor3 = Color3.fromRGB(248, 249, 255)
-    bindTr(btn, "Text", name)
-    btn.Parent = row
-    local btnGrad = Instance.new("UIGradient")
-    btnGrad.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
-        ColorSequenceKeypoint.new(0.55, Color3.fromRGB(210, 214, 228)),
-        ColorSequenceKeypoint.new(1, Color3.fromRGB(165, 170, 188))
-    })
-    btnGrad.Rotation = 90
-    btnGrad.Parent = btn
-    local btnCorner = Instance.new("UICorner"); btnCorner.CornerRadius = UDim.new(0, 5); btnCorner.Parent = btn
-    local btnStroke = Instance.new("UIStroke"); btnStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; btnStroke.Color = PALETTE.Border; btnStroke.Thickness = 1; btnStroke.Transparency = 0.48; btnStroke.Parent = btn
-
-    UI.Design.button(btn, btn.BackgroundColor3, Color3.fromRGB(44, 48, 66))
-    local function rim(active)
-        playTween(btnStroke, 0.12, {Transparency = active and 0.1 or 0.48})
-    end
-    btn.MouseEnter:Connect(function() rim(true) end)
-    btn.MouseLeave:Connect(function() rim(false) end)
-    btn.SelectionGained:Connect(function() rim(true) end)
-    btn.SelectionLost:Connect(function() rim(false) end)
-    btn.Activated:Connect(function()
-        UI.playSound("click")
-        callback()
-    end)
-    return { Row = row, Button = btn, SetText = function(str) bindTr(btn, "Text", str) end }
-end
-
-UI.addSectionHeader = function(parent, title)
-    local row = Instance.new("Frame"); row.Size = UDim2.new(1, 0, 0, 22); row.BackgroundTransparency = 1; row.Parent = parent
-    row.Size = UDim2.new(1, 0, 0, 28)
-    local text = Instance.new("TextLabel")
-    text.Size = UDim2.new(1, -12, 1, 0)
-    text.Position = UDim2.fromOffset(6, 0)
-    text.BackgroundTransparency = 1
-    text.Font = Enum.Font.GothamBold
-    text.TextSize = 12
-    text.TextTruncate = Enum.TextTruncate.AtEnd
-    text.TextColor3 = PALETTE.TextPrimary
-    text.TextXAlignment = Enum.TextXAlignment.Left
-    bindTr(text, "Text", title)
-    text.Parent = row
-end
-
-UI.addInfoRowOption = function(parent, name, initialValue)
-    local isCard = (parent and parent:GetAttribute("UseCardSurface") == true)
-    local padX = isCard and 10 or 4
-    local row = Instance.new("Frame")
-    styleCardRow(row, parent, isCard and 26 or 17)
-
-    local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(0.55, -padX, 1, 0); label.Position = UDim2.new(0, padX, 0, 0)
-    label.BackgroundTransparency = 1; label.Font = Enum.Font.GothamMedium; label.TextSize = isCard and 11 or 10
-    label.TextColor3 = PALETTE.TextMuted; label.TextXAlignment = Enum.TextXAlignment.Left; bindTr(label, "Text", name); label.Parent = row
-
-    local valLabel = Instance.new("TextLabel")
-    valLabel.Size = UDim2.new(0.45, -padX, 1, 0); valLabel.Position = UDim2.new(0.55, 0, 0, 0)
-    valLabel.BackgroundTransparency = 1; valLabel.Font = Enum.Font.GothamBold; valLabel.TextSize = isCard and 11 or 10
-    valLabel.TextColor3 = Color3.fromRGB(255, 255, 255); valLabel.TextXAlignment = Enum.TextXAlignment.Right
-    valLabel.Text = initialValue; valLabel.Parent = row
-    return { Label = valLabel, SetValue = function(_, val) valLabel.Text = tostring(val) end, SetColor = function(_, color) valLabel.TextColor3 = color end }
-end
-
-UI.addCustomFrameOption = function(parent, height)
-    local row = Instance.new("Frame")
-    row.Size = UDim2.new(1, 0, 0, height); row.BackgroundColor3 = PALETTE.BgSurface; row.BackgroundTransparency = 1
-    row.BorderSizePixel = 0; row.Parent = parent
-    return row
-end
-
 function UI.addESPFriendOptions(drawer, source)
     local sync, settings = VH.ESPSync, State.S
     local function bind(key, control)
@@ -3380,131 +2308,42 @@ function UI.addESPFriendOptions(drawer, source)
     if source == "ESPPreview" then toggle("ESPPreviewFriend", "Preview as friend") end
 end
 
-UI.addScrollFeedOption = function(parent, height)
-    local row = Instance.new("Frame")
-    row.Size = UDim2.new(1, -8, 0, height); row.Position = UDim2.new(0, 4, 0, 0)
-    row.BackgroundColor3 = Color3.fromRGB(10, 11, 16); registerTransparencyTarget(row, 0.34, 0.50); row.BorderSizePixel = 0; row.Parent = parent
-    local rc = Instance.new("UICorner"); rc.CornerRadius = UDim.new(0, 5); rc.Parent = row
-    local stroke = Instance.new("UIStroke"); stroke.Color = PALETTE.Border; stroke.Parent = row
-
-    local scroll = Instance.new("ScrollingFrame")
-    scroll.Size = UDim2.new(1, -6, 1, -6); scroll.Position = UDim2.new(0, 3, 0, 3)
-    scroll.BackgroundTransparency = 1; scroll.BorderSizePixel = 0
-    scroll.CanvasSize = UDim2.new(0, 0, 0, 0); scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y; scroll.Parent = row
-    styleScrollBar(scroll, 4)
-    local layout = Instance.new("UIListLayout"); layout.Padding = UDim.new(0, 2); layout.Parent = scroll
-
-    layout.SortOrder = Enum.SortOrder.LayoutOrder
-    local rows, revision = {}, 0
-    local feed = {Row = row}
-    function feed:Replace(lines, colors, reset)
-        if not row.Parent then return end
-        local tail = scroll.AbsoluteCanvasSize.Y - scroll.AbsoluteWindowSize.Y - scroll.CanvasPosition.Y <= 16
-        revision += 1
-        local request = revision
-        for i = #rows, #lines + 1, -1 do
-            rows[i]:Destroy()
-            rows[i] = nil
-        end
-        for i, text in ipairs(lines) do
-            local label = rows[i]
-            if not label then
-                label = Instance.new("TextLabel")
-                label.Size = UDim2.new(1, -8, 0, 16)
-                label.AutomaticSize = Enum.AutomaticSize.Y
-                label.BackgroundTransparency = 1
-                label.Font = Enum.Font.Code
-                label.TextSize = 11
-                label.TextXAlignment = Enum.TextXAlignment.Left
-                label.TextWrapped = true
-                label.LayoutOrder = i
-                label.Parent = scroll
-                rows[i] = label
+function UI.watchPanelVisibility(panel, changed)
+    local observers, nodes = {}, {}
+    local visible, disposed = false, false
+    local function sync()
+        if disposed then return end
+        local show = State.uiRunning and panel.Parent ~= nil
+        for _, node in ipairs(nodes) do
+            if not node.Visible or node:GetAttribute("Folded") or node:GetAttribute("UserOpen") == false then
+                show = false
+                break
             end
-            if label.Text ~= text then label.Text = text end
-            local color = colors[i] or PALETTE.TextSecondary
-            if label.TextColor3 ~= color then label.TextColor3 = color end
         end
-        if reset or tail then
-            task.defer(function()
-                if request ~= revision or not scroll.Parent then return end
-                scroll.CanvasPosition = Vector2.new(0, reset and 0 or scroll.AbsoluteCanvasSize.Y)
-            end)
+        if show == visible then return end
+        visible = show
+        changed(show)
+    end
+    local function dispose()
+        if disposed then return end
+        disposed = true
+        for _, conn in ipairs(observers) do conn:Disconnect() end
+        table.clear(observers)
+        if visible then visible = false; changed(false) end
+    end
+    local node = panel
+    while node and node:IsA("GuiObject") do
+        table.insert(nodes, node)
+        table.insert(observers, node:GetPropertyChangedSignal("Visible"):Connect(sync))
+        if node.Parent == mainUIContainer then
+            table.insert(observers, node:GetAttributeChangedSignal("UserOpen"):Connect(sync))
+            table.insert(observers, node:GetAttributeChangedSignal("Folded"):Connect(sync))
         end
+        node = node.Parent
     end
-    return feed
-end
-
-function UI.historyLines(history, query, format)
-    local lines, colors = {}, {}
-    local filter = query:lower():match("^%s*(.-)%s*$")
-    for _, entry in ipairs(history) do
-        local line, color = format(entry)
-        if line and (filter == "" or line:lower():find(filter, 1, true)) then
-            local count = entry.count or 1
-            table.insert(lines, count > 1 and (line .. " (x" .. count .. ")") or line)
-            colors[#lines] = color
-        end
-    end
-    return lines, colors
-end
-
-function UI.historyPanel(parent, slot, history, format, clear, filterLabel, copyLabel, clearLabel)
-    local search = UI.addTextboxOption(parent, filterLabel, "Search…", function() end)
-    local status = UI.addInfoRowOption(parent, "Results", "")
-    local feed = UI.addScrollFeedOption(parent, 174)
-    local queued, reset, destroyed = false, false, false
-    local function redraw()
-        queued = false
-        if destroyed or not State.uiRunning then return end
-        local logs = history()
-        local lines, colors = UI.historyLines(logs, search.Box.Text, format)
-        status:SetValue(string.format("%d / %d", #lines, #logs))
-        if #lines == 0 then lines[1] = #logs == 0 and "No entries yet" or "No matches" end
-        feed:Replace(lines, colors, reset)
-        reset = false
-    end
-    function feed:AddEntry()
-        if queued or destroyed then return end
-        queued = true
-        task.delay(0.1, redraw)
-    end
-    function feed:Clear()
-        reset = true
-        self:AddEntry()
-    end
-    State[slot] = feed
-    feed.Row.Destroying:Connect(function()
-        destroyed = true
-        if State[slot] == feed then State[slot] = nil end
-    end)
-    search.Box:GetPropertyChangedSignal("Text"):Connect(function() feed:Clear() end)
-    if slot == "activeConsoleFeed" then
-        UI.addButtonOption(parent, "Export filtered log", function()
-            local lines = UI.historyLines(history(), search.Box.Text, format)
-            if #lines == 0 then UI.showToast("No matches", PALETTE.TextMuted); return end
-            local file = "WASOR-console-" .. os.date("%Y%m%d-%H%M%S") .. ".txt"
-            local ok, result = pcall(writefile, file, table.concat(lines, "\n"))
-            UI.showToast(ok and result ~= false and ("Saved " .. file) or "Export unavailable", PALETTE.TextPrimary)
-        end)
-    end
-    UI.addButtonOption(parent, copyLabel, function()
-        local lines = UI.historyLines(history(), search.Box.Text, format)
-        if #lines == 0 then VH.Utils.notify("No entries to copy", PALETTE.TextMuted); return end
-        local write = setclipboard or writeclipboard or toclipboard
-        local ok, result = pcall(function() return write(table.concat(lines, "\n")) end)
-        if ok and result ~= false then
-            VH.Utils.notify("Copied " .. #lines .. " entries", Color3.fromRGB(50, 195, 75))
-        else
-            VH.Utils.notify("Clipboard unavailable", Color3.fromRGB(235, 100, 105))
-        end
-    end)
-    UI.addButtonOption(parent, clearLabel, function()
-        clear()
-        feed:Clear()
-    end)
-    redraw()
-    return feed
+    table.insert(observers, panel.Destroying:Connect(dispose))
+    sync()
+    return dispose
 end
 
 UI.getOrCreateWindow = function(catName, defaultX, defaultY)
@@ -3660,11 +2499,22 @@ UI.getOrCreateWindow = function(catName, defaultX, defaultY)
         if colCarbon then colCarbon.Size = UDim2.new(1, 0, 1, -4) end
     end
 
-    task.spawn(function()
-        while bodyFrame and bodyFrame.Parent do
-            task.wait(0.55 + math.random() * 0.65)
-            if State.uiRunning and State.uiVisible and State.S.UIAnimations ~= false and win.Visible and bodyFrame.Visible then
-                local p = Instance.new("Frame")
+    local p
+    local function syncSpark()
+        local job = effects.sparkJobs[bodyFrame]
+        if not (State.uiRunning and bodyFrame.Parent and win.Visible and bodyFrame.Visible
+            and mainUIContainer and mainUIContainer.Visible and State.S.UIAnimations ~= false) then
+            effects.sparkJobs[bodyFrame] = nil
+            if job then pcall(task.cancel, job) end
+            if p then cancelTween(p); p:Destroy(); p = nil end
+            return
+        end
+        if job then return end
+        effects.sparkJobs[bodyFrame] = task.spawn(function()
+            while State.uiRunning and bodyFrame.Parent do
+                task.wait(0.65 + math.random() * 0.45)
+                if not State.uiRunning or not bodyFrame.Parent then break end
+                p = p or Instance.new("Frame")
                 p.Size = UDim2.new(0, 2, 0, 2)
                 p.AnchorPoint = Vector2.new(0.5, 0.5)
                 p.Position = UDim2.new(1, -math.random(2, 7), 1, -math.random(2, 5))
@@ -3679,12 +2529,23 @@ UI.getOrCreateWindow = function(catName, defaultX, defaultY)
                     Position = UDim2.new(1, dx, 1, dy),
                     BackgroundTransparency = 1
                 }, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
-                task.delay(0.68, function()
-                    if p and p.Parent then p:Destroy() end
-                end)
             end
-        end
+            effects.sparkJobs[bodyFrame] = nil
+        end)
+    end
+    effects.sparkSync[bodyFrame] = syncSpark
+    local containerConn = mainUIContainer:GetPropertyChangedSignal("Visible"):Connect(syncSpark)
+    local windowConn = win:GetPropertyChangedSignal("Visible"):Connect(syncSpark)
+    bodyFrame:GetPropertyChangedSignal("Visible"):Connect(syncSpark)
+    bodyFrame.Destroying:Connect(function()
+        containerConn:Disconnect()
+        windowConn:Disconnect()
+        effects.sparkSync[bodyFrame] = nil
+        local job = effects.sparkJobs[bodyFrame]
+        effects.sparkJobs[bodyFrame] = nil
+        if job then pcall(task.cancel, job) end
     end)
+    syncSpark()
 
     local list = Instance.new("ScrollingFrame")
     list.Name = "List"
@@ -3709,7 +2570,7 @@ UI.getOrCreateWindow = function(catName, defaultX, defaultY)
     listLayout.Parent = list
 
     local winData = {
-        Frame = win, Body = bodyFrame, Header = header, TitleLabel = titleLbl, List = list,
+        Frame = win, Body = bodyFrame, Header = header, TitleLabel = titleLbl, List = list, ModuleRows = {},
         Layout = listLayout, FillL = fillL, FillR = fillR,
         Collapsed = false, UserDragged = false,
         MaxWindowHeight = 900, ColumnWidth = 180
@@ -3721,8 +2582,9 @@ UI.getOrCreateWindow = function(catName, defaultX, defaultY)
         local listExtraH = 6
         local totalH = listExtraH
         local visCount = 0
-        for _, child in ipairs(list:GetChildren()) do
-            if child:IsA("Frame") and child.Visible and child.Name:sub(1, 4) == "Mod_" then
+        for _, entry in pairs(winData.ModuleRows) do
+            local child = entry.row
+            if child.Parent == list and child.Visible then
                 visCount = visCount + 1
                 totalH = totalH + child.Size.Y.Offset
             end
@@ -3915,7 +2777,7 @@ UI.createFloatingWindow = function(title, width, height, defaultX, defaultY)
         end
     end)
 
-    if State.S.ThemeColor == "Galaxy" then initGalaxyBackground() end
+    effects.queueGalaxy()
 
     if UI._attachCarbonBg then
         UI._attachCarbonBg(win, 12, 0.02, 0.24, 22)
@@ -3967,6 +2829,23 @@ UI.createFloatingWindow = function(title, width, height, defaultX, defaultY)
     return win, content
 end
 
+function UI.queueModuleLayout(win, name)
+    if win.pendingRows then
+        win.pendingRows[name] = true
+        return
+    end
+    local pending = {[name] = true}
+    win.pendingRows = pending
+    task.defer(function()
+        win.pendingRows = nil
+        if not win.Frame.Parent or not State.uiRunning then return end
+        for moduleName in pairs(pending) do
+            if win.ModuleRows[moduleName] then UI.updateModuleVisual(moduleName) end
+        end
+        if win.SyncHeight then win.SyncHeight(false) end
+    end)
+end
+
 UI.registerModule = function(catName, name, defaultX, defaultY, isToggle, defaultState, callback, populateOptionsFunc, useSeparateWindow, winWidth, winHeight)
     local win = UI.getOrCreateWindow(catName, defaultX, defaultY)
     local oldContainer = win.List:FindFirstChild("Mod_" .. name)
@@ -3980,6 +2859,7 @@ UI.registerModule = function(catName, name, defaultX, defaultY, isToggle, defaul
     container.BackgroundTransparency = 1
     container.BorderSizePixel = 0
     container.ClipsDescendants = true
+    win.ModuleRows[name] = {row=container, original=name:lower()}
     container.Parent = win.List
 
     local btn = Instance.new("TextButton")
@@ -4099,7 +2979,7 @@ UI.registerModule = function(catName, name, defaultX, defaultY, isToggle, defaul
                 BackgroundTransparency = getModuleRowBaseTrans(isPatched, false)
             }, Enum.EasingStyle.Quad)
         end
-        task.defer(UI.updateHUDArrayList)
+        UI.requestArrayListUpdate()
     end
 
     local function updateBg()
@@ -4341,7 +3221,7 @@ UI.registerModule = function(catName, name, defaultX, defaultY, isToggle, defaul
                     if drawer and drawer.Visible then
                         local ndh = calculateDrawerHeight()
                         if math.abs(ndh - targetDrawerH) > 1 then
-                            syncDrawerSize(activeTweens[drawer] ~= nil)
+                            syncDrawerSize(animation.isPlaying(drawer))
                         end
                     end
                 end)
@@ -4350,7 +3230,7 @@ UI.registerModule = function(catName, name, defaultX, defaultY, isToggle, defaul
                         local changed = updateBrokenRowSize()
                         local ndh = calculateDrawerHeight()
                         if math.abs(ndh - targetDrawerH) > 1 then
-                            syncDrawerSize(activeTweens[drawer] ~= nil)
+                            syncDrawerSize(animation.isPlaying(drawer))
                         elseif changed and win.SyncHeight then
                             win.SyncHeight(false)
                         end
@@ -4364,7 +3244,7 @@ UI.registerModule = function(catName, name, defaultX, defaultY, isToggle, defaul
                     if drawer and drawer.Visible then
                         local ndh = calculateDrawerHeight()
                         if math.abs(ndh - targetDrawerH) > 1 then
-                            syncDrawerSize(activeTweens[drawer] ~= nil)
+                            syncDrawerSize(animation.isPlaying(drawer))
                         end
                     end
                 end)
@@ -4510,10 +3390,7 @@ UI.registerModule = function(catName, name, defaultX, defaultY, isToggle, defaul
         end
     }
     UI.moduleButtons[name] = itemObj
-    task.defer(function()
-        UI.updateModuleVisual(name)
-        if win.SyncHeight then win.SyncHeight(false) end
-    end)
+    UI.queueModuleLayout(win, name)
     return itemObj
 end
 
@@ -4537,6 +3414,7 @@ local function selectTab(tabName, silent)
         UI.playSound("tab")
     end
     activeTab = tabName
+    syncTitleAnimation()
     updateTabButtonsVisual(not silent)
     UI.updateMenuBlur()
 
@@ -4559,28 +3437,13 @@ local function selectTab(tabName, silent)
             chatPanel.Visible = showChat
             chatPanel:SetAttribute("WasVisibleBeforeHide", showChat)
         end
-        local query = (searchBox and searchBox.Text or ""):lower()
+        local query = Lists.query(searchBox and searchBox.Text)
+        UI.moduleQuery = query
         local idx = 0
         for _, wData in pairs(UI.windows) do
-            idx = idx + 1
-            local hasVisibleModule, changed = false, false
-            for _, child in ipairs(wData.List:GetChildren()) do
-                if child:IsA("Frame") and child.Name:sub(1, 4) == "Mod_" then
-                    local modName = child.Name:sub(5)
-                    local isDisabled = UI.isModuleDisabled(modName)
-                    local isSelectMode = (State.S.ModuleDisableMode == true)
-                    local style = State.S.DisabledModuleStyle or "Greyish"
-                    local hiddenByDisable = (isDisabled and style == "Invisible" and not isSelectMode)
-                    local matches = (query == "") or (modName:lower():find(query, 1, true) ~= nil) or (tr(modName):lower():find(query, 1, true) ~= nil)
-                    local showMod = matches and not hiddenByDisable
-                    if child.Visible ~= showMod then
-                        child.Visible = showMod
-                        changed = true
-                    end
-                    if showMod then hasVisibleModule = true end
-                end
-            end
-            local shouldShow = (query == "" or hasVisibleModule)
+            idx += 1
+            local count = Lists.filterWindow(wData, query, UI, tr)
+            local shouldShow = query == "" or count > 0
             local wasVisible = wData.Frame.Visible
             wData.Frame.Visible = shouldShow
             if wData.SyncHeight then wData.SyncHeight(false) end
@@ -4793,7 +3656,7 @@ local function makeColumnScroller(parent)
     return sf
 end
 
-local function loadCachedImageAsync(url, localPaths, onReady)
+local function loadCachedImageAsync(url, localPaths, owner, onReady)
     if not url or not onReady then return end
     if loadedAssetCache[url] then
         pcall(onReady, loadedAssetCache[url])
@@ -4815,13 +3678,15 @@ local function loadCachedImageAsync(url, localPaths, onReady)
         end
     end
 
-    if loadingAssetWaiters[url] then
-        table.insert(loadingAssetWaiters[url], onReady)
-        return
-    end
-    loadingAssetWaiters[url] = { onReady }
+    local pending = loadingAssetWaiters[url]
+    local batch = pending or {callbacks = {}}
+    batch.callbacks[onReady] = owner.Destroying:Connect(function()
+        batch.callbacks[onReady] = nil
+    end)
+    if pending then return end
+    loadingAssetWaiters[url] = batch
 
-    task.spawn(function()
+    local function fetchAsset()
         local data = nil
         local req = (syn and syn.request) or (http and http.request) or http_request or request
         if req then
@@ -4846,14 +3711,18 @@ local function loadCachedImageAsync(url, localPaths, onReady)
                 if ok and resAsset then asset = resAsset end
             end
         end
-        local waiters = loadingAssetWaiters[url] or {}
+        return asset
+    end
+    batch.job = task.spawn(function()
+        local ok, asset = pcall(fetchAsset)
+        if loadingAssetWaiters[url] ~= batch then return end
         loadingAssetWaiters[url] = nil
-        if asset then
-            loadedAssetCache[url] = asset
-            for _, cb in ipairs(waiters) do
-                pcall(cb, asset)
-            end
+        if ok and asset then loadedAssetCache[url] = asset end
+        for cb, connection in pairs(batch.callbacks) do
+            connection:Disconnect()
+            if ok and asset then pcall(cb, asset) end
         end
+        table.clear(batch.callbacks)
     end)
 end
 
@@ -4878,9 +3747,10 @@ local function attachCarbonBackground(parent, zIndex, classicImgTrans, glassImgT
         cCorner.CornerRadius = parentCorner.CornerRadius
         cCorner.Parent = cImg
     end
-    table.insert(carbonBgTargets, { img = cImg, classic = classicImgTrans or 0.14, glass = glassImgTrans or 0.34 })
+    cImg.Destroying:Connect(function() carbonBgTargets[cImg] = nil end)
+    carbonBgTargets[cImg] = {classic = classicImgTrans or 0.14, glass = glassImgTrans or 0.34}
 
-    loadCachedImageAsync(CARBON_BG_URL, CARBON_BG_PATHS, function(asset)
+    loadCachedImageAsync(CARBON_BG_URL, CARBON_BG_PATHS, cImg, function(asset)
         if cImg and cImg.Parent then
             cImg.Image = asset
             cImg.ImageColor3 = UI.getCarbonTintColor and UI.getCarbonTintColor() or Color3.fromRGB(255, 255, 255)
@@ -5003,7 +3873,7 @@ function UI.showSupportPrompt()
 end
 
 local function loadClientLogoAsync(imgLabel, fallbackBadge)
-    loadCachedImageAsync(CLIENT_LOGO_URL, CLIENT_LOGO_PATHS, function(asset)
+    loadCachedImageAsync(CLIENT_LOGO_URL, CLIENT_LOGO_PATHS, imgLabel, function(asset)
         if imgLabel and imgLabel.Parent then
             imgLabel.Image = asset
             imgLabel.Visible = true
@@ -5013,10 +3883,12 @@ local function loadClientLogoAsync(imgLabel, fallbackBadge)
 end
 
 UI.InitializeUI = function()
+    assert(Lists, "[WASOR] Missing Core/UILists.lua. Update the loader and Core together.")
+    assert(UI.addNotificationHistory and VH.HUDStats, "[WASOR] Missing UIHistory or HUDStats. Update the loader and Core together.")
     if UI._isInitializing then return end
     UI._isInitializing = true
 
-    local S = (State and State.S) or (VH.State and VH.State.S) or (_G.VoidHub and _G.VoidHub.State and _G.VoidHub.State.S) or {}
+    local S = (State and State.S) or (VH.State and VH.State.S) or (_G.WASOR and _G.WASOR.State and _G.WASOR.State.S) or {}
 
     pcall(function()
         if screenGui and screenGui.Parent then pcall(UI.destroyUI) end
@@ -5027,7 +3899,7 @@ UI.InitializeUI = function()
         for _, parent in ipairs(getGuiContainers()) do
             pcall(function()
                 for _, child in ipairs(parent:GetChildren()) do
-                    if child.Name == "MeteorRobloxGUI" or child.Name == "DiscordNetworkHub" or child.Name == "WASOR_MinimapGui" or child.Name == "VoidCustomNametag" or child.Name == "EulaFrame" or child.Name == "WASOR_PaperDollHUD" or child.Name == "WASOR_ESPPreviewGui" or child.Name == "MinimalVisualizerGui" or child.Name == "VoidNo3DCoverGui" or child.Name == "TranscendingViewportGui" or child.Name == "WASOR_MobileFloatingBinds" or child.Name == "WASOR_PlaceCheckpointsGui" or child.Name == "WASOR_PlayerLogsGui" or child:FindFirstChild("MainUIContainer") or child:FindFirstChild("StudioTopRibbon") then
+                    if child.Name == "WASOR_UI" or child.Name == "MeteorRobloxGUI" or child.Name == "DiscordNetworkHub" or child.Name == "WASOR_MinimapGui" or child.Name == "VoidCustomNametag" or child.Name == "EulaFrame" or child.Name == "WASOR_PaperDollHUD" or child.Name == "WASOR_ESPPreviewGui" or child.Name == "MinimalVisualizerGui" or child.Name == "VoidNo3DCoverGui" or child.Name == "TranscendingViewportGui" or child.Name == "WASOR_MobileFloatingBinds" or child.Name == "WASOR_PlaceCheckpointsGui" or child.Name == "WASOR_PlayerLogsGui" then
                         pcall(function() child:Destroy() end)
                     end
                 end
@@ -5040,8 +3912,9 @@ UI.InitializeUI = function()
     UI.clearToasts()
 
     local targetParent = getGuiParent()
+    if not targetParent then return end
     screenGui = Instance.new("ScreenGui")
-    screenGui.Name = "MeteorRobloxGUI"
+    screenGui.Name = "WASOR_UI"
     screenGui.ResetOnSpawn = false
     screenGui.IgnoreGuiInset = true
     screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
@@ -5060,17 +3933,20 @@ UI.InitializeUI = function()
     mainUIContainer.Parent = screenGui
 
     UI.applyUIScale(S.UIScale or 1.0)
-    task.spawn(startTextAnimationLoop)
+    mainUIContainer:GetPropertyChangedSignal("Visible"):Connect(syncTitleAnimation)
+    mainUIContainer:GetPropertyChangedSignal("Visible"):Connect(effects.syncThemeMotion)
+    syncTitleAnimation()
 
-    menuBlur = Services.Lighting:FindFirstChild("WeAreSkiddingBlur")
-    if not menuBlur then
-        menuBlur = Instance.new("BlurEffect"); menuBlur.Name = "WeAreSkiddingBlur"; menuBlur.Size = 0; menuBlur.Enabled = false; menuBlur.Parent = Services.Lighting
-    end
+    menuBlur = nil
 
     do
         hudRows, lastHUDArrayListSig, lastHUDThemeColor = {}, "", nil
         local panel = Instance.new("Frame")
         hudArrayListFrame = panel
+        panel:GetPropertyChangedSignal("Visible"):Connect(effects.syncThemeMotion)
+        if VH.I18n and VH.I18n.onLanguageChanged then
+            VH.I18n.onLanguageChanged(UI.requestArrayListUpdate)
+        end
         panel.Name = "ActiveModules"
         panel.Size = UDim2.fromOffset(128, 46)
         local defaultX,defaultY = UI.arrayListDefaults()
@@ -5160,12 +4036,6 @@ UI.InitializeUI = function()
             S.HUDArrayListX, S.HUDArrayListY = panel.Position.X.Offset, panel.Position.Y.Offset
             VH.Config.saveConfig()
         end)
-        task.spawn(function()
-            while State.uiRunning and panel.Parent and panel == hudArrayListFrame do
-                task.wait(0.25)
-                if panel == hudArrayListFrame and panel.Parent then UI.updateHUDArrayList() end
-            end
-        end)
     end
 
 
@@ -5196,7 +4066,7 @@ UI.InitializeUI = function()
     fallbackLogo.TextSize = 18
     fallbackLogo.TextColor3 = Color3.fromRGB(255, 255, 255)
     fallbackLogo.TextStrokeTransparency = 0.35
-    fallbackLogo.Text = "WASOR v5.5"
+    fallbackLogo.Text = "WASOR v5.6"
     fallbackLogo.ZIndex = 19
     fallbackLogo.Parent = clientLogoFrame
     loadClientLogoAsync(logoImg, fallbackLogo)
@@ -5242,8 +4112,8 @@ UI.InitializeUI = function()
         title.ZIndex = 13
         title.Parent = leftZone
         local function syncBrand()
-            title.Text = leftZone.Size.X.Offset < 180 and "WASOR v5.5"
-                or ("WeAreSkidding On Roblox v5.5 (" .. executorName .. ")")
+            title.Text = leftZone.Size.X.Offset < 180 and "WASOR v5.6"
+                or ("WASOR v5.6 (" .. executorName .. ")")
         end
         leftZone:GetPropertyChangedSignal("Size"):Connect(syncBrand)
         syncBrand()
@@ -5354,9 +4224,10 @@ UI.InitializeUI = function()
             pcall(function() reloadGui.ScreenInsets = Enum.ScreenInsets.None end)
             local rl = Instance.new("TextLabel"); rl.Name = "ReloadWarningText"; rl.Size = UDim2.new(1, 0, 0, 50)
             rl.Position = UDim2.new(0.5, 0, 0.5, 0); rl.AnchorPoint = Vector2.new(0.5, 0.5); rl.BackgroundTransparency = 1
-            rl.Text = "W-A-S-O-R v5.5 Currently reloading... (0%)"; rl.TextColor3 = Color3.fromRGB(255, 255, 255)
+            rl.Text = "W-A-S-O-R v5.6 Currently reloading... (0%)"; rl.TextColor3 = Color3.fromRGB(255, 255, 255)
             rl.Font = Enum.Font.GothamBold; rl.TextSize = 18; rl.TextStrokeColor3 = Color3.fromRGB(0, 0, 0); rl.TextStrokeTransparency = 0.3
-            rl.Parent = reloadGui; reloadGui.Parent = getGuiParent()
+            local rp = getGuiParent()
+            if rp then rl.Parent = reloadGui; reloadGui.Parent = rp else reloadGui:Destroy() end
         end)
         task.spawn(function()
             local useLocalDev = (_G.WASOR_LocalDevBuild == true) and isfile and readfile and isfile("WASOR/init.lua")
@@ -5530,6 +4401,7 @@ UI.InitializeUI = function()
     searchIcon.Parent = searchWrap
 
     searchBox = Instance.new("TextBox")
+    UI.moduleQuery = ""
     searchBox.Name = "SearchBox"
     searchBox.Size = UDim2.new(1, -24, 1, 0)
     searchBox.Position = UDim2.new(0, 21, 0, 0)
@@ -5570,6 +4442,12 @@ UI.InitializeUI = function()
 
     local function updateAnimToggleBtn()
         local on = (State.S.UIAnimations ~= false)
+        if effects.motionEnabled ~= on then
+            effects.motionEnabled = on
+            syncTitleAnimation()
+            effects.syncThemeMotion()
+            for _, sync in pairs(effects.sparkSync) do sync() end
+        end
         animToggleBtn.Text = on and tr("   Anims: ON") or tr("   Anims: OFF")
         animToggleBtn.BackgroundColor3 = on and State.currentThemeColor or Color3.fromRGB(32, 33, 38)
         animToggleBtn.TextColor3 = on and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(205, 208, 218)
@@ -5607,6 +4485,10 @@ UI.InitializeUI = function()
         local dockOnPC = (State.S.ShowMobileDockOnPC == true)
         mobileBarBtn.Visible = (not isHiddenMod) or dockOnPC
         local on = (State.S.MobileFloatingBindsEnabled == true) or dockOnPC
+        if effects.mobileVisible ~= on then
+            effects.mobileVisible = on
+            effects.syncThemeMotion()
+        end
         mobileBarBtn.Text = on and ("📱 " .. tr("Mobile") .. ": ON") or tr("Mobile")
         mobileBarBtn.BackgroundColor3 = on and State.currentThemeColor or Color3.fromRGB(32, 33, 38)
         mobileBarBtn.TextColor3 = on and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(205, 208, 218)
@@ -5791,7 +4673,7 @@ UI.InitializeUI = function()
             end)
             return label
         end
-        hudWatermark = hudLine("Watermark", S.WatermarkLabel or "WASOR v5.5", S.HUDWatermark, hudBaseY, true)
+        hudWatermark = hudLine("Watermark", S.WatermarkLabel or "WASOR v5.6", S.HUDWatermark, hudBaseY, true)
         hudCoords = hudLine("Coordinates", "XYZ: —", S.HUDCoords, hudBaseY + 13)
         hudServerAge = hudLine("ServerAge", "Server Age: —", S.ServerAgeHUD, hudBaseY + 26)
     end
@@ -5972,8 +4854,34 @@ UI.InitializeUI = function()
     local netListPad = Instance.new("UIPadding"); netListPad.PaddingRight = UDim.new(0, 6); netListPad.Parent = netListScroll
     local netListLayout = Instance.new("UIListLayout"); netListLayout.Padding = UDim.new(0, 4); netListLayout.Parent = netListScroll
 
-    local lastChatPanelUsersSignature = ""
+    netListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    local status = Instance.new("TextLabel")
+    status.Size = UDim2.new(1, 0, 0, 26)
+    status.BackgroundTransparency = 1
+    status.Font = Enum.Font.Gotham
+    status.TextSize = 10
+    status.TextColor3 = PALETTE.TextDim
+    status.Parent = netListScroll
+    local acquireUser, finishUsers = newRowPool(function()
+        local card = Instance.new("Frame")
+        card.Size = UDim2.new(1, 0, 0, 26); card.BackgroundColor3 = PALETTE.BgSurface; card.BorderSizePixel = 0; card.Parent = netListScroll
+        local cc = Instance.new("UICorner"); cc.CornerRadius = UDim.new(0, 5); cc.Parent = card
+        local lbl = Instance.new("TextLabel")
+        lbl.Size = UDim2.new(1, -12, 1, 0); lbl.Position = UDim2.new(0, 8, 0, 0); lbl.BackgroundTransparency = 1
+        lbl.Font = Enum.Font.GothamMedium; lbl.TextSize = 10; lbl.TextColor3 = PALETTE.TextMain
+        lbl.RichText = true
+        lbl.TextXAlignment = Enum.TextXAlignment.Left
+        lbl.TextTruncate = Enum.TextTruncate.AtEnd
+        lbl.Parent = card
+        return {root = card, label = lbl}
+    end)
     local function refreshChatPanelUsers()
+        if not S.NetworkTags then
+            finishUsers()
+            status.Text = "Network User Tags module is disabled."
+            status.Visible = true
+            return
+        end
         local activeMap = State.activeNetworkUsersInServer or {}
         local pool = State.networkTagsPool or {}
         local merged = {}
@@ -5988,49 +4896,22 @@ UI.InitializeUI = function()
         for uname, _ in pairs(merged) do table.insert(names, uname) end
         table.sort(names)
 
-        local sigParts = {}
-        for _, uname in ipairs(names) do
-            local d = merged[uname]
-            table.insert(sigParts, uname .. ":" .. tostring(d.is_sub_admin == true) .. ":" .. tostring(d.is_admin == true))
-        end
-        local sig = tostring(S.NetworkTags ~= false) .. "|" .. table.concat(sigParts, ",")
-        if sig == lastChatPanelUsersSignature and #netListScroll:GetChildren() > 1 then return end
-        lastChatPanelUsersSignature = sig
-        for _, ch in ipairs(netListScroll:GetChildren()) do
-            if ch:IsA("Frame") or ch:IsA("TextLabel") then ch:Destroy() end
-        end
-        if not S.NetworkTags then
-            local lbl = Instance.new("TextLabel")
-            lbl.Size = UDim2.new(1, 0, 0, 26); lbl.BackgroundTransparency = 1; lbl.Font = Enum.Font.Gotham
-            lbl.TextSize = 10; lbl.TextColor3 = PALETTE.TextDim; lbl.TextXAlignment = Enum.TextXAlignment.Center
-            lbl.Text = "Network User Tags module is disabled."; lbl.Parent = netListScroll
-        elseif #names == 0 then
-            local lbl = Instance.new("TextLabel")
-            lbl.Size = UDim2.new(1, 0, 0, 26); lbl.BackgroundTransparency = 1; lbl.Font = Enum.Font.Gotham
-            lbl.TextSize = 10; lbl.TextColor3 = PALETTE.TextDim; lbl.TextXAlignment = Enum.TextXAlignment.Center
-            lbl.Text = "No other WASOR users detected in this server yet."; lbl.Parent = netListScroll
-        else
-            for _, uname in ipairs(names) do
-                local d = merged[uname] or {}
-                local p = Services.Players:FindFirstChild(uname)
-                local disp = p and p.DisplayName or uname
-                local execName = d.is_admin and "Admin" or (d.is_sub_admin and "Moderator" or "WASOR")
-                local isAdm = (d.is_admin == true) or (d.is_sub_admin == true)
-                local card = Instance.new("Frame")
-                card.Size = UDim2.new(1, 0, 0, 26); card.BackgroundColor3 = PALETTE.BgSurface; card.BorderSizePixel = 0; card.Parent = netListScroll
-                local cc = Instance.new("UICorner"); cc.CornerRadius = UDim.new(0, 5); cc.Parent = card
-                local lbl = Instance.new("TextLabel")
-                lbl.Size = UDim2.new(1, -12, 1, 0); lbl.Position = UDim2.new(0, 8, 0, 0); lbl.BackgroundTransparency = 1
-                lbl.Font = Enum.Font.GothamMedium; lbl.TextSize = 10; lbl.TextColor3 = PALETTE.TextMain
-                lbl.RichText = true
-                lbl.TextXAlignment = Enum.TextXAlignment.Left
-                lbl.TextTruncate = Enum.TextTruncate.AtEnd
-                local prefix = isAdm and "👑 " or "<font color='#2ECC71'>●</font> "
-                local nameDisplay = (disp ~= uname) and string.format("%s (@%s)", disp, uname) or ("@" .. uname)
-                lbl.Text = string.format("%s%s  <font color='#9ba3af'>[%s]</font>", prefix, nameDisplay, execName)
-                lbl.Parent = card
+        for index, uname in ipairs(names) do
+            local data = merged[uname]
+            local player = Services.Players:FindFirstChild(uname)
+            local disp = player and player.DisplayName or uname
+            local role = data.is_admin and "Admin" or (data.is_sub_admin and "Moderator" or "WASOR")
+            local row = acquireUser()
+            if row.root.LayoutOrder ~= index then row.root.LayoutOrder = index end
+            if row.user ~= uname or row.display ~= disp or row.role ~= role then
+                row.user, row.display, row.role = uname, disp, role
+                local prefix = role ~= "WASOR" and "👑 " or "<font color='#2ECC71'>●</font> "
+                local nameDisplay = disp ~= uname and string.format("%s (@%s)", disp, uname) or ("@" .. uname)
+                row.label.Text = string.format("%s%s  <font color='#9ba3af'>[%s]</font>", prefix, nameDisplay, role)
             end
         end
+        status.Visible = finishUsers()
+        if status.Visible then status.Text = "No other WASOR users detected in this server yet." end
     end
     UI.refreshChatPanelUsers = refreshChatPanelUsers
     refreshChatPanelUsers()
@@ -6090,36 +4971,11 @@ UI.InitializeUI = function()
     bindCount.TextColor3 = PALETTE.TextMuted
     bindCount.ZIndex = 6
     bindCount.Parent = bindsToolbar
+    local keys = {}
     local function refreshBindsFilter()
-        local shown, keys = 0, {}
-        for _, item in ipairs(bindItems) do
-            local key = item.Opt.GetKey()
-            if key and key ~= Enum.KeyCode.Unknown then keys[key] = (keys[key] or 0) + 1 end
-        end
-        local q = (bindsSearch.Text or ""):lower():match("^%s*(.-)%s*$")
-        for _, item in ipairs(bindItems) do
-            local matchesText = (q == "") or (item.Name:lower():find(q, 1, true) ~= nil) or (tr(item.Name):lower():find(q, 1, true) ~= nil)
-            local key = item.Opt.GetKey()
-            local isBound = key and key ~= Enum.KeyCode.Unknown
-            local duplicate = isBound and keys[key] > 1 or false
-            if item.Opt.hasConflict ~= duplicate then
-                item.Opt.hasConflict = duplicate
-                if item.Opt.paint then item.Opt.paint() end
-            end
-            if isBound then
-                local caption = key.Name:gsub("^Left", "L "):gsub("^Right", "R "):gsub("Control", "Ctrl")
-                matchesText = matchesText or key.Name:lower():find(q, 1, true) ~= nil or caption:lower():find(q, 1, true) ~= nil
-            end
-            local matchesCat = (bindsFilterMode == "All")
-                or (bindsFilterMode == "Bound" and isBound)
-                or (bindsFilterMode == "Conflicts" and isBound and keys[key] > 1)
-                or (bindsFilterMode == item.Group)
-            if item.Opt and item.Opt.Row then
-                item.Opt.Row.Visible = matchesText and matchesCat
-                if item.Opt.Row.Visible then shown = shown + 1 end
-            end
-        end
-        bindCount.Text = tostring(shown) .. " / " .. #bindItems
+        local shown = Lists.filterBinds(bindItems, bindsFilterMode, Lists.query(bindsSearch.Text), keys, tr)
+        local text = tostring(shown) .. " / " .. #bindItems
+        if bindCount.Text ~= text then bindCount.Text = text end
     end
     UI.refreshBindsFilter = refreshBindsFilter
 
@@ -6310,8 +5166,8 @@ UI.InitializeUI = function()
         VH.Config.saveConfig()
     end)
     registerBindItem("System", "Panic (Disable All)", S.PanicKey or Enum.KeyCode.End, function(k) S.PanicKey = k; VH.Config.saveConfig() end)
-    registerBindItem("System", "Trigger Macro", S.MacroKey or Enum.KeyCode.H, function(k) S.MacroKey = k; VH.Config.saveConfig() end)
-    registerBindItem("System", "Grab User ID", S.UserIDGrabKey or Enum.KeyCode.K, function(k) S.UserIDGrabKey = k; VH.Config.saveConfig() end)
+    registerBindItem("System", "Trigger Macro", S.MacroKey or Enum.KeyCode.Unknown, function(k) S.MacroKey = k; VH.Config.saveConfig() end)
+    registerBindItem("System", "Grab User ID", S.UserIDGrabKey or Enum.KeyCode.Unknown, function(k) S.UserIDGrabKey = k; VH.Config.saveConfig() end)
 
     registerBindItem("Movement", "Sprint Speed Boost", S.SprintKey or Enum.KeyCode.LeftShift, function(k)
         S.SprintKey, S.SprintKeyConfigured = k, true
@@ -6336,17 +5192,17 @@ UI.InitializeUI = function()
     registerBindItem("Combat", "Tool Kill Aura", S.KillAuraKey or Enum.KeyCode.Unknown, function(k) S.KillAuraKey = k; VH.Config.saveConfig() end)
     registerBindItem("Combat", "Triggerbot", S.TriggerbotKey or Enum.KeyCode.Unknown, function(k) S.TriggerbotKey = k; VH.Config.saveConfig() end)
 
-    registerBindItem("Modules", "Viewport ESP", S.ViewportESPKey or Enum.KeyCode.P, function(k) S.ViewportESPKey = k; VH.Config.saveConfig() end)
+    registerBindItem("Modules", "Viewport ESP", S.ViewportESPKey or Enum.KeyCode.Unknown, function(k) S.ViewportESPKey = k; VH.Config.saveConfig() end)
     registerBindItem("Modules", "Minimap", S.MinimapKey or Enum.KeyCode.Unknown, function(k) S.MinimapKey = k; VH.Config.saveConfig() end)
     registerBindItem("Modules", "Click Teleport", S.ClickTeleportKey or Enum.KeyCode.Unknown, function(k) S.ClickTeleportKey = k; VH.Config.saveConfig() end)
     registerBindItem("Modules", "Click Delete", S.ClickDeleteKey or Enum.KeyCode.Unknown, function(k) S.ClickDeleteKey = k; VH.Config.saveConfig() end)
     registerBindItem("Modules", "Freecam / Spectate", S.FreecamKey or Enum.KeyCode.Unknown, function(k) S.FreecamKey = k; VH.Config.saveConfig() end)
-    registerBindItem("Modules", "FE Emotes Hub", S.EmoteHubKey or Enum.KeyCode.Comma, function(k)
+    registerBindItem("Modules", "FE Emotes Hub", S.EmoteHubKey or Enum.KeyCode.Unknown, function(k)
         S.EmoteHubKey = k
         if UI.syncFunBindButtons then pcall(UI.syncFunBindButtons) end
         VH.Config.saveConfig()
     end)
-    registerBindItem("Modules", "AnimPicker Menu", S.AnimPickerKey or Enum.KeyCode.Comma, function(k)
+    registerBindItem("Modules", "AnimPicker Menu", S.AnimPickerKey or Enum.KeyCode.Unknown, function(k)
         S.AnimPickerKey = k
         if UI.syncFunBindButtons then pcall(UI.syncFunBindButtons) end
         VH.Config.saveConfig()
@@ -6370,7 +5226,7 @@ UI.InitializeUI = function()
     end
 
     S.ModuleBinds = S.ModuleBinds or {}
-    local addedDynamicBinds = {["Sprint Speed Boost"] = true}
+    local addedDynamicBinds = {["Sprint Speed Boost"] = true, ["Viewport ESP"] = true}
     local function ensureDynamicModuleBinds()
         local sortedModNames = {}
         for modName, _ in pairs(UI.moduleButtons) do
@@ -6439,7 +5295,7 @@ UI.InitializeUI = function()
     local sbInfo = Instance.new("TextLabel")
     sbInfo.Size = UDim2.new(1, -10, 0, 22); sbInfo.Position = UDim2.new(0, 5, 0, 34)
     sbInfo.BackgroundTransparency = 1; sbInfo.Font = Enum.Font.GothamMedium; sbInfo.TextSize = 9
-    sbInfo.TextColor3 = PALETTE.TextDim; sbInfo.Text = "WASOR v5.5  •  " .. executorName
+    sbInfo.TextColor3 = PALETTE.TextDim; sbInfo.Text = "WASOR v5.6  •  " .. executorName
     sbInfo.TextTruncate = Enum.TextTruncate.AtEnd; sbInfo.Parent = sbFooter
 
     local mainContent = Instance.new("Frame")
@@ -6626,72 +5482,102 @@ UI.InitializeUI = function()
         local layout=Instance.new("UIListLayout",results)
         layout.Padding=UDim.new(0,3)
         layout.SortOrder=Enum.SortOrder.Name
-        findSetting:GetPropertyChangedSignal("Text"):Connect(function()
+        local none=Instance.new("TextLabel")
+        none.Size=UDim2.new(1,0,0,36)
+        none.BackgroundTransparency=1
+        none.TextColor3=PALETTE.TextMuted
+        none.TextSize=12
+        none.ZIndex=9
+        none.Visible=false
+        none.Parent=results
+        local acquireResult,finishResults=newRowPool(function()
+            local b=Instance.new("TextButton")
+            local row={root=b}
+            b.Text=""
+            b.ClipsDescendants=true
+            b.BackgroundColor3=PALETTE.BgSurface
+            b.BorderSizePixel=0
+            b.Size=UDim2.new(1,-6,0,44)
+            b.ZIndex=9
+            for i=1,2 do
+                local line=Instance.new("TextLabel")
+                line.BackgroundTransparency=1
+                line.Position=UDim2.fromOffset(9,i==1 and 3 or 19)
+                line.Size=UDim2.new(1,-18,0,i==1 and 15 or 21)
+                line.TextXAlignment=Enum.TextXAlignment.Left
+                line.TextTruncate=Enum.TextTruncate.AtEnd
+                line.TextSize=i==1 and 10 or 12
+                line.TextColor3=i==1 and PALETTE.TextMuted or PALETTE.TextPrimary
+                row[i]=line
+                line.ZIndex=10
+                line.Parent=b
+            end
+            b.Parent=results
+            b.Activated:Connect(function()
+                local node,name=row.target,row.tab
+                local page=tabPages[name]
+                if not node or not page or not node:IsDescendantOf(page) then return end
+                findSetting:ReleaseFocus()
+                selectSettingsTab(name)
+                task.defer(function()
+                    if page.Parent and page.Visible and node:IsDescendantOf(page) then
+                        local y=(node.AbsolutePosition.Y-page.AbsolutePosition.Y)/getAncestorUIScale(page)
+                        page.CanvasPosition=Vector2.new(0,math.max(0,page.CanvasPosition.Y+y-24))
+                    end
+                end)
+            end)
+            return row
+        end)
+        local index
+        local function refreshResults()
             local q=findSetting.Text:match("^%s*(.-)%s*$"):lower()
-            for _,b in ipairs(results:GetChildren()) do if b:IsA("TextButton") then b:Destroy() end end
             results.Visible=q~=""
             for name,page in pairs(tabPages) do
-                page.Visible = q=="" and name==currentSelectedSettingsTabName
+                page.Visible=q=="" and name==currentSelectedSettingsTabName
             end
             results.CanvasPosition=Vector2.zero
-            if q=="" then return end
-            local count=0
-            for name,page in pairs(tabPages) do
-                for _,node in ipairs(page:GetDescendants()) do
-                    local key=node:GetAttribute("SearchKey")
-                    if key and (key.." "..tr(key).." "..tr(name)):lower():find(q,1,true) then
-                        local parent=node
-                        while parent and parent~=page and (not parent:IsA("GuiObject") or parent.Visible) do parent=parent.Parent end
-                        if parent==page then
-                            count+=1
-                            local b=Instance.new("TextButton")
-                            b.Name=name..key
-                            b.Text=""
-                            b.ClipsDescendants=true
-                            b.BackgroundColor3=PALETTE.BgSurface
-                            b.BorderSizePixel=0
-                            b.Size=UDim2.new(1,-6,0,44)
-                            b.ZIndex=9
-                            for i, value in ipairs({tr(name),tr(key)}) do
-                                local line=Instance.new("TextLabel")
-                                line.BackgroundTransparency=1
-                                line.Position=UDim2.fromOffset(9,i==1 and 3 or 19)
-                                line.Size=UDim2.new(1,-18,0,i==1 and 15 or 21)
-                                line.TextXAlignment=Enum.TextXAlignment.Left
-                                line.TextTruncate=Enum.TextTruncate.AtEnd
-                                line.TextSize=i==1 and 10 or 12
-                                line.TextColor3=i==1 and PALETTE.TextMuted or PALETTE.TextPrimary
-                                line.Text=value
-                                line.ZIndex=10
-                                line.Parent=b
-                            end
-                            b.Parent=results
-                            b.Activated:Connect(function()
-                                findSetting:ReleaseFocus()
-                                findSetting.Text=""
-                                selectSettingsTab(name)
-                                task.defer(function()
-                                    if page.Visible and node.Parent then
-                                        local y=(node.AbsolutePosition.Y-page.AbsolutePosition.Y)/getAncestorUIScale(page)
-                                        page.CanvasPosition=Vector2.new(0,math.max(0,page.CanvasPosition.Y+y-24))
-                                    end
-                                end)
-                            end)
+            if q=="" then
+                index=nil
+                finishResults()
+                return
+            end
+            if not index then
+                index={}
+                for name,page in pairs(tabPages) do
+                    local title=tr(name)
+                    for _,node in ipairs(page:GetDescendants()) do
+                        local key=node:GetAttribute("SearchKey")
+                        if key then
+                            local text=tr(key)
+                            table.insert(index,{node=node,page=page,name=name,title=title,text=text,
+                                sort=name..key,query=(key.." "..text.." "..title):lower()})
                         end
                     end
                 end
             end
-            if count==0 then
-                local none=Instance.new("TextButton")
-                none.Size=UDim2.new(1,0,0,36)
-                none.BackgroundTransparency=1
-                none.TextColor3=PALETTE.TextMuted
-                none.Text=tr("No matches")
-                none.TextSize=12
-                none.ZIndex=9
-                none.Parent=results
+            for _,entry in ipairs(index) do
+                if entry.query:find(q,1,true) then
+                    local parent=entry.node
+                    while parent and parent~=entry.page and (not parent:IsA("GuiObject") or parent.Visible) do
+                        parent=parent.Parent
+                    end
+                    if parent==entry.page then
+                        local row=acquireResult()
+                        row.target,row.tab=entry.node,entry.name
+                        if row.root.Name~=entry.sort then row.root.Name=entry.sort end
+                        if row[1].Text~=entry.title then row[1].Text=entry.title end
+                        if row[2].Text~=entry.text then row[2].Text=entry.text end
+                    end
+                end
             end
-        end)
+            none.Visible=finishResults()
+            if none.Visible then none.Text=tr("No matches") end
+        end
+        findSetting:GetPropertyChangedSignal("Text"):Connect(refreshResults)
+        UI.refreshSettingsResults = function()
+            index=nil
+            if findSetting.Text~="" then refreshResults() end
+        end
     end
     local function createSidebarButton(tabName, index)
         local btn = Instance.new("TextButton")
@@ -6955,7 +5841,7 @@ UI.InitializeUI = function()
     end)
     local textAnimStyles = {"Static", "Jumping Gummy", "Wave", "Pulse"}
     UI.addDropdownOption(uiRight, "Header Text Animation", textAnimStyles, table.find(textAnimStyles, S.TextAnimationStyle or "Static") or 1, function(_, opt)
-        S.TextAnimationStyle = opt; VH.Config.saveConfig()
+        S.TextAnimationStyle = opt; syncTitleAnimation(); VH.Config.saveConfig()
     end)
     local fontsList = {"Gotham", "GothamBold", "SourceSans", "SourceSansBold", "Roboto", "RobotoBold", "Ubuntu", "Arcade", "Code", "FredokaOne"}
     UI.addDropdownOption(uiRight, "Interface Font", fontsList, table.find(fontsList, S.UIFont or "RobotoBold") or 1, function(_, opt)
@@ -7011,17 +5897,18 @@ UI.InitializeUI = function()
     UI.addButtonOption(uiRight, "Reset Visual Theme to Galaxy", function()
         S.ThemeColor = "Galaxy"; S.ThemeGradientStyle = "Linear Gradient"; S.ThemeGradientAngle = "Horizontal (0°)"
         S.CustomThemeHex = "#8D2FC4"; S.GalaxyBgStyle = "Deep Space (Black)"; S.GalaxyCustomBgHex = "#080810"; S.TextAnimationStyle = "Static"
+        syncTitleAnimation()
         S.CarbonTintEnabled = false; S.CarbonTintHex = "#FFFFFF"
         UI.applyThemeColor("Galaxy"); UI.applyCarbonTint(); VH.Config.saveConfig(); VH.Utils.notify("Theme reset to Galaxy!", Color3.fromRGB(50, 195, 75))
     end)
 
     local hudLeft, hudRight = createTwoColRow(pageHUD)
-    UI.addTextboxOption(hudLeft, "Watermark text", "WASOR v5.5", function(text)
+    UI.addTextboxOption(hudLeft, "Watermark text", "WASOR v5.6", function(text)
         text = text:match("^%s*(.-)%s*$")
-        S.WatermarkLabel = text ~= "" and text or "WASOR v5.5"
+        S.WatermarkLabel = text ~= "" and text or "WASOR v5.6"
         hudWatermark.Text = S.WatermarkLabel
         VH.Config.saveConfig()
-    end, S.WatermarkLabel or "WASOR v5.5")
+    end, S.WatermarkLabel or "WASOR v5.6")
     UI.addSectionHeader(hudRight,"HUD position")
     local function placeHUD()
         if hudArrayListFrame then
@@ -7051,27 +5938,7 @@ UI.InitializeUI = function()
         S.HUDSnap = v
         placeHUD()
     end)
-    do
-        local historyFeed=UI.addScrollFeedOption(hudRight,100)
-        UI.addButtonOption(hudRight,"Refresh notification history",function()
-            local lines,colors={},{}
-            for _,entry in ipairs(UI.noticeHistory or {}) do
-                table.insert(lines,entry.stamp.."  "..entry.message..(entry.count>1 and " (x"..entry.count..")" or ""))
-                table.insert(colors,PALETTE.TextPrimary)
-            end
-            if #lines==0 then lines[1]=tr("No entries yet") end
-            historyFeed:Replace(lines,colors,true)
-        end)
-    end
-    UI.addButtonOption(hudRight, "Copy notification history", function()
-        local lines = {}
-        for _, entry in ipairs(UI.noticeHistory or {}) do
-            table.insert(lines, entry.stamp .. "  " .. entry.message .. (entry.count > 1 and " (x" .. entry.count .. ")" or ""))
-        end
-        if #lines == 0 then UI.showToast("No entries yet", PALETTE.TextMuted); return end
-        local ok = pcall(setclipboard or writeclipboard, table.concat(lines, "\n"))
-        UI.showToast(ok and "History copied" or "Clipboard unavailable", State.currentThemeColor)
-    end)
+    UI.addNotificationHistory(hudRight, tr)
     UI.addSectionHeader(hudLeft, "HUD Visibility Toggles")
     UI.addToggleOption(hudLeft, "Display Client Watermark", S.HUDWatermark, function(v)
         S.HUDWatermark = v; hudWatermark.Visible = v; UI.relayoutCategoryWindows(); VH.Config.saveConfig()
@@ -7161,7 +6028,6 @@ UI.InitializeUI = function()
         UI.showToast("ArrayList position reset!", State.currentThemeColor)
     end)
 
-    -- PAGE 4: INPUT & MACROS (2-COLUMN)
     local inLeft, inRight = createTwoColRow(pageInput)
     UI.addSectionHeader(inLeft, "Target Locker & Friends")
     UI.addTextboxOption(inLeft, "Specify Target / Friend", "Username", function(txt) if txt == "" then return end; VH.Utils.notify("Target lock set to: " .. txt, Color3.fromRGB(50, 195, 75)) end)
@@ -7182,9 +6048,9 @@ UI.InitializeUI = function()
             if src ~= "Tutorial" and UI._tutSyncMenuKey then pcall(UI._tutSyncMenuKey, k) end
         end
     end
-    UI.addKeybindOption(inRight, "Trigger Macro Key", S.MacroKey or Enum.KeyCode.H, function(k) S.MacroKey = k; VH.Config.saveConfig() end)
+    UI.addKeybindOption(inRight, "Trigger Macro Key", S.MacroKey or Enum.KeyCode.Unknown, function(k) S.MacroKey = k; VH.Config.saveConfig() end)
     UI.addKeybindOption(inRight, "Panic Button (Disable All)", S.PanicKey or Enum.KeyCode.End, function(k) S.PanicKey = k; VH.Config.saveConfig() end)
-    UI.addKeybindOption(inRight, "Grab User ID (Hover)", S.UserIDGrabKey or Enum.KeyCode.K, function(k) S.UserIDGrabKey = k; VH.Config.saveConfig() end)
+    UI.addKeybindOption(inRight, "Grab User ID (Hover)", S.UserIDGrabKey or Enum.KeyCode.Unknown, function(k) S.UserIDGrabKey = k; VH.Config.saveConfig() end)
 
     local cfgLeft, cfgRight = createTwoColRow(pageConfig)
     UI.addSectionHeader(cfgLeft, "Executor Capabilities")
@@ -7203,8 +6069,8 @@ UI.InitializeUI = function()
     end
 
     UI.addSectionHeader(cfgRight, "Saves, Teleport & Guide")
-    UI.addButtonOption(cfgRight, "View v5.5 Changelog", function()
-        if UI.openChangelogV55 then UI.openChangelogV55() end
+    UI.addButtonOption(cfgRight, "View v5.6 Changelog", function()
+        if UI.openChangelog then UI.openChangelog() end
     end)
     UI.addToggleOption(cfgRight, "Persist Toggles Across Teleports", S.SaveConfigBetweenTeleports == true, function(v)
         S.SaveConfigBetweenTeleports = v; VH.Config.saveConfig()
@@ -7279,45 +6145,60 @@ UI.InitializeUI = function()
     disabledListContainer.AutomaticSize = Enum.AutomaticSize.Y; disabledListContainer.BackgroundTransparency = 1; disabledListContainer.Parent = pageModules
     local dGrid = Instance.new("UIGridLayout"); dGrid.CellSize = UDim2.new(0.5, -4, 0, 28); dGrid.CellPadding = UDim2.new(0, 6, 0, 6); dGrid.Parent = disabledListContainer
 
-    local function refreshDisabledList()
-        for _, ch in ipairs(disabledListContainer:GetChildren()) do
-            if ch:IsA("Frame") or ch:IsA("TextLabel") then ch:Destroy() end
-        end
-        local sortedList = {}
-        if S.DisabledModules then
-            for modName, disabled in pairs(S.DisabledModules) do
-                if disabled and (not UI.moduleCategories or UI.moduleCategories[modName] ~= "Misc" or HIDEABLE_MISC_MODULES[modName]) then
-                    table.insert(sortedList, modName)
+    do
+        dGrid.SortOrder = Enum.SortOrder.LayoutOrder
+        local hiddenRows = {}
+        local emptyLabel = Instance.new("TextLabel")
+        emptyLabel.Size = UDim2.new(1, 0, 0, 24); emptyLabel.BackgroundTransparency = 1; emptyLabel.Font = Enum.Font.Gotham
+        emptyLabel.TextSize = 10; emptyLabel.TextColor3 = PALETTE.TextDim; bindTr(emptyLabel, "Text", "No modules are currently hidden.")
+        emptyLabel.Parent = disabledListContainer
+        local function refreshDisabledList()
+            local sortedList = {}
+            if S.DisabledModules then
+                for modName, disabled in pairs(S.DisabledModules) do
+                    if disabled and (not UI.moduleCategories or UI.moduleCategories[modName] ~= "Misc" or HIDEABLE_MISC_MODULES[modName]) then
+                        table.insert(sortedList, modName)
+                    end
                 end
             end
-        end
-        table.sort(sortedList)
-        if #sortedList == 0 then
-            local emptyLabel = Instance.new("TextLabel")
-            emptyLabel.Size = UDim2.new(1, 0, 0, 24); emptyLabel.BackgroundTransparency = 1; emptyLabel.Font = Enum.Font.Gotham
-            emptyLabel.TextSize = 10; emptyLabel.TextColor3 = PALETTE.TextDim; bindTr(emptyLabel, "Text", "No modules are currently hidden.")
-            emptyLabel.Parent = disabledListContainer
-        else
-            for _, modName in ipairs(sortedList) do
+            table.sort(sortedList)
+            emptyLabel.Visible = #sortedList == 0
+            local retained = {}
+            for order, modName in ipairs(sortedList) do
                 local cat = (UI.moduleCategories and UI.moduleCategories[modName]) or "Module"
-                local row = Instance.new("Frame"); row.BackgroundColor3 = PALETTE.BgSurface; row.BorderSizePixel = 0; row.Parent = disabledListContainer
-                local rC = Instance.new("UICorner"); rC.CornerRadius = UDim.new(0, 5); rC.Parent = row
-                local lbl = Instance.new("TextLabel"); lbl.Size = UDim2.new(1, -72, 1, 0); lbl.Position = UDim2.new(0, 8, 0, 0)
-                lbl.BackgroundTransparency = 1; lbl.Font = Enum.Font.GothamMedium; lbl.TextSize = 10; lbl.TextColor3 = PALETTE.TextMain
-                lbl.TextXAlignment = Enum.TextXAlignment.Left; lbl.TextTruncate = Enum.TextTruncate.AtEnd
-                bindTr(lbl, "Text", function() return "[" .. tr(cat) .. "] " .. tr(modName) end); lbl.Parent = row
-                local revBtn = Instance.new("TextButton"); revBtn.Size = UDim2.new(0, 60, 0, 20); revBtn.Position = UDim2.new(1, -65, 0.5, -10)
-                revBtn.BackgroundColor3 = State.currentThemeColor; revBtn.BackgroundTransparency = 0.2; revBtn.BorderSizePixel = 0
-                revBtn.Font = Enum.Font.GothamBold; revBtn.TextSize = 9; revBtn.TextColor3 = Color3.fromRGB(255, 255, 255); bindTr(revBtn, "Text", "Restore"); revBtn.Parent = row
-                local revC = Instance.new("UICorner"); revC.CornerRadius = UDim.new(0, 4); revC.Parent = revBtn
-                revBtn.Activated:Connect(function()
-                    UI.playSound("toggle_on"); UI.setModuleDisabled(modName, false); refreshDisabledList()
-                end)
+                local item = hiddenRows[modName]
+                if item and item.category ~= cat then
+                    item.root:Destroy()
+                    item = nil
+                end
+                if not item then
+                    local row = Instance.new("Frame"); row.BackgroundColor3 = PALETTE.BgSurface; row.BorderSizePixel = 0; row.Parent = disabledListContainer
+                    local rC = Instance.new("UICorner"); rC.CornerRadius = UDim.new(0, 5); rC.Parent = row
+                    local lbl = Instance.new("TextLabel"); lbl.Size = UDim2.new(1, -72, 1, 0); lbl.Position = UDim2.new(0, 8, 0, 0)
+                    lbl.BackgroundTransparency = 1; lbl.Font = Enum.Font.GothamMedium; lbl.TextSize = 10; lbl.TextColor3 = PALETTE.TextMain
+                    lbl.TextXAlignment = Enum.TextXAlignment.Left; lbl.TextTruncate = Enum.TextTruncate.AtEnd
+                    bindTr(lbl, "Text", function() return "[" .. tr(cat) .. "] " .. tr(modName) end); lbl.Parent = row
+                    local revBtn = Instance.new("TextButton"); revBtn.Size = UDim2.new(0, 60, 0, 20); revBtn.Position = UDim2.new(1, -65, 0.5, -10)
+                    revBtn.BackgroundColor3 = State.currentThemeColor; revBtn.BackgroundTransparency = 0.2; revBtn.BorderSizePixel = 0
+                    revBtn.Font = Enum.Font.GothamBold; revBtn.TextSize = 9; revBtn.TextColor3 = Color3.fromRGB(255, 255, 255); bindTr(revBtn, "Text", "Restore"); revBtn.Parent = row
+                    local revC = Instance.new("UICorner"); revC.CornerRadius = UDim.new(0, 4); revC.Parent = revBtn
+                    revBtn.Activated:Connect(function()
+                        UI.playSound("toggle_on"); UI.setModuleDisabled(modName, false)
+                    end)
+                    item = {root=row, button=revBtn, category=cat}
+                end
+                item.root.LayoutOrder = order
+                item.button.BackgroundColor3 = State.currentThemeColor
+                retained[modName] = item
             end
+            for name, item in pairs(hiddenRows) do
+                if not retained[name] then item.root:Destroy() end
+            end
+            hiddenRows = retained
         end
+        UI.refreshDisabledModulesList = refreshDisabledList
+        refreshDisabledList()
     end
-    UI.refreshDisabledModulesList = refreshDisabledList
-    refreshDisabledList()
     UI.syncPCMobileConfigVisibility()
 
     tutorialBackdrop = Instance.new("TextButton")
@@ -7358,7 +6239,7 @@ UI.InitializeUI = function()
     tutTitle.Size = UDim2.new(1, -140, 1, 0); tutTitle.Position = UDim2.new(0, 10, 0, 0)
     tutTitle.BackgroundTransparency = 1; tutTitle.Font = Enum.Font.GothamBold; tutTitle.TextSize = 11
     tutTitle.TextColor3 = Color3.fromRGB(255, 255, 255); tutTitle.TextXAlignment = Enum.TextXAlignment.Left
-    tutTitle.Text = "WASOR v5.5  •  Quick Guide (Setup)"; tutTitle.ZIndex = 43; tutTitle.Parent = tutHeader
+    tutTitle.Text = "WASOR v5.6  •  Quick Guide (Setup)"; tutTitle.ZIndex = 43; tutTitle.Parent = tutHeader
 
     local tutLang = (VH.I18n and VH.I18n.getLanguage and VH.I18n.getLanguage()) or S.UILanguage or S.TutorialLanguage or "EN"
 
@@ -7708,12 +6589,12 @@ UI.InitializeUI = function()
         {
             PT = {
                 title = "Client Watermark (Marca d'água HUD)",
-                desc = "A <b>Client Watermark</b> exibe <b>WASOR v5.5</b> no canto superior esquerdo da tela.\n• Você pode ativar ou desativar em <b>Settings → HUD Settings → Display Client Watermark</b>.\n• Use o botão abaixo para testar instantaneamente!",
+                desc = "A <b>Client Watermark</b> exibe <b>WASOR v5.6</b> no canto superior esquerdo da tela.\n• Você pode ativar ou desativar em <b>Settings → HUD Settings → Display Client Watermark</b>.\n• Use o botão abaixo para testar instantaneamente!",
                 action = function() return "Alternar Watermark (" .. (S.HUDWatermark and "ON" or "OFF") .. ")" end
             },
             EN = {
                 title = "Client Watermark",
-                desc = "The <b>Client Watermark</b> displays <b>WASOR v5.5</b> on your top-left HUD.\n• Toggle it anytime in <b>Settings → HUD Settings → Display Client Watermark</b>.\n• Use the button below to test it right now!",
+                desc = "The <b>Client Watermark</b> displays <b>WASOR v5.6</b> on your top-left HUD.\n• Toggle it anytime in <b>Settings → HUD Settings → Display Client Watermark</b>.\n• Use the button below to test it right now!",
                 action = function() return "Toggle Watermark (" .. (S.HUDWatermark and "ON" or "OFF") .. ")" end
             },
             onAction = function()
@@ -7762,7 +6643,7 @@ UI.InitializeUI = function()
         end
 
         local chrome = (VH.I18n and VH.I18n.getTutorialChrome and VH.I18n.getTutorialChrome()) or {
-            guide = "WASOR v5.5  •  Quick Guide (Setup)", stepFmt = "STEP %d / %d  •  SETUP & GUIDE",
+            guide = "WASOR v5.6  •  Quick Guide (Setup)", stepFmt = "STEP %d / %d  •  SETUP & GUIDE",
             back = "< Back", next = "Next >", finish = "Finish", skip = "Don't show again", lock = "Confirm Key First"
         }
 
@@ -7935,33 +6816,27 @@ UI.InitializeUI = function()
     end
 
     local function filterModules(query)
-        query = query:lower():match("^%s*(.-)%s*$")
+        query = Lists.query(query)
+        UI.moduleQuery = query
         local total = 0
         for _, wData in pairs(UI.windows) do
-            local hasVisibleModule, changed = false, false
-            for _, child in ipairs(wData.List:GetChildren()) do
-                if child:IsA("Frame") and child.Name:sub(1, 4) == "Mod_" then
-                    local modName = child.Name:sub(5)
-                    local isDisabled = UI.isModuleDisabled(modName)
-                    local isSelectMode = (State.S.ModuleDisableMode == true)
-                    local style = State.S.DisabledModuleStyle or "Greyish"
-                    local hiddenByDisable = (isDisabled and style == "Invisible" and not isSelectMode)
-                    local matches = (query == "") or (modName:lower():find(query, 1, true) ~= nil) or (tr(modName):lower():find(query, 1, true) ~= nil)
-                    local showMod = matches and not hiddenByDisable
-                    if child.Visible ~= showMod then
-                        child.Visible = showMod
-                        changed = true
-                    end
-                    if showMod then hasVisibleModule = true; total = total + 1 end
-                end
-            end
-            wData.Frame.Visible = (activeTab == "Modules") and (query == "" or hasVisibleModule)
+            local count, changed = Lists.filterWindow(wData, query, UI, tr)
+            total += count
+            local visible = activeTab == "Modules" and (query == "" or count > 0)
+            if wData.Frame.Visible ~= visible then wData.Frame.Visible = visible end
             if changed then
                 if wData.List:IsA("ScrollingFrame") then wData.List.CanvasPosition = Vector2.zero end
-                if hasVisibleModule and wData.SyncHeight then wData.SyncHeight(false) end
+                if count > 0 and wData.SyncHeight then wData.SyncHeight(false) end
             end
         end
         showMatches(total)
+    end
+    if VH.I18n and VH.I18n.onLanguageChanged then
+        VH.I18n.onLanguageChanged(function()
+            if UI.refreshSettingsResults then UI.refreshSettingsResults() end
+            if activeTab == "Binds" then refreshBindsFilter() end
+            if activeTab == "Modules" and searchBox and searchBox.Text ~= "" then filterModules(searchBox.Text) end
+        end)
     end
     searchBox:GetPropertyChangedSignal("Text"):Connect(function()
         if searchBox.Text ~= "" and activeTab ~= "Modules" then selectTab("Modules") end
@@ -7969,7 +6844,7 @@ UI.InitializeUI = function()
     end)
 
     local camConn = nil
-    local function hookCameraViewport()
+    local function bindCameraViewport()
         if camConn then
             camConn:Disconnect()
             local index=table.find(State.S.Connections,camConn)
@@ -7986,7 +6861,7 @@ UI.InitializeUI = function()
             table.insert(State.S.Connections, camConn)
         end
     end
-    hookCameraViewport()
+    bindCameraViewport()
     if Services.UserInputService.TouchEnabled then
         for _,prop in ipairs({"OnScreenKeyboardVisible","OnScreenKeyboardSize"}) do
             pcall(function()
@@ -7997,7 +6872,7 @@ UI.InitializeUI = function()
         end
     end
     table.insert(State.S.Connections, Services.Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
-        hookCameraViewport()
+        bindCameraViewport()
         if State.uiRunning then UI.applyUIScale(State.S.UIScale or 1.0) end
     end))
 
@@ -8020,13 +6895,14 @@ UI.InitializeUI = function()
     UI.themeTexts = themeTexts
 
     local function runWelcomeToasts()
-        task.spawn(function()
+        effects.stop("welcome")
+        effects.welcome = task.spawn(function()
             task.wait(1.0)
             local visited = false
             if isfile and readfile then visited = isfile("utility_hub_visited.txt") end
             if not visited then
                 if writefile then pcall(function() writefile("utility_hub_visited.txt", "true") end) end
-                UI.showToast("Welcome to WASOR v5.5!", State.currentThemeColor)
+                UI.showToast("Welcome to WASOR v5.6!", State.currentThemeColor)
                 task.wait(2.0)
                 UI.showToast("Toggle UI with [Right Control]", State.currentThemeColor)
                 task.wait(2.0)
@@ -8057,12 +6933,6 @@ UI.InitializeUI = function()
         modalShield.Parent = screenGui
 
         local cursorConn = nil
-        pcall(function() Services.UserInputService.MouseBehavior = Enum.MouseBehavior.Default end)
-        cursorConn = Services.RunService.RenderStepped:Connect(function()
-            if Services.UserInputService and Services.UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
-                Services.UserInputService.MouseBehavior = Enum.MouseBehavior.Default
-            end
-        end)
 
         local modal = Instance.new("Frame")
         UI.capturePanel(modal)
@@ -8101,7 +6971,7 @@ UI.InitializeUI = function()
         mTitle.Size = UDim2.new(1, -44, 1, 0); mTitle.Position = UDim2.new(0, 34, 0, 0)
         mTitle.BackgroundTransparency = 1; mTitle.Font = Enum.Font.GothamBold; mTitle.TextSize = 12
         mTitle.TextColor3 = Color3.fromRGB(255, 255, 255); mTitle.TextXAlignment = Enum.TextXAlignment.Left
-        bindTr(mTitle, "Text", "WASOR v5.5  •  UI Style & Transparency"); mTitle.ZIndex = 73; mTitle.Parent = mHeader
+        bindTr(mTitle, "Text", "WASOR v5.6  •  UI Style & Transparency"); mTitle.ZIndex = 73; mTitle.Parent = mHeader
 
         local mSub = Instance.new("TextLabel")
         mSub.Size = UDim2.new(1, -32, 0, 26); mSub.Position = UDim2.new(0, 16, 0, 44)
@@ -8302,12 +7172,6 @@ UI.InitializeUI = function()
         mobShield.ZIndex = 69; mobShield.Parent = screenGui
 
         local cursorConn = nil
-        pcall(function() Services.UserInputService.MouseBehavior = Enum.MouseBehavior.Default end)
-        cursorConn = Services.RunService.RenderStepped:Connect(function()
-            if Services.UserInputService and Services.UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
-                Services.UserInputService.MouseBehavior = Enum.MouseBehavior.Default
-            end
-        end)
 
         local mobFrame = Instance.new("Frame")
         UI.capturePanel(mobFrame)
@@ -8352,7 +7216,7 @@ UI.InitializeUI = function()
         mTitle.BackgroundTransparency = 1; mTitle.Font = Enum.Font.GothamBold; mTitle.TextSize = 12
         mTitle.TextColor3 = Color3.fromRGB(255, 255, 255); mTitle.TextXAlignment = Enum.TextXAlignment.Left
         mTitle.TextTruncate = Enum.TextTruncate.AtEnd
-        bindTr(mTitle, "Text", "WASOR v5.5  •  Mobile Compatibility & Setup")
+        bindTr(mTitle, "Text", "WASOR v5.6  •  Mobile Compatibility & Setup")
         mTitle.ZIndex = 73; mTitle.Parent = mHeader
 
         local function closeMobileModal(triggerDone)
@@ -8874,7 +7738,7 @@ UI.InitializeUI = function()
         hLbl.Size = UDim2.new(1, -46, 1, 0); hLbl.Position = UDim2.new(0, 12, 0, 0)
         hLbl.BackgroundTransparency = 1; hLbl.Font = Enum.Font.GothamBold; hLbl.TextSize = 11.5
         hLbl.TextColor3 = Color3.fromRGB(255, 205, 95); hLbl.TextXAlignment = Enum.TextXAlignment.Left; hLbl.TextTruncate = Enum.TextTruncate.AtEnd
-        bindTr(hLbl, "Text", "WASOR v5.5  •  Mobile Mode (PC Warning)"); hLbl.ZIndex = 76; hLbl.Parent = hdr
+        bindTr(hLbl, "Text", "WASOR v5.6  •  Mobile Mode (PC Warning)"); hLbl.ZIndex = 76; hLbl.Parent = hdr
 
         local function closeWarn()
             activePCWarningModal = nil
@@ -8936,7 +7800,8 @@ UI.InitializeUI = function()
     end
 
     local activeChangelogModal = nil
-    UI.openChangelogV55 = function()
+    UI.openChangelogV55 = function() return UI.openChangelog() end
+    UI.openChangelog = function()
         if not screenGui or not screenGui.Parent then return end
         if activeChangelogModal and activeChangelogModal.Parent then
             activeChangelogModal:Destroy(); activeChangelogModal = nil; return
@@ -8949,7 +7814,7 @@ UI.InitializeUI = function()
 
         local win = Instance.new("Frame")
         UI.capturePanel(win)
-        win.Name = "WASOR_Changelog_v55"; win.Size = UDim2.new(0, cw, 0, ch)
+        win.Name = "WASOR_Changelog_v56"; win.Size = UDim2.new(0, cw, 0, ch)
         win.Position = UDim2.new(0, math.max(12, math.floor(virtW / 2 - cw / 2)), 0, math.max(14, math.floor(virtH / 2 - ch / 2)))
         win.BackgroundColor3 = PALETTE.BgPanel; win.BackgroundTransparency = 0.04
         win.BorderSizePixel = 0; win.ClipsDescendants = true; win.ZIndex = 65; win.Parent = screenGui
@@ -8973,7 +7838,7 @@ UI.InitializeUI = function()
 
         local ttl = Instance.new("TextLabel"); ttl.Size = UDim2.new(1, -40, 1, 0); ttl.Position = UDim2.new(0, 12, 0, 0)
         ttl.BackgroundTransparency = 1; ttl.Font = Enum.Font.GothamBold; ttl.TextSize = 11.5; ttl.TextColor3 = Color3.fromRGB(255, 255, 255)
-        ttl.TextXAlignment = Enum.TextXAlignment.Left; bindTr(ttl, "Text", "WASOR v5.5 Changelog"); ttl.ZIndex = 68; ttl.Parent = hdr
+        ttl.TextXAlignment = Enum.TextXAlignment.Left; bindTr(ttl, "Text", "WASOR v5.6 Changelog"); ttl.ZIndex = 68; ttl.Parent = hdr
 
         local cls = Instance.new("TextButton"); cls.Size = UDim2.fromOffset(26, 26); cls.Position = UDim2.new(1, -29, 0.5, -13)
         cls.BackgroundTransparency = 1; cls.Font = Enum.Font.GothamBold; cls.TextSize = 12; cls.TextColor3 = Color3.fromRGB(235, 238, 250)
@@ -8988,13 +7853,17 @@ UI.InitializeUI = function()
         body.BackgroundTransparency = 1; body.Font = Enum.Font.Gotham; body.TextSize = 10.5; body.TextColor3 = Color3.fromRGB(228, 232, 246)
         body.TextXAlignment = Enum.TextXAlignment.Left; body.TextYAlignment = Enum.TextYAlignment.Top; body.TextWrapped = true
         bindTr(body, "Text", function()
-            return (VH.I18n and VH.I18n.getChangelogV55 and VH.I18n.getChangelogV55()) or "WASOR v5.5"
+            return (VH.I18n and VH.I18n.getChangelog and VH.I18n.getChangelog()) or "WASOR v5.6"
         end)
         body.ZIndex = 68; body.Parent = scroller
         makeDraggable(win, hdr)
     end
 
     runMobileSetupStep = function(onDone)
+        if not UI.shouldStartMobileSetup() or (S.DisabledModules and S.DisabledModules["Mobile Floating Binds"]) then
+            if onDone then onDone() end
+            return
+        end
         if S.MobilePromptRememberMode == "remember" then
             if S.DeltaKeyboardRemembered == true and VH.Utils and VH.Utils.loadDeltaKeyboard then
                 task.spawn(VH.Utils.loadDeltaKeyboard)
@@ -9005,11 +7874,7 @@ UI.InitializeUI = function()
             if onDone then onDone() end
             return
         end
-        if isIdentifiedAsMobile() then
-            showMobileSetupPrompt({ onDone = onDone, forceOpen = false })
-        else
-            if onDone then onDone() end
-        end
+        showMobileSetupPrompt({ onDone = onDone, forceOpen = false })
     end
 
     local function runTransparencyStep()
@@ -9020,11 +7885,13 @@ UI.InitializeUI = function()
         end
     end
 
-    local function runEulaStep()
+    local activeEulaModal = nil
+    local function runEulaStep(onAccepted)
         if S.EulaAccepted == true then
-            runTransparencyStep()
+            if onAccepted then onAccepted() end
             return
         end
+        if activeEulaModal and activeEulaModal.Parent then return end
 
         modalBlurCount = modalBlurCount + 1
         UI.updateMenuBlur()
@@ -9047,18 +7914,13 @@ UI.InitializeUI = function()
         eulaShield.Parent = screenGui
 
         local cursorConn = nil
-        pcall(function() Services.UserInputService.MouseBehavior = Enum.MouseBehavior.Default end)
-        cursorConn = Services.RunService.RenderStepped:Connect(function()
-            if Services.UserInputService and Services.UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
-                Services.UserInputService.MouseBehavior = Enum.MouseBehavior.Default
-            end
-        end)
 
         local eulaFrame = Instance.new("Frame")
         UI.capturePanel(eulaFrame)
         eulaFrame.Name = "EulaFrame"; eulaFrame.Size = UDim2.new(0, ew, 0, eh)
         eulaFrame.Position = UDim2.new(0, math.max(12, math.floor(virtW / 2 - ew / 2)), 0, math.max(16, math.floor(virtH / 2 - eh / 2)))
         eulaFrame.BackgroundColor3 = getGalaxyBgColor(); eulaFrame.BorderSizePixel = 0; eulaFrame.ClipsDescendants = true; eulaFrame.ZIndex = 70; eulaFrame.Parent = screenGui
+        activeEulaModal = eulaFrame
         local eulaCorner = Instance.new("UICorner"); eulaCorner.CornerRadius = UDim.new(0, 9); eulaCorner.Parent = eulaFrame
         local eulaStroke = Instance.new("UIStroke"); eulaStroke.Color = Color3.fromRGB(46, 50, 64); eulaStroke.Thickness = 1; eulaStroke.Parent = eulaFrame
         attachCarbonBackground(eulaFrame, 71, 0.22, 0.34, 34)
@@ -9134,6 +7996,7 @@ UI.InitializeUI = function()
 
         local buttonsFrame = Instance.new("Frame"); buttonsFrame.Size = UDim2.new(1, -28, 0, 36); buttonsFrame.Position = UDim2.new(0, 14, 1, -48); buttonsFrame.BackgroundTransparency = 1; buttonsFrame.ZIndex = 72; buttonsFrame.Parent = eulaFrame
         local function closeEulaModal()
+            activeEulaModal = nil
             if cursorConn then cursorConn:Disconnect(); cursorConn = nil end
             if eulaShield and eulaShield.Parent then eulaShield:Destroy() end
             if eulaFrame and eulaFrame.Parent then eulaFrame:Destroy() end
@@ -9151,26 +8014,25 @@ UI.InitializeUI = function()
             S.ChatHideName,S.ChatHideExecutor=hideName(),hideExecutor()
             S.ChatActivityFor=hideGame() and "" or Services.LP.Name
             S.EulaAccepted, S.ChatNameConsent = true, true
-            local tags = UI.moduleButtons["Network User Tags"]
-            if not State.networkPaused and tags then tags.SetActive(true, true) end
             if UI.syncNetworkModuleControls then UI.syncNetworkModuleControls() end
             VH.Config.saveConfig()
             modalBlurCount = math.max(0, modalBlurCount - 1)
             closeEulaModal()
             UI.updateMenuBlur()
-            if VH.runNetworkTagsSync then pcall(VH.runNetworkTagsSync) end
-            runTransparencyStep()
+            if onAccepted then pcall(onAccepted) end
         end)
-        createButton("Decline & Exit", UDim2.new(0.52, 0, 0, 0), Color3.fromRGB(178,48,61), function()
+        createButton("Cancel", UDim2.new(0.52, 0, 0, 0), Color3.fromRGB(178,48,61), function()
             S.EulaAccepted, S.ChatNameConsent, S.EulaPresenceFor = false, false, ""
+            S.NetworkChat, S.NetworkTags = false, false
             VH.Config.saveConfig()
+            if UI.syncNetworkModuleControls then UI.syncNetworkModuleControls() end
             modalBlurCount = math.max(0, modalBlurCount - 1)
             closeEulaModal()
             UI.updateMenuBlur()
-            VH.Cleanup.cleanupAll()
         end)
         makeDraggable(eulaFrame, header)
     end
+    UI.openNetworkTerms = runEulaStep
 
     local function showStartupLanguageSelector(onDone)
         if S.LanguageChosen == true then
@@ -9215,7 +8077,7 @@ UI.InitializeUI = function()
         lTitle.Size = UDim2.new(1, -24, 1, 0); lTitle.Position = UDim2.new(0, 14, 0, 0)
         lTitle.BackgroundTransparency = 1; lTitle.Font = Enum.Font.GothamBold; lTitle.TextSize = 12
         lTitle.TextColor3 = Color3.fromRGB(255, 255, 255); lTitle.TextXAlignment = Enum.TextXAlignment.Left
-        bindTr(lTitle, "Text", "WASOR v5.5  •  Select Language"); lTitle.ZIndex = 73; lTitle.Parent = lHeader
+        bindTr(lTitle, "Text", "WASOR v5.6  •  Select Language"); lTitle.ZIndex = 73; lTitle.Parent = lHeader
 
         local lSub = Instance.new("TextLabel")
         lSub.Size = UDim2.new(1, -28, 0, 24); lSub.Position = UDim2.new(0, 14, 0, 42)
@@ -9245,6 +8107,7 @@ UI.InitializeUI = function()
         local selectedCode = (VH.I18n and VH.I18n.getLanguage and VH.I18n.getLanguage()) or S.UILanguage or "EN"
         local cardMap = {}
         local function syncLangCards()
+            lExpBadge.Visible = (selectedCode ~= "EN")
             for code, item in pairs(cardMap) do
                 local active = (code == selectedCode)
                 item.stroke.Color = active and Color3.fromRGB(46, 204, 113) or Color3.fromRGB(52, 56, 74)
@@ -9325,7 +8188,7 @@ UI.InitializeUI = function()
     UI.startPostLoadSequence = function()
         if UI._startupSequenceStarted then return end
         UI._startupSequenceStarted = true
-        showStartupLanguageSelector(runEulaStep)
+        showStartupLanguageSelector(runTransparencyStep)
     end
 
     UI._isInitializing = false
@@ -9573,15 +8436,37 @@ UI.restoreAfterTeleportFailure = function()
     if UI.refreshAllScrollBars then pcall(UI.refreshAllScrollBars) end
 end
 UI.destroyUI = function()
+    UI.refreshSettingsResults = nil
+    UI.clearDropdownCache()
+    for frame in pairs(registeredClampTargets) do unregisterClampTarget(frame) end
+    effects.clearGalaxy()
+    UI.cancelArrayListWake()
+    effects.stop("welcome")
+    table.clear(effects.sparkSync)
+    for frame, job in pairs(effects.sparkJobs) do
+        effects.sparkJobs[frame] = nil
+        pcall(task.cancel, job)
+    end
+    effects.stop("text")
+    effects.stop("rainbow")
+    rainbowActive = false
+    table.clear(customGalaxyPanels)
+    for url, batch in pairs(loadingAssetWaiters) do
+        loadingAssetWaiters[url] = nil
+        for _, connection in pairs(batch.callbacks) do connection:Disconnect() end
+        table.clear(batch.callbacks)
+        if batch.job and batch.job ~= coroutine.running() then pcall(task.cancel, batch.job) end
+    end
+    table.clear(loadedAssetCache)
     UI._isInitializing = false
     toggleAnimToken = toggleAnimToken + 1
     for _, snd in pairs(soundPool) do
         pcall(function() if snd and snd.Parent then snd:Destroy() end end)
     end
     table.clear(soundPool)
-    for target in pairs(activeTweens) do cancelTween(target) end
+    animation.clear()
     for _, registry in ipairs({themeHeaders,themeTexts,themeFills,themeToggles,themeGradientsList,
-        themeLeftCornerFills,themeRightCornerFills,registeredClampTargets,visibleClampHooked,hudRows,outlineTargets}) do
+        themeLeftCornerFills,themeRightCornerFills,hudRows,fontTargets}) do
         table.clear(registry)
     end
     UI.noticeHistory=nil
@@ -9594,6 +8479,8 @@ UI.destroyUI = function()
     table.clear(transparencyEntries)
     table.clear(carbonBgTargets)
     table.clear(tabPageTargets)
+    pcall(function() if menuBlur and menuBlur.Parent then menuBlur:Destroy() end end)
+    menuBlur = nil
     pcall(function() if screenGui and screenGui.Parent then screenGui:Destroy() end end)
     pcall(function() if _G.WASOR_ScreenGui and _G.WASOR_ScreenGui.Parent then _G.WASOR_ScreenGui:Destroy() end end)
     _G.WASOR_ScreenGui = nil; screenGui = nil; mainUIContainer = nil

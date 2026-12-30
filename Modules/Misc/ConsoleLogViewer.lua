@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local UI, State = VH.UI, VH.State
 local types = Enum.MessageType
 
@@ -27,4 +27,5 @@ UI.registerModule("Misc", "Console Viewer", 720, 50, false, false, nil, function
     option("Show Prints & Info", "info")
     option("Show Warnings", "warn")
     option("Show Errors", "error")
+    VH.Logger.bindPanel(drawer, "console")
 end, true, 396, 470)

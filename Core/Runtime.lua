@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local Services = VH.Services
 local State = VH.State
 local S = State.S
@@ -25,18 +25,10 @@ local TeleportService = Services.TeleportService
 local HttpService = Services.HttpService
 local UserInputService = Services.UserInputService
 local MarketplaceService = Services.MarketplaceService
-local VirtualUser = Services.VirtualUser
 local RunService = Services.RunService
-
-local hudCoords = UI.hudCoords
-local hudServerAge = UI.hudServerAge
-
-local rowHomeFPS = State.rowHomeFPS
-local rowHomePing = State.rowHomePing
 
 local Players = Services.Players
 local LP = Services.LP or Players.LocalPlayer
-local Mouse = Services.Mouse
 local Camera = Services.Camera
 
 local getChar = Utils.getChar
@@ -46,23 +38,19 @@ local notify = Utils.notify
 local updateHUDArrayList = UI.updateHUDArrayList
 
 local saveConfig = VH.Config.saveConfig
-local logMessage = VH.Logger.logMessage
 
 local checkFriendship = Utils.checkFriendship
 local teleportToHRP = Utils.teleportToHRP
 local spectatePlayer = Utils.spectatePlayer
 local teleportToPlace = Utils.teleportToPlace
 
-local rowPing = State.rowPing
-local rowPlayers = State.rowPlayers
-local rowAge = State.rowAge
-
 local specNameRow = State.specNameRow
 local specHpRow = State.specHpRow
 local specTeamRow = State.specTeamRow
 
 local fovCircle = State.fovCircle
-if not fovCircle then
+local function ensureFovCircle()
+    if fovCircle then return fovCircle end
     pcall(function()
         if Drawing and Drawing.new then
             fovCircle = Drawing.new("Circle")
@@ -70,10 +58,10 @@ if not fovCircle then
             fovCircle.Color = Color3.fromRGB(218, 38, 38)
             fovCircle.Filled = false
             fovCircle.Transparency = 1
-            getgenv().VoidFOVCircle = fovCircle
             State.fovCircle = fovCircle
         end
     end)
+    return fovCircle
 end
 
 local bonesR15 = {
@@ -254,14 +242,6 @@ local function checkFriendship(userId)
     return Utils.checkFriendship(userId)
 end
 
-local function connectConsoleLogger()
-    return VH.Logger.connectConsoleLogger()
-end
-
-local function connectChatLogger()
-    return VH.Logger.connectChatLogger()
-end
-
 local function applyThemeColor(col)
     return UI.applyThemeColor(col)
 end
@@ -301,17 +281,18 @@ local espColorMapping = {
     ["Yellow"] = Color3.fromRGB(220, 175, 45), ["Cyan"] = Color3.fromRGB(45, 200, 220), ["White"] = Color3.fromRGB(255, 255, 255)
 }
 -- Never yield inside the render callback. Failed requests retry after a short delay.
-local friendStates = setmetatable({}, {__mode = "k"})
+local friendStates = {}
 local function espFriend(player, now)
-    local entry = friendStates[player]
+    local userId = player.UserId
+    local entry = friendStates[userId]
     if not entry then
         entry = {expires = 0}
-        friendStates[player] = entry
+        friendStates[userId] = entry
     end
     if now >= entry.expires then
         entry.expires = math.huge
         task.defer(function()
-            local ok, result = pcall(function() return Services.LP:IsFriendsWith(player.UserId) end)
+            local ok, result = pcall(function() return Services.LP:IsFriendsWith(userId) end)
             if ok then entry.value = result end
             entry.expires = os.clock() + (ok and 60 or 8)
         end)
@@ -322,10 +303,19 @@ end
 local function updateESPAndAimbot()
     if not State.uiRunning then return end
     Camera = Services.Camera or Workspace.CurrentCamera or Workspace:FindFirstChildOfClass("Camera") or Camera
-    if S.NoFog or S.ClearVision then Lighting.FogStart = 9e9; Lighting.FogEnd = 9e9 end
-    if fovCircle then
-        fovCircle.Visible = S.AimbotActive and S.AimbotShowFOV
-        if fovCircle.Visible and Camera then local vp = Camera.ViewportSize; fovCircle.Position = Vector2.new(vp.X / 2, vp.Y / 2); fovCircle.Radius = S.AimbotFOV end
+    if S.NoFog or S.ClearVision then
+        if Lighting.FogStart ~= 9e9 then Lighting.FogStart = 9e9 end
+        if Lighting.FogEnd ~= 9e9 then Lighting.FogEnd = 9e9 end
+    end
+    local showFov = (S.AimbotActive == true) and (S.AimbotShowFOV == true)
+    if showFov then
+        local circle = ensureFovCircle()
+        if circle then
+            circle.Visible = true
+            if Camera then local vp = Camera.ViewportSize; circle.Position = Vector2.new(vp.X / 2, vp.Y / 2); circle.Radius = S.AimbotFOV end
+        end
+    elseif fovCircle and fovCircle.Visible then
+        fovCircle.Visible = false
     end
 
     local isMobileTouchOnly = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
@@ -860,32 +850,19 @@ local function updateESPAndAimbot()
     end
 end
 pcall(function() RunService:UnbindFromRenderStep("VoidESPUpdate") end)
-RunService:BindToRenderStep("VoidESPUpdate", Enum.RenderPriority.Camera.Value + 1, updateESPAndAimbot)
-
--- Sample rendered frames separately from the simulation heartbeat.
-do
-    local frames, elapsed = 0, 0
-    table.insert(S.Connections, RunService.RenderStepped:Connect(function(dt)
-        if not State.uiRunning then return end
-        frames, elapsed = frames + 1, elapsed + dt
-        if elapsed < 1 then return end
-        local fps = math.floor(frames / elapsed + 0.5)
-        frames, elapsed = 0, 0
-        local ok, seconds = pcall(function() return Players.LocalPlayer:GetNetworkPing() end)
-        local ping = ok and type(seconds) == "number" and seconds > 0 and seconds < math.huge
-            and (tostring(math.floor(seconds * 1000 + 0.5)) .. " ms") or "—"
-        if UI.HUDLabel then UI.HUDLabel.Text = string.format("FPS: %d | PING: %s", fps, (ping:gsub(" ms", "ms"))) end
-        local age = math.floor(workspace.DistributedGameTime)
-        if S.ServerAgeHUD and hudServerAge then
-            hudServerAge.Text = string.format("Server Age: %dh %02dm %02ds", math.floor(age / 3600), math.floor(age / 60) % 60, age % 60)
-        end
-        if rowHomeFPS then rowHomeFPS:SetValue(tostring(fps)) end
-        if rowHomePing then rowHomePing:SetValue(ping) end
-        if rowPing then rowPing:SetValue(ping) end
-        if rowPlayers then rowPlayers:SetValue(string.format("%d / %d", #Players:GetPlayers(), Players.MaxPlayers)) end
-        if rowAge then rowAge:SetValue(string.format("%.2f hours", age / 3600)) end
-    end))
+local renderStepBound = false
+function State.syncRenderStep(active)
+    if active and not renderStepBound then
+        renderStepBound = true
+        RunService:BindToRenderStep("VoidESPUpdate", Enum.RenderPriority.Camera.Value + 1, updateESPAndAimbot)
+    elseif not active and renderStepBound then
+        renderStepBound = false
+        pcall(function() RunService:UnbindFromRenderStep("VoidESPUpdate") end)
+    end
 end
+
+local updateCoordinates = VH.HUDStats.start()
+
 local flingAllTarget, flingAllTime = nil, 0
 local lastFireTouchTime = 0
 
@@ -898,7 +875,7 @@ function State.releaseWallRun()
 end
 Utils.registerCleanup("WallRun", State.releaseWallRun)
 
-State.changedAnchors = setmetatable({}, {__mode = "k"})
+State.changedAnchors = {}
 function State.releaseAnchors()
     for part in pairs(State.changedAnchors) do
         if State.anchorCharacter and part:IsDescendantOf(State.anchorCharacter) then part.Anchored = true end
@@ -908,7 +885,7 @@ function State.releaseAnchors()
 end
 Utils.registerCleanup("AntiAnchor", State.releaseAnchors)
 
-local autoInteractPrompts = setmetatable({}, { __mode = "k" })
+local autoInteractPrompts
 local autoInteractConn = nil
 local autoInteractToken = 0
 local autoInteractActive = false
@@ -920,11 +897,12 @@ local function stopAutoInteractCache()
         pcall(function() autoInteractConn:Disconnect() end)
         autoInteractConn = nil
     end
-    autoInteractPrompts = setmetatable({}, { __mode = "k" })
+    autoInteractPrompts = nil
 end
 
 local function startAutoInteractCache()
     stopAutoInteractCache()
+    autoInteractPrompts = {}
     autoInteractActive = true
     local myToken = autoInteractToken
     if Workspace then
@@ -987,13 +965,16 @@ end
 local lastCameraYaw = nil
 
 local lastSpectateUpdate, lastSpectateTarget = 0, nil
+local hadFlyState = false
 table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
     if not State.uiRunning then return end
-    pcall(function()
-        if Utils and Utils.syncRobloxNametagVisibility then
-            pcall(Utils.syncRobloxNametagVisibility)
-        end
-    end)
+    if S.ESPNames or S.OverheadInfo then
+        pcall(function()
+            if Utils and Utils.syncRobloxNametagVisibility then
+                pcall(Utils.syncRobloxNametagVisibility)
+            end
+        end)
+    end
 
     local myChar = getChar(); local myHRP = getHRP(); local myHum = getHum()
 
@@ -1026,6 +1007,9 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
 
     if S.InstantRespawn and myHum and myHum.Health <= 0 and Utils.requestRespawnOnce then Utils.requestRespawnOnce(myHum) end
 
+    if S.Fly or S.FlyBypass then
+        hadFlyState = true
+    end
     if S.FlyBypass and (S.FlyBypassVersion == "V1") and myHum and myHRP then
         myHum.PlatformStand = true
         pcall(function()
@@ -1063,12 +1047,13 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
         else
             myHRP.CFrame = CFrame.new(myHRP.Position, myHRP.Position + lookVec)
         end
-    elseif not S.FlyBypass and myHRP then
+    elseif hadFlyState and not S.FlyBypass and myHRP then
         if myHRP:FindFirstChild("VoidBypassFly") then myHRP.VoidBypassFly:Destroy() end
         if myHRP:FindFirstChild("VoidBypassBG") then myHRP.VoidBypassBG:Destroy() end
         if not S.Fly then
             if myHRP:FindFirstChild("VoidFlyBV") then myHRP.VoidFlyBV:Destroy() end
             if myHRP:FindFirstChild("VoidFlyBG") then myHRP.VoidFlyBG:Destroy() end
+            hadFlyState = false
         end
     end
 
@@ -1113,11 +1098,11 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
     pcall(function()
         if myHum then
             if not S.DriftActive then
-                local isSprinting = (S.SprintEnabled and State.shiftSprintHeld) or State.mobileSprintHold
+                local isSprinting = S.SprintEnabled and (State.shiftSprintHeld or State.mobileSprintHold)
                 if isSprinting then
                     Utils.updateSprint(myHum)
                 else
-                    Utils.releaseSprint()
+                    if State.sprintApplied then Utils.releaseSprint() end
                     if S.ForceWalkSpeed then myHum.WalkSpeed = S.WalkSpeed end
                 end
             end
@@ -1414,7 +1399,7 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
         end
     end)
 
-    pcall(function() if S.HUDCoords and myHRP then local pos = myHRP.Position; hudCoords.Text = string.format("XYZ: %.1f, %.1f, %.1f", pos.X, pos.Y, pos.Z) end end)
+    updateCoordinates(dt, myHRP)
 
     pcall(function()
         if S.FlingActive and S.FlingTarget and myHRP then
@@ -1461,10 +1446,10 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
     end)
 end))
 
-task.spawn(function()
+local function walkWorker()
     local movelFling = 0.1
     local wasWalkFling = false
-    while State.uiRunning do
+    while State.uiRunning and S.WalkFling do
         RunService.Heartbeat:Wait()
         if S.WalkFling and State.uiRunning then
             local character = LP.Character
@@ -1481,7 +1466,7 @@ task.spawn(function()
             if S.WalkFling and State.uiRunning and character and character.Parent and root and root.Parent and hum and hum.Health > 0 then
                 if not wasWalkFling then
                     wasWalkFling = true
-                    if not State.walkFlingPreviousSpeed and not S.ForceWalkSpeed and not S.TallAnim and not S.SprintEnabled and not S.BHop and not S.DriftActive and hum.WalkSpeed > 0 then
+                    if not State.walkFlingPreviousSpeed and not S.ForceWalkSpeed and not S.TallAnim and not State.sprintApplied and not S.BHop and not S.DriftActive and hum.WalkSpeed > 0 then
                         State.walkFlingPreviousSpeed = hum.WalkSpeed
                     end
                 end
@@ -1489,7 +1474,7 @@ task.spawn(function()
                 local oldGyro = root:FindFirstChild("_wasorWalkFlingGyro")
                 if oldGyro then pcall(function() oldGyro:Destroy() end) end
 
-                if not S.ForceWalkSpeed and not S.TallAnim and not S.DriftActive and not (S.SprintEnabled and State.shiftSprintHeld) then
+                if not S.ForceWalkSpeed and not S.TallAnim and not S.DriftActive and not State.sprintApplied then
                     if S.WalkFlingSpeed and hum.WalkSpeed ~= S.WalkFlingSpeed then
                         hum.WalkSpeed = S.WalkFlingSpeed
                     end
@@ -1547,10 +1532,24 @@ task.spawn(function()
             end
         end
     end
-end)
+end
+
+do
+    local job
+    local function stop()
+        if job and job ~= coroutine.running() then pcall(task.cancel, job) end
+        job = nil
+    end
+    function State.syncWalkWorker()
+        if not S.WalkFling or not State.uiRunning then stop(); return end
+        if not job or coroutine.status(job) == "dead" then job = task.spawn(walkWorker) end
+    end
+    Utils.registerCleanup("WalkWorker", stop)
+    State.syncWalkWorker()
+end
 
 local wasNoclipping = false
-local noclipOrigCanCollide = setmetatable({}, {__mode = "k"})
+local noclipOrigCanCollide = {}
 local function releaseCollisions()
     for part, original in pairs(noclipOrigCanCollide) do
         if part.Parent and not part.CanCollide then part.CanCollide = original end
@@ -1794,7 +1793,7 @@ table.insert(S.Connections, UserInputService.InputBegan:Connect(function(inp, gp
     end
     local activeToggleKey = (S.UIToggleKey and S.UIToggleKey ~= Enum.KeyCode.Unknown) and S.UIToggleKey or Enum.KeyCode.RightControl
     if inp.KeyCode == activeToggleKey then toggleUIVisibility(); return end
-    if S.PanicKey and inp.KeyCode == S.PanicKey then
+    if S.PanicKey and S.PanicKey ~= Enum.KeyCode.Unknown and inp.KeyCode == S.PanicKey and not UserInputService:GetFocusedTextBox() then
         UI:ResetAllToggles()
         State.uiVisible = false
         if UI and UI.animateToggleUI then
@@ -1808,7 +1807,7 @@ table.insert(S.Connections, UserInputService.InputBegan:Connect(function(inp, gp
         notify("PANIC! All modules disabled.", Color3.fromRGB(218, 38, 38))
         return
     end
-    if S.UserIDGrabKey and inp.KeyCode == S.UserIDGrabKey then
+    if not gpe and not UserInputService:GetFocusedTextBox() and S.UserIDGrabKey and S.UserIDGrabKey ~= Enum.KeyCode.Unknown and inp.KeyCode == S.UserIDGrabKey then
         local mouseHit = Mouse.Target; local char = mouseHit and mouseHit.Parent; local p = char and Players:GetPlayerFromCharacter(char)
         if p then if setclipboard then setclipboard(tostring(p.UserId)) end; notify("Copied UserID: " .. p.UserId .. " (" .. p.DisplayName .. ")", Color3.fromRGB(50, 195, 75))
         else notify("No player found under mouse.", Color3.fromRGB(218, 38, 38)) end
@@ -1844,7 +1843,7 @@ table.insert(S.Connections, UserInputService.InputBegan:Connect(function(inp, gp
     end
 
     local handledByKey = false
-    if k ~= Enum.KeyCode.Unknown and k == S.SprintKey then
+    if S.SprintEnabled and k ~= Enum.KeyCode.Unknown and k == S.SprintKey then
         handledByKey = true
         Utils.beginSprintHold(k)
     elseif S.FlyKey and S.FlyKey ~= Enum.KeyCode.Unknown and k == S.FlyKey then
@@ -1914,6 +1913,7 @@ table.insert(S.Connections, UserInputService.InputBegan:Connect(function(inp, gp
                 mod.SetActive(not S.WalkFling)
             else
                 S.WalkFling = not S.WalkFling
+                State.syncWalkWorker()
                 if not S.WalkFling then
                     if Utils.stopWalkFling then
                         pcall(Utils.stopWalkFling)
@@ -2004,7 +2004,9 @@ table.insert(S.Connections, UserInputService.InputBegan:Connect(function(inp, gp
         for modName, bindKeyName in pairs(S.ModuleBinds) do
             if bindKeyName and k.Name == bindKeyName then
                 local btn = UI.moduleButtons and UI.moduleButtons[modName]
-                if btn and btn.SetActive and btn.IsActive then
+                if btn and btn.TriggerBind and not UI.isModuleDisabled(modName) then
+                    btn.TriggerBind()
+                elseif btn and btn.SetActive and btn.IsActive then
                     local newState = not btn.IsActive()
                     btn.SetActive(newState)
                     notify(modName .. " " .. (newState and "ON" or "OFF"), Color3.fromRGB(218, 170, 42))
@@ -2036,6 +2038,8 @@ end
 Utils.registerCleanup("LocalJumpListener", disconnectJump)
 table.insert(S.Connections, LP.CharacterRemoving:Connect(function()
     disconnectJump()
+    State.mobileSprintHold = false
+    if Utils.endSprintHold then Utils.endSprintHold() end
     if Utils.cancelSpectateTeleport then Utils.cancelSpectateTeleport() end
     if State.isFreecam then Utils.disableFreecam() end
     if S.AirWalkPlat then S.AirWalkPlat:Destroy(); S.AirWalkPlat = nil end
@@ -2044,6 +2048,38 @@ table.insert(S.Connections, LP.CharacterRemoving:Connect(function()
     S.LastSafePosition, S.LastAntiVoidTime = nil, nil
     Utils.stopCustomIdle()
 end))
+
+function State.syncJumpListener(char, hum)
+    disconnectJump()
+    if not S.BHop or not State.uiRunning then return end
+    char = char or LP.Character
+    hum = hum or (char and char:FindFirstChildOfClass("Humanoid"))
+    if not hum or char ~= LP.Character then return end
+    bhopJumpConn = hum.Jumping:Connect(function()
+        if not S.BHop or not State.uiRunning or char ~= LP.Character then return end
+        local chosenBoost = bhopWeightedJumpBoosts[math.random(1, #bhopWeightedJumpBoosts)]
+        bhopCurrSpeed = math.min(bhopCurrSpeed + chosenBoost, bhopSpeedCap)
+        hum.WalkSpeed = bhopCurrSpeed
+        bhopSliding = false
+        local curHrp = getHRP()
+        if curHrp and curHrp == bhopRoot then
+            curHrp.CustomPhysicalProperties = bhopOrigProps
+            if not S.BHopAutoStrafe then return end
+            local airAccel = 25
+            local horizVel = curHrp.Velocity * Vector3.new(1, 0, 1)
+            if hum.MoveDirection.Magnitude > 0 then
+                local wishDir = hum.MoveDirection.Unit
+                local projSpeed = horizVel:Dot(wishDir)
+                local addSpeed = airAccel - projSpeed
+                if addSpeed > 0 then
+                    local accelSpeed = math.min(addSpeed, airAccel)
+                    horizVel = horizVel + wishDir * accelSpeed
+                end
+                curHrp.Velocity = Vector3.new(horizVel.X, curHrp.Velocity.Y, horizVel.Z)
+            end
+        end
+    end)
+end
 
 local function onCharSpawn(char)
     local function current()
@@ -2055,7 +2091,7 @@ local function onCharSpawn(char)
     local hrp = char:WaitForChild("HumanoidRootPart", 5)
     if not current() then return end
     if hum then
-        if not S.ForceWalkSpeed and not S.TallAnim and not S.SprintEnabled and not S.BHop and not S.WalkFling and not S.DriftActive then
+        if not S.ForceWalkSpeed and not S.TallAnim and not State.sprintApplied and not S.BHop and not S.WalkFling and not S.DriftActive then
             State.gameDefaultSpeed = hum.WalkSpeed
         end
         if not S.ForceJumpPower and not S.TallAnim then
@@ -2066,35 +2102,15 @@ local function onCharSpawn(char)
         local gDefJumpPower = State.gameDefaultJumpPower or hum.JumpPower or 50
         local gDefUseJumpPower = State.gameDefaultUseJumpPower
         if gDefUseJumpPower == nil then gDefUseJumpPower = hum.UseJumpPower end
-        hum.UseJumpPower = S.ForceJumpPower and true or gDefUseJumpPower
-        hum.WalkSpeed = (S.ForceWalkSpeed and S.WalkSpeed) or gDefSpeed
-        hum.JumpPower = (S.ForceJumpPower and S.JumpPower) or gDefJumpPower
+        if S.ForceJumpPower then
+            hum.UseJumpPower = true
+            hum.JumpPower = S.JumpPower
+        end
+        if S.ForceWalkSpeed then
+            hum.WalkSpeed = S.WalkSpeed
+        end
 
-        disconnectJump()
-        bhopJumpConn = hum.Jumping:Connect(function()
-            if not S.BHop or not State.uiRunning or char ~= LP.Character then return end
-            local chosenBoost = bhopWeightedJumpBoosts[math.random(1, #bhopWeightedJumpBoosts)]
-            bhopCurrSpeed = math.min(bhopCurrSpeed + chosenBoost, bhopSpeedCap)
-            hum.WalkSpeed = bhopCurrSpeed
-            bhopSliding = false
-            local curHrp = getHRP()
-            if curHrp and curHrp == bhopRoot then
-                curHrp.CustomPhysicalProperties = bhopOrigProps
-                if not S.BHopAutoStrafe then return end
-                local airAccel = 25
-                local horizVel = curHrp.Velocity * Vector3.new(1, 0, 1)
-                if hum.MoveDirection.Magnitude > 0 then
-                    local wishDir = hum.MoveDirection.Unit
-                    local projSpeed = horizVel:Dot(wishDir)
-                    local addSpeed = airAccel - projSpeed
-                    if addSpeed > 0 then
-                        local accelSpeed = math.min(addSpeed, airAccel)
-                        horizVel = horizVel + wishDir * accelSpeed
-                    end
-                    curHrp.Velocity = Vector3.new(horizVel.X, curHrp.Velocity.Y, horizVel.Z)
-                end
-            end
-        end)
+        State.syncJumpListener(char, hum)
     end
     if S.Fly then
         task.wait(0.1)
@@ -2118,6 +2134,7 @@ table.insert(S.Connections, LP.CharacterAdded:Connect(onCharSpawn))
 
 local playerHooks = {}
 local function unhookPlayer(p)
+    friendStates[p.UserId] = nil
     local hooks = playerHooks[p]
     if not hooks then return end
     playerHooks[p] = nil
@@ -2125,6 +2142,7 @@ local function unhookPlayer(p)
 end
 Utils.registerCleanup("PlayerCharacterEvents", function()
     for p in pairs(playerHooks) do unhookPlayer(p) end
+    table.clear(friendStates)
 end)
 
 local function hookPlayerCharacter(p)
@@ -2192,7 +2210,6 @@ table.insert(S.Connections, Players.PlayerRemoving:Connect(function(p)
         if VH.Utils and VH.Utils.removeOverhead then
             pcall(VH.Utils.removeOverhead, p)
         end
-        if S.ChatConnections[p] then pcall(function() S.ChatConnections[p]:Disconnect() end); S.ChatConnections[p] = nil end
         if State.playerCards and State.playerCards[p] then
             if State.playerCards[p].HPConn then State.playerCards[p].HPConn:Disconnect() end
             if State.playerCards[p].CharConn then State.playerCards[p].CharConn:Disconnect() end
@@ -2202,17 +2219,26 @@ table.insert(S.Connections, Players.PlayerRemoving:Connect(function(p)
     end)
 end))
 
-table.insert(S.Connections, LP.Idled:Connect(function()
-    if State.uiRunning and S.AntiAFK then pcall(function() VirtualUser:CaptureController(); VirtualUser:ClickButton2(Vector2.new()) end) end
-end))
+do
+    local idle
+    local function stop()
+        if idle then idle:Disconnect(); idle = nil end
+    end
+    function State.syncIdleListener()
+        if not State.uiRunning or not S.AntiAFK then stop(); return end
+        if idle then return end
+        idle = LP.Idled:Connect(function()
+            if State.uiRunning and S.AntiAFK then pcall(function() local vu = Services.VirtualUser; if vu then vu:CaptureController(); vu:ClickButton2(Vector2.new()) end end) end
+        end)
+    end
+    Utils.registerCleanup("IdleListener", stop)
+    State.syncIdleListener()
+end
 
-pcall(connectConsoleLogger)
-pcall(connectChatLogger)
 pcall(function() applyThemeColor(S.ThemeColor or "Purple"); updateHUDArrayList() end)
 
 local toggleKeyName = S.UIToggleKey and S.UIToggleKey.Name or "RCtrl"
-logMessage("System", "WeAreSkidding loaded successfully. Keybind: [" .. toggleKeyName .. "] to toggle UI", Color3.fromRGB(50, 195, 75))
-notify("WeAreSkidding loaded! [" .. toggleKeyName .. "] to toggle UI", Color3.fromRGB(50, 195, 75))
+notify("WASOR v5.6 loaded! [" .. toggleKeyName .. "] to toggle UI", Color3.fromRGB(50, 195, 75))
 print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내리는 것 또한 그중 하나입니다). 그리고 인내심이야말로 우리 삶의 핵심이라는 사실을 기억하십시오.")
 
     local request = (http and http.request) or http_request or (syn and syn.request)
@@ -2362,33 +2388,3 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
     if UI and UI.updateAllModuleVisuals then
         pcall(UI.updateAllModuleVisuals)
     end
-
-    task.spawn(function()
-        task.wait(1.5)
-        local disabledList = {}
-        if S.DisabledModules then
-            for modName, isDisabled in pairs(S.DisabledModules) do
-                if isDisabled then
-                    table.insert(disabledList, tostring(modName))
-                end
-            end
-        end
-        if #disabledList > 0 then
-            table.sort(disabledList)
-            local count = #disabledList
-            local fullNames = table.concat(disabledList, ", ")
-            warn("[WASOR] ⚠️ Warning: " .. count .. " module(s) currently disabled: " .. fullNames)
-
-            local toastMsg
-            if count <= 3 then
-                toastMsg = "⚠️ Disabled: " .. fullNames
-            else
-                toastMsg = "⚠️ " .. count .. " modules disabled: " .. table.concat({disabledList[1], disabledList[2], disabledList[3]}, ", ") .. " (+" .. (count - 3) .. " more)"
-            end
-            if notify then
-                notify(toastMsg, Color3.fromRGB(241, 196, 15))
-            elseif UI and UI.showToast then
-                UI.showToast(toastMsg, Color3.fromRGB(241, 196, 15))
-            end
-        end
-    end)

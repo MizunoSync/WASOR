@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local Services = VH.Services
 local State = VH.State
 local S = State.S
@@ -34,8 +34,102 @@ elseif _G._WallWalkCleanup then
     pcall(_G._WallWalkCleanup)
 end
 
+local CachedModelObjects = nil
+local function getOriginalModelObjects()
+	if CachedModelObjects ~= nil then
+		return CachedModelObjects or nil
+	end
+	local ok, objs = pcall(function()
+		return game:GetObjects("rbxassetid://17267177523")
+	end)
+	if ok and objs and objs[1] then
+		local model = objs[1]
+		local s = model:FindFirstChild("Sphere")
+		local f = model:FindFirstChild("Floor")
+		local v = model:FindFirstChild("VectorForce")
+		local g = model:FindFirstChild("BodyGyro")
+		if s and f and v and g then
+			CachedModelObjects = { Sphere = s, Floor = f, VectorForce = v, BodyGyro = g }
+			return CachedModelObjects
+		end
+	end
+	CachedModelObjects = false
+	return nil
+end
+
+local session
+local function stopCharacter()
+    local current = session
+    if not current then return end
+    session = nil
+    if current.thread and current.thread ~= coroutine.running() then
+        pcall(task.cancel, current.thread)
+    end
+    for _, connection in ipairs(current.connections) do connection:Disconnect() end
+    for _, step in ipairs({"WallWalkGravityStep", "WallWalkControlStep", "WallWalkCameraRenderUpdate"}) do
+        pcall(function() RunService:UnbindFromRenderStep(step) end)
+    end
+    local camera, controls = current.camera, current.controls
+    if current.gravity then pcall(function() current.gravity:Destroy() end) end
+    if controls and controls.activeController then pcall(function() controls.activeController:Enable(false) end) end
+    if camera then
+        if camera.activeCameraController then pcall(function() camera.activeCameraController:Enable(false) end) end
+        if camera.activeTransparencyController then pcall(function() camera.activeTransparencyController:TeardownTransparency() end) end
+        pcall(function() camera:Destroy() end)
+    end
+    for name in pairs(current.actions) do
+        pcall(function() ContextActionService:UnbindAction(name) end)
+    end
+    for i = #current.objects, 1, -1 do
+        pcall(function() current.objects[i]:Destroy() end)
+    end
+    if current.icon then pcall(function() LocalPlayer:GetMouse().Icon = current.icon end) end
+    if current.mouse then pcall(function() UserInputService.MouseBehavior = current.mouse end) end
+    if current.rotation then pcall(function() UserGameSettings.RotationType = current.rotation end) end
+end
+
+local function startCharacter(current)
+    local character = current.character
+    local root = character:WaitForChild("HumanoidRootPart", 10)
+    local humanoid = character:WaitForChild("Humanoid", 10)
+    if not root or not humanoid then error("Character did not finish loading") end
+    local attachment = humanoid.RigType == Enum.HumanoidRigType.R15 and "RootRigAttachment" or "RootAttachment"
+    if not root:WaitForChild(attachment, 10) then error("Missing " .. attachment) end
+    getOriginalModelObjects()
+    if session ~= current or LocalPlayer.Character ~= character or not character.Parent or humanoid.Health <= 0 then return end
+    pcall(function() current.icon = LocalPlayer:GetMouse().Icon end)
+    current.mouse = UserInputService.MouseBehavior
+    current.rotation = UserGameSettings.RotationType
+
+    local function listen(signal, fn)
+        assert(session == current, "Wall Walk stopped")
+        local connection = signal:Connect(function(...)
+            if session == current then return fn(...) end
+        end)
+        if #current.connections >= (current.pruneAt or 128) then
+            local live = {}
+            for _, conn in ipairs(current.connections) do
+                if conn.Connected then table.insert(live, conn) end
+            end
+            current.connections = live
+            current.pruneAt = #live + 128
+        end
+        table.insert(current.connections, connection)
+        return connection
+    end
+    local function own(object)
+        if session ~= current then object:Destroy(); error("Wall Walk stopped") end
+        table.insert(current.objects, object)
+        return object
+    end
+    local function bindAction(name, ...)
+        assert(session == current, "Wall Walk stopped")
+        ContextActionService:BindActionAtPriority(name, ...)
+        current.actions[name] = true
+    end
+
 local function _CameraUI()
-	local PlayerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui")
+	local PlayerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
 
 	local TOAST_OPEN_SIZE = UDim2.new(0, 326, 0, 58)
 	local TOAST_CLOSED_SIZE = UDim2.new(0, 80, 0, 58)
@@ -46,7 +140,7 @@ local function _CameraUI()
 
 	local function create(className)
 		return function(props)
-			local inst = Instance.new(className)
+			local inst = own(Instance.new(className))
 			local parent = props.Parent
 			props.Parent = nil
 			for name, val in pairs(props) do
@@ -66,11 +160,11 @@ local function _CameraUI()
 
 	local function initializeUI()
 		if initialized then return end
-		local old = PlayerGui:FindFirstChild("RbxCameraUI")
+		local old = PlayerGui:FindFirstChild("WASORWallWalkCameraUI")
 		if old then old:Destroy() end
 
 		uiRoot = create("ScreenGui"){
-			Name = "RbxCameraUI",
+			Name = "WASORWallWalkCameraUI",
 			AutoLocalize = false,
 			Enabled = true,
 			DisplayOrder = -1,
@@ -205,16 +299,16 @@ local function _CameraInput()
 	if SharedCameraInput then return SharedCameraInput end
 
 	local MB_TAP_LENGTH = 0.3
-	local rmbDownBindable = Instance.new("BindableEvent")
-	local rmbUpBindable = Instance.new("BindableEvent")
+	local rmbDownBindable = own(Instance.new("BindableEvent"))
+	local rmbUpBindable = own(Instance.new("BindableEvent"))
 
-	UserInputService.InputBegan:Connect(function(input, gpe)
+	listen(UserInputService.InputBegan, function(input, gpe)
 		if not gpe and input.UserInputType == Enum.UserInputType.MouseButton2 then
 			rmbDownBindable:Fire()
 		end
 	end)
 
-	UserInputService.InputEnded:Connect(function(input)
+	listen(UserInputService.InputEnded, function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton2 then
 			rmbUpBindable:Fire()
 		end
@@ -241,12 +335,12 @@ local function _CameraInput()
 		if rmbDownConnection then rmbDownConnection:Disconnect() end
 		if rmbUpConnection then rmbUpConnection:Disconnect() end
 
-		rmbDownConnection = rmbDownBindable.Event:Connect(function()
+		rmbDownConnection = listen(rmbDownBindable.Event, function()
 			holdPan = true
 			lastRmbDown = tick()
 		end)
 
-		rmbUpConnection = rmbUpBindable.Event:Connect(function()
+		rmbUpConnection = listen(rmbUpBindable.Event, function()
 			holdPan = false
 			if tick() - lastRmbDown < MB_TAP_LENGTH and (togglePan or UserInputService:GetMouseDelta().Magnitude < 2) then
 				togglePan = not togglePan
@@ -518,12 +612,12 @@ local function _Popper()
 			projX = ar * projY
 		end
 
-		fovConn = cam:GetPropertyChangedSignal("FieldOfView"):Connect(updateProjection)
-		viewConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(updateProjection)
+		fovConn = listen(cam:GetPropertyChangedSignal("FieldOfView"), updateProjection)
+		viewConn = listen(cam:GetPropertyChangedSignal("ViewportSize"), updateProjection)
 		updateProjection()
 
 		nearPlaneZ = cam.NearPlaneZ
-		nearConn = cam:GetPropertyChangedSignal("NearPlaneZ"):Connect(function()
+		nearConn = listen(cam:GetPropertyChangedSignal("NearPlaneZ"), function()
 			nearPlaneZ = cam.NearPlaneZ
 		end)
 	end
@@ -550,15 +644,15 @@ local function _Popper()
 				charMap[player] = nil
 				refreshIgnoreList()
 			end
-			player.CharacterAdded:Connect(characterAdded)
-			player.CharacterRemoving:Connect(characterRemoving)
+			listen(player.CharacterAdded, characterAdded)
+			listen(player.CharacterRemoving, characterRemoving)
 			if player.Character then
 				characterAdded(player.Character)
 			end
 		end
 
-		Players.PlayerAdded:Connect(playerAdded)
-		Players.PlayerRemoving:Connect(function(player)
+		listen(Players.PlayerAdded, playerAdded)
+		listen(Players.PlayerRemoving, function(player)
 			charMap[player] = nil
 			refreshIgnoreList()
 		end)
@@ -584,12 +678,12 @@ local function _Popper()
 				subjectPart = nil
 			end
 		end
-		subjectConn = cam:GetPropertyChangedSignal("CameraSubject"):Connect(updateSub)
+		subjectConn = listen(cam:GetPropertyChangedSignal("CameraSubject"), updateSub)
 		updateSub()
 	end
 
 	bindSubject(camera)
-	Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+	listen(Workspace:GetPropertyChangedSignal("CurrentCamera"), function()
 		camera = Workspace.CurrentCamera
 		bindCameraSignals(camera)
 		bindSubject(camera)
@@ -770,8 +864,8 @@ local function _ZoomController()
 		cameraMinZoomDistance = LocalPlayer.CameraMinZoomDistance
 		cameraMaxZoomDistance = LocalPlayer.CameraMaxZoomDistance
 	end
-	LocalPlayer:GetPropertyChangedSignal("CameraMinZoomDistance"):Connect(updateBounds)
-	LocalPlayer:GetPropertyChangedSignal("CameraMaxZoomDistance"):Connect(updateBounds)
+	listen(LocalPlayer:GetPropertyChangedSignal("CameraMinZoomDistance"), updateBounds)
+	listen(LocalPlayer:GetPropertyChangedSignal("CameraMaxZoomDistance"), updateBounds)
 
 	local ConstrainedSpring = {}
 	ConstrainedSpring.__index = ConstrainedSpring
@@ -965,22 +1059,22 @@ local function _BaseCamera()
 		if LocalPlayer.Character then
 			self:OnCharacterAdded(LocalPlayer.Character)
 		end
-		LocalPlayer.CharacterAdded:Connect(function(char)
+		listen(LocalPlayer.CharacterAdded, function(char)
 			self:OnCharacterAdded(char)
 		end)
 
-		self.cameraChangedConn = Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+		self.cameraChangedConn = listen(Workspace:GetPropertyChangedSignal("CurrentCamera"), function()
 			self:OnCurrentCameraChanged()
 		end)
 		self:OnCurrentCameraChanged()
 
-		LocalPlayer:GetPropertyChangedSignal("CameraMode"):Connect(function() self:OnPlayerCameraPropertyChange() end)
-		LocalPlayer:GetPropertyChangedSignal("CameraMinZoomDistance"):Connect(function() self:OnPlayerCameraPropertyChange() end)
-		LocalPlayer:GetPropertyChangedSignal("CameraMaxZoomDistance"):Connect(function() self:OnPlayerCameraPropertyChange() end)
-		LocalPlayer:GetPropertyChangedSignal("DevTouchMovementMode"):Connect(function() self:OnDevTouchMovementModeChanged() end)
+		listen(LocalPlayer:GetPropertyChangedSignal("CameraMode"), function() self:OnPlayerCameraPropertyChange() end)
+		listen(LocalPlayer:GetPropertyChangedSignal("CameraMinZoomDistance"), function() self:OnPlayerCameraPropertyChange() end)
+		listen(LocalPlayer:GetPropertyChangedSignal("CameraMaxZoomDistance"), function() self:OnPlayerCameraPropertyChange() end)
+		listen(LocalPlayer:GetPropertyChangedSignal("DevTouchMovementMode"), function() self:OnDevTouchMovementModeChanged() end)
 		self:OnDevTouchMovementModeChanged()
 
-		UserGameSettings:GetPropertyChangedSignal("TouchMovementMode"):Connect(function() self:OnGameSettingsTouchMovementModeChanged() end)
+		listen(UserGameSettings:GetPropertyChangedSignal("TouchMovementMode"), function() self:OnGameSettingsTouchMovementModeChanged() end)
 		self:OnGameSettingsTouchMovementModeChanged()
 
 		UserGameSettings:SetCameraYInvertVisible()
@@ -988,7 +1082,7 @@ local function _BaseCamera()
 
 		self.hasGameLoaded = game:IsLoaded()
 		if not self.hasGameLoaded then
-			self.gameLoadedConn = game.Loaded:Connect(function()
+			self.gameLoadedConn = listen(game.Loaded, function()
 				self.hasGameLoaded = true
 				self.gameLoadedConn:Disconnect()
 				self.gameLoadedConn = nil
@@ -1016,14 +1110,14 @@ local function _BaseCamera()
 		self.resetCameraAngle = false
 		self.humanoidRootPart = nil
 		if UserInputService.TouchEnabled then
-			self.PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+			self.PlayerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
 			for _, child in ipairs(char:GetChildren()) do
 				if child:IsA("Tool") then self.isAToolEquipped = true end
 			end
-			char.ChildAdded:Connect(function(child)
+			listen(char.ChildAdded, function(child)
 				if child:IsA("Tool") then self.isAToolEquipped = true end
 			end)
-			char.ChildRemoved:Connect(function(child)
+			listen(char.ChildRemoved, function(child)
 				if child:IsA("Tool") then self.isAToolEquipped = false end
 			end)
 		end
@@ -1129,7 +1223,7 @@ local function _BaseCamera()
 			local newCamera = Workspace.CurrentCamera
 			if newCamera then
 				self:OnViewportSizeChanged()
-				self.viewportSizeChangedConn = newCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+				self.viewportSizeChangedConn = listen(newCamera:GetPropertyChangedSignal("ViewportSize"), function()
 					self:OnViewportSizeChanged()
 				end)
 			end
@@ -1266,19 +1360,19 @@ local function _BaseCamera()
 	end
 
 	function BaseCamera:ConnectInputEvents()
-		self.pointerActionConn = UserInputService.PointerAction:Connect(function(wheel, pan, pinch, processed)
+		self.pointerActionConn = listen(UserInputService.PointerAction, function(wheel, pan, pinch, processed)
 			self:OnPointerAction(wheel, pan, pinch, processed)
 		end)
-		self.inputBeganConn = UserInputService.InputBegan:Connect(function(input, processed) self:OnInputBegan(input, processed) end)
-		self.inputChangedConn = UserInputService.InputChanged:Connect(function(input, processed) self:OnInputChanged(input, processed) end)
-		self.inputEndedConn = UserInputService.InputEnded:Connect(function(input, processed) self:OnInputEnded(input, processed) end)
-		self.menuOpenedConn = GuiService.MenuOpened:Connect(function() self:ResetInputStates() end)
-		self.gamepadConnectedConn = UserInputService.GamepadDisconnected:Connect(function(gamepadEnum)
+		self.inputBeganConn = listen(UserInputService.InputBegan, function(input, processed) self:OnInputBegan(input, processed) end)
+		self.inputChangedConn = listen(UserInputService.InputChanged, function(input, processed) self:OnInputChanged(input, processed) end)
+		self.inputEndedConn = listen(UserInputService.InputEnded, function(input, processed) self:OnInputEnded(input, processed) end)
+		self.menuOpenedConn = listen(GuiService.MenuOpened, function() self:ResetInputStates() end)
+		self.gamepadConnectedConn = listen(UserInputService.GamepadDisconnected, function(gamepadEnum)
 			if self.activeGamepad ~= gamepadEnum then return end
 			self.activeGamepad = nil
 			self:AssignActivateGamepad()
 		end)
-		self.gamepadDisconnectedConn = UserInputService.GamepadConnected:Connect(function()
+		self.gamepadDisconnectedConn = listen(UserInputService.GamepadConnected, function()
 			if self.activeGamepad == nil then
 				self:AssignActivateGamepad()
 			end
@@ -1448,17 +1542,17 @@ local function _BaseCamera()
 
 	function BaseCamera:BindAction(actionName, actionFunc, createTouchButton, ...)
 		table.insert(self.boundContextActions, actionName)
-		ContextActionService:BindActionAtPriority(actionName, actionFunc, createTouchButton, CAMERA_ACTION_PRIORITY, ...)
+		bindAction(actionName, actionFunc, createTouchButton, CAMERA_ACTION_PRIORITY, ...)
 	end
 
 	function BaseCamera:BindGamepadInputActions()
-		self:BindAction("BaseCameraGamepadPan", function(n, s, i) return self:GetGamepadPan(n, s, i) end, false, Enum.KeyCode.Thumbstick2)
-		self:BindAction("BaseCameraGamepadZoom", function(n, s, i) return self:DoGamepadZoom(n, s, i) end, false, Enum.KeyCode.DPadLeft, Enum.KeyCode.DPadRight, Enum.KeyCode.ButtonR3)
+		self:BindAction("WallWalkBaseCameraGamepadPan", function(n, s, i) return self:GetGamepadPan(n, s, i) end, false, Enum.KeyCode.Thumbstick2)
+		self:BindAction("WallWalkBaseCameraGamepadZoom", function(n, s, i) return self:DoGamepadZoom(n, s, i) end, false, Enum.KeyCode.DPadLeft, Enum.KeyCode.DPadRight, Enum.KeyCode.ButtonR3)
 	end
 
 	function BaseCamera:BindKeyboardInputActions()
-		self:BindAction("BaseCameraKeyboardPanArrowKeys", function(n, s, i) return self:DoKeyboardPanTurn(n, s, i) end, false, Enum.KeyCode.Left, Enum.KeyCode.Right)
-		self:BindAction("BaseCameraKeyboardZoom", function(n, s, i) return self:DoKeyboardZoom(n, s, i) end, false, Enum.KeyCode.I, Enum.KeyCode.O)
+		self:BindAction("WallWalkBaseCameraKeyboardPanArrowKeys", function(n, s, i) return self:DoKeyboardPanTurn(n, s, i) end, false, Enum.KeyCode.Left, Enum.KeyCode.Right)
+		self:BindAction("WallWalkBaseCameraKeyboardZoom", function(n, s, i) return self:DoKeyboardZoom(n, s, i) end, false, Enum.KeyCode.I, Enum.KeyCode.O)
 	end
 
 	local function isInDynamicThumbstickArea(input)
@@ -2012,13 +2106,13 @@ local function _TransparencyController()
 
 	function TransparencyController:SetupTransparency(character)
 		self:TeardownTransparency()
-		self.descendantAddedConn = character.DescendantAdded:Connect(function(object)
+		self.descendantAddedConn = listen(character.DescendantAdded, function(object)
 			if self:IsValidPartToModify(object) then
 				self.cachedParts[object] = true
 				self.transparencyDirty = true
 			end
 		end)
-		self.descendantRemovingConn = character.DescendantRemoving:Connect(function(object)
+		self.descendantRemovingConn = listen(character.DescendantRemoving, function(object)
 			if self.cachedParts[object] then
 				self.cachedParts[object] = nil
 				if object and object.Parent then
@@ -2095,7 +2189,7 @@ local function _MouseLockController()
 
 	function MouseLockController.new()
 		local self = setmetatable({}, MouseLockController)
-		self.mouseLockToggledEvent = Instance.new("BindableEvent")
+		self.mouseLockToggledEvent = own(Instance.new("BindableEvent"))
 		return self
 	end
 
@@ -2226,7 +2320,7 @@ local function _CameraModule()
 	local instantiatedOcclusionModules = {}
 
 	do
-		local PlayerScripts = LocalPlayer:WaitForChild("PlayerScripts")
+		local PlayerScripts = LocalPlayer:FindFirstChild("PlayerScripts")
 		pcall(function()
 			PlayerScripts:RegisterTouchCameraMovementMode(Enum.TouchCameraMovementMode.Default)
 			PlayerScripts:RegisterTouchCameraMovementMode(Enum.TouchCameraMovementMode.Follow)
@@ -2261,14 +2355,14 @@ local function _CameraModule()
 			self.activeMouseLockController = MouseLockController.new()
 			local toggleEvent = self.activeMouseLockController:GetBindableToggleEvent()
 			if toggleEvent then
-				toggleEvent:Connect(function()
+				listen(toggleEvent, function()
 					self:OnMouseLockToggled()
 				end)
 			end
 		end
 
 		self.lastInputType = UserInputService:GetLastInputType()
-		UserInputService.LastInputTypeChanged:Connect(function(newType)
+		listen(UserInputService.LastInputTypeChanged, function(newType)
 			self.lastInputType = newType
 		end)
 
@@ -2292,17 +2386,17 @@ local function _CameraModule()
 		end
 
 		for _, prop in ipairs({"CameraMinZoomDistance", "CameraMaxZoomDistance", "CameraMode", "DevComputerCameraMode", "DevTouchCameraMode"}) do
-			LocalPlayer:GetPropertyChangedSignal(prop):Connect(function()
+			listen(LocalPlayer:GetPropertyChangedSignal(prop), function()
 				self:OnLocalPlayerCameraPropertyChanged(prop)
 			end)
 		end
 
-		UserGameSettings:GetPropertyChangedSignal("ComputerCameraMovementMode"):Connect(function()
+		listen(UserGameSettings:GetPropertyChangedSignal("ComputerCameraMovementMode"), function()
 			local mode = self:GetCameraMovementModeFromSettings()
 			self:ActivateCameraController(CameraUtils.ConvertCameraModeEnumToStandard(mode))
 		end)
 
-		Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+		listen(Workspace:GetPropertyChangedSignal("CurrentCamera"), function()
 			self:OnCurrentCameraChanged()
 		end)
 
@@ -2460,10 +2554,10 @@ local function _CameraModule()
 		if self.cameraSubjectChangedConn then self.cameraSubjectChangedConn:Disconnect() end
 		if self.cameraTypeChangedConn then self.cameraTypeChangedConn:Disconnect() end
 
-		self.cameraSubjectChangedConn = currentCamera:GetPropertyChangedSignal("CameraSubject"):Connect(function()
+		self.cameraSubjectChangedConn = listen(currentCamera:GetPropertyChangedSignal("CameraSubject"), function()
 			self:OnCameraSubjectChanged()
 		end)
-		self.cameraTypeChangedConn = currentCamera:GetPropertyChangedSignal("CameraType"):Connect(function()
+		self.cameraTypeChangedConn = listen(currentCamera:GetPropertyChangedSignal("CameraType"), function()
 			self:OnCameraTypeChanged(currentCamera.CameraType)
 		end)
 
@@ -2661,31 +2755,31 @@ local function _Keyboard()
 		self:UpdateJump()
 
 		if enable then
-			ContextActionService:BindActionAtPriority("WallWalkMoveForward", function(_, state)
+			bindAction("WallWalkMoveForward", function(_, state)
 				self.forwardValue = (state == Enum.UserInputState.Begin) and -1 or 0
 				self:UpdateMovement(state)
 				return Enum.ContextActionResult.Pass
 			end, false, self.CONTROL_ACTION_PRIORITY, Enum.PlayerActions.CharacterForward)
 
-			ContextActionService:BindActionAtPriority("WallWalkMoveBackward", function(_, state)
+			bindAction("WallWalkMoveBackward", function(_, state)
 				self.backwardValue = (state == Enum.UserInputState.Begin) and 1 or 0
 				self:UpdateMovement(state)
 				return Enum.ContextActionResult.Pass
 			end, false, self.CONTROL_ACTION_PRIORITY, Enum.PlayerActions.CharacterBackward)
 
-			ContextActionService:BindActionAtPriority("WallWalkMoveLeft", function(_, state)
+			bindAction("WallWalkMoveLeft", function(_, state)
 				self.leftValue = (state == Enum.UserInputState.Begin) and -1 or 0
 				self:UpdateMovement(state)
 				return Enum.ContextActionResult.Pass
 			end, false, self.CONTROL_ACTION_PRIORITY, Enum.PlayerActions.CharacterLeft)
 
-			ContextActionService:BindActionAtPriority("WallWalkMoveRight", function(_, state)
+			bindAction("WallWalkMoveRight", function(_, state)
 				self.rightValue = (state == Enum.UserInputState.Begin) and 1 or 0
 				self:UpdateMovement(state)
 				return Enum.ContextActionResult.Pass
 			end, false, self.CONTROL_ACTION_PRIORITY, Enum.PlayerActions.CharacterRight)
 
-			ContextActionService:BindActionAtPriority("WallWalkJump", function(_, state)
+			bindAction("WallWalkJump", function(_, state)
 				self.jumpRequested = self.jumpEnabled and (state == Enum.UserInputState.Begin)
 				self:UpdateJump()
 				return Enum.ContextActionResult.Pass
@@ -2697,12 +2791,12 @@ local function _Keyboard()
 				self.jumpRequested = false
 				self:UpdateJump()
 			end
-			self.textFocusReleasedConn = UserInputService.TextBoxFocusReleased:Connect(resetKeys)
-			self.textFocusGainedConn = UserInputService.TextBoxFocused:Connect(function()
+			self.textFocusReleasedConn = listen(UserInputService.TextBoxFocusReleased, resetKeys)
+			self.textFocusGainedConn = listen(UserInputService.TextBoxFocused, function()
 				self.jumpRequested = false
 				self:UpdateJump()
 			end)
-			self.windowFocusConn = UserInputService.WindowFocused:Connect(resetKeys)
+			self.windowFocusConn = listen(UserInputService.WindowFocused, resetKeys)
 		else
 			ContextActionService:UnbindAction("WallWalkMoveForward")
 			ContextActionService:UnbindAction("WallWalkMoveBackward")
@@ -2752,12 +2846,12 @@ local function _Gamepad()
 			self.activeGamepad = self:GetHighestPriorityGamepad()
 			if self.activeGamepad == NONE then return false end
 
-			ContextActionService:BindActionAtPriority("WallWalkGamepadJump", function(_, state)
+			bindAction("WallWalkGamepadJump", function(_, state)
 				self.isJumping = (state == Enum.UserInputState.Begin)
 				return Enum.ContextActionResult.Sink
 			end, false, self.CONTROL_ACTION_PRIORITY, Enum.KeyCode.ButtonA)
 
-			ContextActionService:BindActionAtPriority("WallWalkGamepadMove", function(_, state, input)
+			bindAction("WallWalkGamepadMove", function(_, state, input)
 				if state == Enum.UserInputState.Cancel then
 					self.moveVector = Vector3.zero
 					return Enum.ContextActionResult.Sink
@@ -2799,12 +2893,7 @@ local function _ControlModule()
 		self.moveFunction = LocalPlayer.Move
 		self.humanoid = nil
 
-		local function onChar(char)
-			self.humanoid = char:WaitForChild("Humanoid")
-		end
-		if LocalPlayer.Character then task.spawn(onChar, LocalPlayer.Character) end
-		LocalPlayer.CharacterAdded:Connect(onChar)
-		LocalPlayer.CharacterRemoving:Connect(function() self.humanoid = nil end)
+		self.humanoid = humanoid
 
 		local function updateInputType(inputType)
 			local target = Keyboard
@@ -2822,7 +2911,7 @@ local function _ControlModule()
 		end
 
 		updateInputType(UserInputService:GetLastInputType())
-		UserInputService.LastInputTypeChanged:Connect(updateInputType)
+		listen(UserInputService.LastInputTypeChanged, updateInputType)
 
 		self.controlBound = false
 		function self:BindControl()
@@ -2913,7 +3002,7 @@ local function _CreateSoundsSystem()
 			end
 		end
 	end)
-	local SetState = Instance.new("BindableEvent")
+	local SetState = own(Instance.new("BindableEvent"))
 	return SetState
 end
 
@@ -2929,7 +3018,7 @@ function StateTracker.new(humanoid, soundState)
 	self.Jumped = false
 	self.JumpTick = tick()
 	self.SoundState = soundState
-	self._ChangedEvent = Instance.new("BindableEvent")
+	self._ChangedEvent = own(Instance.new("BindableEvent"))
 	self.Changed = self._ChangedEvent.Event
 	return self
 end
@@ -3010,10 +3099,10 @@ function AnimationHandler.new(character, humanoid)
 	}
 
 	for name, id in pairs(animIds) do
-		local anim = Instance.new("Animation")
+		local anim = own(Instance.new("Animation"))
 		anim.AnimationId = id
 		local ok, track = pcall(function()
-			return self.Animator:LoadAnimation(anim)
+			return own(self.Animator:LoadAnimation(anim))
 		end)
 		if ok and track then
 			track.Priority = Enum.AnimationPriority.Movement
@@ -3049,6 +3138,10 @@ function AnimationHandler:SetEnabled(enabled)
 
 	if enabled then
 		if animateScript and animateScript:IsA("LocalScript") then
+			if self.animate ~= animateScript then
+				self.animate = animateScript
+				self.wasDisabled = animateScript.Disabled
+			end
 			animateScript.Disabled = true
 		end
 		for _, playingTrack in ipairs(self.Animator:GetPlayingAnimationTracks()) do
@@ -3066,8 +3159,8 @@ function AnimationHandler:SetEnabled(enabled)
 				track:Stop(0.1)
 			end
 		end
-		if animateScript and animateScript:IsA("LocalScript") then
-			animateScript.Disabled = false
+		if animateScript and self.animate == animateScript then
+			animateScript.Disabled = self.wasDisabled
 		end
 	end
 end
@@ -3097,66 +3190,43 @@ function AnimationHandler:Destroy()
 	self.Tracks = {}
 end
 
-local CachedModelObjects = nil
-local function getOriginalModelObjects()
-	if CachedModelObjects ~= nil then
-		return CachedModelObjects or nil
-	end
-	local ok, objs = pcall(function()
-		return game:GetObjects("rbxassetid://17267177523")
-	end)
-	if ok and objs and objs[1] then
-		local model = objs[1]
-		local s = model:FindFirstChild("Sphere")
-		local f = model:FindFirstChild("Floor")
-		local v = model:FindFirstChild("VectorForce")
-		local g = model:FindFirstChild("BodyGyro")
-		if s and f and v and g then
-			CachedModelObjects = { Sphere = s, Floor = f, VectorForce = v, BodyGyro = g }
-			return CachedModelObjects
-		end
-	end
-	CachedModelObjects = false
-	return nil
-end
-
 local function initPhysicsObjects(character, hrp, humanoid)
 	local isR15 = (humanoid.RigType == Enum.HumanoidRigType.R15)
 	local height = isR15 and (humanoid.HipHeight + 0.05) or 2
-	local rootAttachment = isR15 and hrp:WaitForChild("RootRigAttachment") or hrp:WaitForChild("RootAttachment")
+	local rootAttachment = hrp:FindFirstChild(attachment)
 
 	local orig = getOriginalModelObjects()
 	if orig then
-		local sphere = orig.Sphere:Clone()
+		local sphere = own(orig.Sphere:Clone())
 		sphere.Parent = character
 
-		local floor = orig.Floor:Clone()
+		local floor = own(orig.Floor:Clone())
 		floor.Parent = character
 
-		local weld = Instance.new("Weld")
+		local weld = own(Instance.new("Weld"))
 		weld.C0 = CFrame.new(0, -height, 0.1)
 		weld.Part0 = hrp
 		weld.Part1 = sphere
 		weld.Parent = sphere
 
-		local weld2 = Instance.new("Weld")
+		local weld2 = own(Instance.new("Weld"))
 		weld2.C0 = CFrame.new(0, -(height + 1.5), 0)
 		weld2.Part0 = hrp
 		weld2.Part1 = floor
 		weld2.Parent = floor
 
-		local gyro = orig.BodyGyro:Clone()
+		local gyro = own(orig.BodyGyro:Clone())
 		gyro.CFrame = hrp.CFrame
 		gyro.Parent = hrp
 
-		local vForce = orig.VectorForce:Clone()
+		local vForce = own(orig.VectorForce:Clone())
 		vForce.Attachment0 = rootAttachment
 		vForce.Parent = hrp
 
 		return sphere, gyro, vForce, floor
 	end
 
-	local sphere = Instance.new("Part")
+	local sphere = own(Instance.new("Part"))
 	sphere.Name = "Sphere"
 	sphere.Shape = Enum.PartType.Ball
 	sphere.Size = Vector3.new(2, 2, 2)
@@ -3166,13 +3236,13 @@ local function initPhysicsObjects(character, hrp, humanoid)
 	sphere.CustomPhysicalProperties = PhysicalProperties.new(0.01, 0, 0, 100, 100)
 	sphere.Parent = character
 
-	local weld = Instance.new("Weld")
+	local weld = own(Instance.new("Weld"))
 	weld.C0 = CFrame.new(0, -height, 0.1)
 	weld.Part0 = hrp
 	weld.Part1 = sphere
 	weld.Parent = sphere
 
-	local floor = Instance.new("Part")
+	local floor = own(Instance.new("Part"))
 	floor.Name = "Floor"
 	floor.Size = Vector3.new(1.5, 1, 1.5)
 	floor.Transparency = 1
@@ -3180,20 +3250,20 @@ local function initPhysicsObjects(character, hrp, humanoid)
 	floor.Massless = true
 	floor.Parent = character
 
-	local weld2 = Instance.new("Weld")
+	local weld2 = own(Instance.new("Weld"))
 	weld2.C0 = CFrame.new(0, -(height + 1.5), 0)
 	weld2.Part0 = hrp
 	weld2.Part1 = floor
 	weld2.Parent = floor
 
-	local gyro = Instance.new("BodyGyro")
+	local gyro = own(Instance.new("BodyGyro"))
 	gyro.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
 	gyro.P = 25000
 	gyro.D = 1000
 	gyro.CFrame = hrp.CFrame
 	gyro.Parent = hrp
 
-	local vForce = Instance.new("VectorForce")
+	local vForce = own(Instance.new("VectorForce"))
 	vForce.Attachment0 = rootAttachment
 	vForce.RelativeTo = Enum.ActuatorRelativeTo.World
 	vForce.ApplyAtCenterOfMass = true
@@ -3203,10 +3273,8 @@ local function initPhysicsObjects(character, hrp, humanoid)
 	return sphere, gyro, vForce, floor
 end
 
-local ExecutedPlayerModule = {
-	cameras = _CameraModule(),
-	controls = _ControlModule(),
-}
+current.camera = _CameraModule()
+current.controls = _ControlModule()
 local ExecutedSounds = _CreateSoundsSystem()
 
 local GravityController = {}
@@ -3256,13 +3324,16 @@ end
 
 function GravityController.new(player, initialEnabled)
 	local self = setmetatable({}, GravityController)
-	self.Controls = ExecutedPlayerModule.controls
-	self.Camera = ExecutedPlayerModule.cameras
+	self.Controls = current.controls
+	self.Camera = current.camera
 
 	self.Player = player
-	self.Character = player.Character
-	self.Humanoid = self.Character:WaitForChild("Humanoid")
-	self.HRP = self.Character:WaitForChild("HumanoidRootPart")
+	self.Character = character
+	self.Humanoid = humanoid
+	self.HRP = root
+	self.oldAutoRotate = humanoid.AutoRotate
+	self.oldPlatformStand = humanoid.PlatformStand
+	current.gravity = self
 
 	self.Enabled = false
 	self.Destroyed = false
@@ -3272,13 +3343,13 @@ function GravityController.new(player, initialEnabled)
 
 	self.AnimationHandler = AnimationHandler.new(self.Character, self.Humanoid)
 	self.StateTracker = StateTracker.new(self.Humanoid, ExecutedSounds)
-	self.StateTracker.Changed:Connect(function(name, speed)
+	listen(self.StateTracker.Changed, function(name, speed)
 		self.AnimationHandler:Run(name, speed)
 	end)
 
 	local collider, gyro, vForce, floor = initPhysicsObjects(self.Character, self.HRP, self.Humanoid)
-	floor.Touched:Connect(function() end)
-	collider.Touched:Connect(function() end)
+	listen(floor.Touched, function() end)
+	listen(collider.Touched, function() end)
 
 	self.Collider = collider
 	self.Gyro = gyro
@@ -3287,7 +3358,7 @@ function GravityController.new(player, initialEnabled)
 	self.Floor = floor
 
 	self.CharacterMass = getMass(self.Character:GetDescendants())
-	self.AncestryCon = self.Character.AncestryChanged:Connect(function()
+	self.AncestryCon = listen(self.Character.AncestryChanged, function()
 		if self.Character and self.Character.Parent then
 			self.CharacterMass = getMass(self.Character:GetDescendants())
 		end
@@ -3300,23 +3371,23 @@ function GravityController.new(player, initialEnabled)
 		return self.GravityUp
 	end
 
-	self.JumpCon = RunService.RenderStepped:Connect(function()
+	self.JumpCon = listen(RunService.RenderStepped, function()
 		if self.Enabled and self.Controls:IsJumping() then
 			self:OnJumpRequest()
 		end
 	end)
 
-	self.DeathCon = self.Humanoid.Died:Connect(function()
-		self:Destroy()
+	self.DeathCon = listen(self.Humanoid.Died, function()
+		stopCharacter()
 	end)
 
-	self.SeatCon = self.Humanoid.Seated:Connect(function(active)
+	self.SeatCon = listen(self.Humanoid.Seated, function(active)
 		if active and self.Enabled then
 			self:SetEnabled(false)
 		end
 	end)
 
-	self.HeartCon = RunService.Heartbeat:Connect(function(dt)
+	self.HeartCon = listen(RunService.Heartbeat, function(dt)
 		if self.Enabled then
 			self:OnHeartbeatStep(dt)
 		end
@@ -3371,8 +3442,8 @@ function GravityController:SetEnabled(state)
 		end
 
 		self.AnimationHandler:SetEnabled(false)
-		self.Humanoid.PlatformStand = false
-		self.Humanoid.AutoRotate = true
+		self.Humanoid.PlatformStand = self.oldPlatformStand
+		self.Humanoid.AutoRotate = self.oldAutoRotate
 
 		if self.HRP and self.HRP.Parent and (self.GravityUp - UNIT_Y).Magnitude > 0.05 then
 			local look = self.HRP.CFrame.LookVector
@@ -3404,8 +3475,8 @@ end
 
 function GravityController:Destroy()
 	if self.Destroyed then return end
+	pcall(function() self:SetEnabled(false) end)
 	self.Destroyed = true
-	self:SetEnabled(false)
 
 	if self.JumpCon then self.JumpCon:Disconnect(); self.JumpCon = nil end
 	if self.DeathCon then self.DeathCon:Disconnect(); self.DeathCon = nil end
@@ -3423,8 +3494,8 @@ function GravityController:Destroy()
 	if self.AnimationHandler then pcall(function() self.AnimationHandler:Destroy() end); self.AnimationHandler = nil end
 
 	if self.Humanoid and self.Humanoid.Parent then
-		self.Humanoid.PlatformStand = false
-		self.Humanoid.AutoRotate = true
+		self.Humanoid.PlatformStand = self.oldPlatformStand
+		self.Humanoid.AutoRotate = self.oldAutoRotate
 		if self.Humanoid.Health > 0 then
 			self.Humanoid:ChangeState(Enum.HumanoidStateType.Running)
 		end
@@ -3673,46 +3744,18 @@ function GravityController:OnGravityStep(dt)
 	self.Gyro.CFrame = charRotation
 end
 
-local wallWalkEnabled = false
+    if session ~= current then return end
+    current.controls:SetWallWalkActive(true)
+    GravityController.new(LocalPlayer, true)
+end
+
+local wallWalkEnabled, disposed = false, false
+local added, removing, screenGui, toggleButton, stroke
 S.WallWalk = false
-local activeController = nil
-
-local PlayerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui")
-local oldGui = PlayerGui:FindFirstChild("WallWalkToggleUI")
-if oldGui then oldGui:Destroy() end
-
-local screenGui = Instance.new("ScreenGui")
-screenGui.Name = "WallWalkToggleUI"
-screenGui.ResetOnSpawn = false
-screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-screenGui.Enabled = (S.WallWalkShowButton == true)
-screenGui.Parent = PlayerGui
-
-local toggleButton = Instance.new("TextButton")
-toggleButton.Name = "ToggleButton"
-toggleButton.AnchorPoint = Vector2.new(1, 0)
-toggleButton.Position = UDim2.new(1, -16, 0, 12)
-toggleButton.Size = UDim2.new(0, 165, 0, 36)
-toggleButton.BackgroundColor3 = Color3.fromRGB(22, 24, 34)
-toggleButton.BackgroundTransparency = 0.15
-toggleButton.BorderSizePixel = 0
-toggleButton.AutoButtonColor = false
-toggleButton.Font = Enum.Font.GothamSemibold
-toggleButton.TextSize = 13
-toggleButton.TextColor3 = Color3.fromRGB(235, 238, 250)
-toggleButton.Parent = screenGui
-
-local corner = Instance.new("UICorner")
-corner.CornerRadius = UDim.new(0, 8)
-corner.Parent = toggleButton
-
-local stroke = Instance.new("UIStroke")
-stroke.Thickness = 1.5
-stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-stroke.Parent = toggleButton
 
 local function updateUI()
-    local keyName = (S.WallWalkKey and S.WallWalkKey ~= Enum.KeyCode.Unknown) and S.WallWalkKey.Name or "V"
+    if not screenGui then return end
+    local keyName = (S.WallWalkKey and S.WallWalkKey ~= Enum.KeyCode.Unknown) and S.WallWalkKey.Name or "Unbound"
     if wallWalkEnabled then
         toggleButton.Text = "Wall Walk: ON  [" .. keyName .. "]"
         TweenService:Create(stroke, TweenInfo.new(0.2), { Color = Color3.fromRGB(247, 118, 172) }):Play()
@@ -3724,43 +3767,44 @@ local function updateUI()
     end
 end
 
+local setWallWalkEnabled
 local function attachToCharacter(character)
-    if activeController then
-        activeController:Destroy()
-        activeController = nil
-    end
-    if not wallWalkEnabled then return end
-    character:WaitForChild("HumanoidRootPart", 10)
-    character:WaitForChild("Humanoid", 10)
-    if not character.Parent then return end
-    activeController = GravityController.new(LocalPlayer, true)
+    if disposed or not wallWalkEnabled or LocalPlayer.Character ~= character then return end
+    if session and session.character == character then return end
+    stopCharacter()
+    local current = {character = character, connections = {}, actions = {}, objects = {}}
+    session = current
+    current.thread = coroutine.create(function()
+        local ok, err = pcall(startCharacter, current)
+        current.thread = nil
+        if not ok and session == current then
+            setWallWalkEnabled(false)
+            local button = UI.moduleButtons and UI.moduleButtons["Wall Walk"]
+            if button and button.SyncActive then button.SyncActive(false) end
+            warn("[Wall Walk] " .. tostring(err))
+            Utils.notify("Wall Walk could not start. Try again after spawning.", Color3.fromRGB(235, 105, 105))
+        end
+    end)
+    task.spawn(current.thread)
 end
 
-local function setWallWalkEnabled(state)
-    wallWalkEnabled = (state == true)
-    S.WallWalk = wallWalkEnabled
-    updateUI()
-    if ExecutedPlayerModule and ExecutedPlayerModule.cameras and ExecutedPlayerModule.cameras.SetWallWalkActive then
-        ExecutedPlayerModule.cameras:SetWallWalkActive(wallWalkEnabled)
-    end
-    if ExecutedPlayerModule and ExecutedPlayerModule.controls and ExecutedPlayerModule.controls.SetWallWalkActive then
-        ExecutedPlayerModule.controls:SetWallWalkActive(wallWalkEnabled)
-    end
-    if wallWalkEnabled then
-        if not activeController and LocalPlayer.Character then
-            attachToCharacter(LocalPlayer.Character)
-        elseif activeController and not activeController.Destroyed then
-            activeController:SetEnabled(true)
-        end
+setWallWalkEnabled = function(value)
+    local enabled = value == true and not disposed
+    if enabled == wallWalkEnabled then return end
+    wallWalkEnabled = enabled
+    S.WallWalk = enabled
+    if enabled then
+        added = LocalPlayer.CharacterAdded:Connect(attachToCharacter)
+        removing = LocalPlayer.CharacterRemoving:Connect(function(character)
+            if session and session.character == character then stopCharacter() end
+        end)
+        if LocalPlayer.Character then attachToCharacter(LocalPlayer.Character) end
     else
-        if activeController then
-            activeController:Destroy()
-            activeController = nil
-        end
-        pcall(function() RunService:UnbindFromRenderStep("WallWalkGravityStep") end)
-        pcall(function() RunService:UnbindFromRenderStep("WallWalkCameraRenderUpdate") end)
-        pcall(function() RunService:UnbindFromRenderStep("WallWalkControlStep") end)
+        if added then added:Disconnect(); added = nil end
+        if removing then removing:Disconnect(); removing = nil end
+        stopCharacter()
     end
+    updateUI()
 end
 
 local function toggleWallWalk()
@@ -3773,59 +3817,63 @@ local function toggleWallWalk()
     end
 end
 
-toggleButton.MouseButton1Click:Connect(toggleWallWalk)
-
-local inputConn = UserInputService.InputBegan:Connect(function(input, gameProcessed)
-    if gameProcessed or VH.State.isBindingKey or UserInputService:GetFocusedTextBox() then return end
-    if input.UserInputType == Enum.UserInputType.Keyboard then
-        local currentKey = S.WallWalkKey or Enum.KeyCode.Unknown
-        if currentKey ~= Enum.KeyCode.Unknown and input.KeyCode == currentKey then
-            toggleWallWalk()
-        end
+local function syncButton()
+    if disposed or not S.WallWalkShowButton then
+        if screenGui then screenGui:Destroy() end
+        screenGui, toggleButton, stroke = nil, nil, nil
+        return
     end
-end)
+    if screenGui then return end
+    local PlayerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+    if not PlayerGui then return end
+    local oldGui = PlayerGui:FindFirstChild("WallWalkToggleUI")
+    if oldGui then oldGui:Destroy() end
 
-local charAddedConn = LocalPlayer.CharacterAdded:Connect(attachToCharacter)
-if LocalPlayer.Character and wallWalkEnabled then
-    task.spawn(attachToCharacter, LocalPlayer.Character)
-end
+    screenGui = Instance.new("ScreenGui")
+    screenGui.Name = "WallWalkToggleUI"
+    screenGui.ResetOnSpawn = false
+    screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    screenGui.Enabled = (S.WallWalkShowButton == true)
+    screenGui.Parent = PlayerGui
 
-if ExecutedPlayerModule and ExecutedPlayerModule.cameras and ExecutedPlayerModule.cameras.SetWallWalkActive then
-    ExecutedPlayerModule.cameras:SetWallWalkActive(false)
-end
-if ExecutedPlayerModule and ExecutedPlayerModule.controls and ExecutedPlayerModule.controls.SetWallWalkActive then
-    ExecutedPlayerModule.controls:SetWallWalkActive(false)
-end
+    toggleButton = Instance.new("TextButton")
+    toggleButton.Name = "ToggleButton"
+    toggleButton.AnchorPoint = Vector2.new(1, 0)
+    toggleButton.Position = UDim2.new(1, -16, 0, 12)
+    toggleButton.Size = UDim2.new(0, 165, 0, 36)
+    toggleButton.BackgroundColor3 = Color3.fromRGB(22, 24, 34)
+    toggleButton.BackgroundTransparency = 0.15
+    toggleButton.BorderSizePixel = 0
+    toggleButton.AutoButtonColor = false
+    toggleButton.Font = Enum.Font.GothamSemibold
+    toggleButton.TextSize = 13
+    toggleButton.TextColor3 = Color3.fromRGB(235, 238, 250)
+    toggleButton.Parent = screenGui
 
-updateUI()
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 8)
+    corner.Parent = toggleButton
+
+    stroke = Instance.new("UIStroke")
+    stroke.Thickness = 1.5
+    stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    stroke.Parent = toggleButton
+
+    toggleButton.MouseButton1Click:Connect(toggleWallWalk)
+    updateUI()
+end
 
 local function cleanupAll()
-    if inputConn then inputConn:Disconnect() end
-    if charAddedConn then charAddedConn:Disconnect() end
-    if activeController then activeController:Destroy(); activeController = nil end
-    if ExecutedPlayerModule and ExecutedPlayerModule.cameras then
-        pcall(function() ExecutedPlayerModule.cameras:Destroy() end)
-    end
-    pcall(function() RunService:UnbindFromRenderStep("WallWalkCameraRenderUpdate") end)
-    pcall(function() RunService:UnbindFromRenderStep("WallWalkControlStep") end)
-    pcall(function() RunService:UnbindFromRenderStep("WallWalkGravityStep") end)
-    if wallWalkEnabled then
-        UserInputService.MouseBehavior = Enum.MouseBehavior.Default
-        UserGameSettings.RotationType = Enum.RotationType.MovementRelative
-    end
-    if screenGui then screenGui:Destroy() end
-    pcall(function()
-        local char = LocalPlayer and LocalPlayer.Character
-        if char then
-            for _, d in ipairs(char:GetDescendants()) do
-                if d:IsA("Sound") and string.sub(d.Name, 1, 3) == "WW_" then
-                    d:Destroy()
-                end
-            end
-        end
-    end)
+    if disposed then return end
+    disposed = true
+    syncButton()
+    setWallWalkEnabled(false)
+    if VH.WallWalkCleanup == cleanupAll then VH.WallWalkCleanup = nil end
+    local env = getgenv and getgenv() or _G
+    if env._WallWalkCleanup == cleanupAll then env._WallWalkCleanup = nil end
 end
 
+syncButton()
 VH.WallWalkCleanup = cleanupAll
 if getgenv then
     getgenv()._WallWalkCleanup = cleanupAll
@@ -3844,7 +3892,7 @@ end, function(drawer)
     end)
     addToggleOption(drawer, "Show Screen Button", S.WallWalkShowButton or false, function(v)
         S.WallWalkShowButton = v
-        if screenGui then screenGui.Enabled = v end
+        syncButton()
         saveConfig()
     end)
 end, false)

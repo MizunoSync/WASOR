@@ -1,30 +1,73 @@
-local _loaderNow = tick()
-if _G.WASOR_Loading == true and _G.WASOR_LoadingTime and (_loaderNow - _G.WASOR_LoadingTime) < 15 then
-    warn("[WASOR 5.5] Injection already in progress. Aborting duplicate execution.")
-    return
+local previous = _G.WASOR_LoaderSession
+if type(previous) == "table" and type(previous.owner) == "thread" then
+    if coroutine.status(previous.owner) ~= "dead" then
+        warn("[WASOR] Already loading.")
+        return
+    end
+    if previous.close then pcall(previous.close) end
+    _G.WASOR_Loaded = false
+    _G.WASOR_LoaderSession = nil
+    _G.WASOR_Loading = false
 end
 
-local _hasLiveGui = (_G.WASOR_ScreenGui and _G.WASOR_ScreenGui.Parent ~= nil)
-    and (_G.VoidHub and _G.VoidHub.UI and _G.VoidHub.UI.GetMainContainer and _G.VoidHub.UI.GetMainContainer() and _G.VoidHub.UI.GetMainContainer().Parent ~= nil)
+local legacy = _G.VoidHub
+if type(legacy) ~= "table" or not (legacy.UI and legacy.State and legacy.Cleanup)
+    or (_G.WASOR ~= nil and legacy ~= _G.WASOR) then
+    legacy = nil
+end
+if legacy then _G.WASOR = legacy end
+
+local hasContainer, container = pcall(function()
+    local ui = _G.WASOR and _G.WASOR.UI
+    return ui and ui.GetMainContainer and ui.GetMainContainer()
+end)
+local _hasLiveGui = _G.WASOR_ScreenGui and _G.WASOR_ScreenGui.Parent and hasContainer and container and container.Parent
 if _G.WASOR_Loaded == true and _hasLiveGui and not _G.WASOR_IsReloading then
     pcall(function()
-        if _G.VoidHub and _G.VoidHub.UI then
-            local c = _G.VoidHub.UI.GetMainContainer and _G.VoidHub.UI.GetMainContainer()
+        if _G.WASOR and _G.WASOR.UI then
+            local c = container
             if c then
                 c.Visible = true
-                if _G.VoidHub.State then _G.VoidHub.State.uiVisible = true end
+                if _G.WASOR.State then _G.WASOR.State.uiVisible = true end
             end
-            if _G.VoidHub.Utils and _G.VoidHub.Utils.notify then
-                _G.VoidHub.Utils.notify("WASOR is already running! (UI Shown)", Color3.fromRGB(141, 47, 196))
+            if _G.WASOR.Utils and _G.WASOR.Utils.notify then
+                _G.WASOR.Utils.notify("WASOR is already running! (UI Shown)", Color3.fromRGB(141, 47, 196))
             end
         end
     end)
     return
 end
 
+local session = {owner = coroutine.running()}
+_G.WASOR_LoaderSession = session
+_G.WASOR_Loaded = false
 _G.WASOR_Loading = true
-_G.WASOR_LoadingTime = _loaderNow
+_G.WASOR_LoadingTime = tick()
 
+local function rollback(hub)
+    if not hub or _G.WASOR ~= hub then return end
+    if hub.Cleanup and hub.Cleanup.cleanupAll then pcall(hub.Cleanup.cleanupAll) end
+    local state = hub.State
+    if state then
+        state.uiRunning = false
+        if state.releaseHumanoidWatchers then pcall(state.releaseHumanoidWatchers) end
+        for _, conn in pairs(state.S and state.S.Connections or {}) do
+            pcall(function() conn:Disconnect() end)
+        end
+    end
+    for _, fn in pairs(hub.CleanupCallbacks or {}) do pcall(fn) end
+    hub.CleanupCallbacks = {}
+    if _G.WASOR == hub then _G.WASOR = nil end
+    if _G.VoidHub == hub then _G.VoidHub = nil end
+    if getgenv then pcall(function()
+        if getgenv().WASOR == hub then getgenv().WASOR = nil end
+        if getgenv().VoidHub == hub then getgenv().VoidHub = nil end
+    end) end
+end
+
+local function runLoader()
+if type(previous) == "table" and previous.hub then rollback(previous.hub) end
+previous = nil
 if not _G.WASOR_ActiveDrawings then _G.WASOR_ActiveDrawings = {} end
 local isReloadingSession = (_G.WASOR_IsReloading == true)
 if isReloadingSession then
@@ -35,8 +78,8 @@ if isReloadingSession then
         _G.WASOR_ChatHub_LoadedCode = nil
     end)
     pcall(function()
-        if _G.VoidHub and type(_G.VoidHub) == "table" and _G.VoidHub.Cleanup and _G.VoidHub.Cleanup.cleanupAll then
-            _G.VoidHub.Cleanup.cleanupAll()
+        if _G.WASOR and type(_G.WASOR) == "table" and _G.WASOR.Cleanup and _G.WASOR.Cleanup.cleanupAll then
+            _G.WASOR.Cleanup.cleanupAll()
         end
     end)
     pcall(function()
@@ -51,33 +94,18 @@ if isReloadingSession then
             _G.WASOR_ActiveDrawings = {}
         end
     end)
-    pcall(function()
-        if cleardrawcache then
-            cleardrawcache()
-        end
-    end)
-    _G.VoidHub = nil
+    _G.WASOR = nil
     _G.WASOR_Loaded = nil
     _G.WASOR_Reloading = nil
     _G.WASOR_IsReloading = nil
-    print("[WASOR 5.5] Existing instance detected. Cleaned up and reloading...")
+    print("[WASOR 5.6] Existing instance detected. Cleaned up and reloading...")
 end
 
-if _G.VoidHub and type(_G.VoidHub) == "table" and _G.VoidHub.Cleanup and _G.VoidHub.Cleanup.cleanupAll then
-    pcall(_G.VoidHub.Cleanup.cleanupAll)
+if _G.WASOR and type(_G.WASOR) == "table" and _G.WASOR.Cleanup and _G.WASOR.Cleanup.cleanupAll then
+    pcall(_G.WASOR.Cleanup.cleanupAll)
 end
 
-pcall(function()
-    if cleardrawcache then
-        cleardrawcache()
-    end
-end)
-
-pcall(function()
-    if delfile and isfile and isfile("autoexec/WASOR.lua") then
-        delfile("autoexec/WASOR.lua")
-    end
-end)
+_G.WASOR_Loading = true
 
 pcall(function()
     local RunService = game:GetService("RunService")
@@ -95,8 +123,6 @@ pcall(function()
     local lp = Players.LocalPlayer
     local char = lp and lp.Character
     if char then
-        local hrp = char:FindFirstChild("HumanoidRootPart")
-        if hrp then hrp.CanCollide = false end
         for _, d in ipairs(char:GetDescendants()) do
             if d:IsA("Sound") and string.sub(d.Name, 1, 3) == "WW_" then
                 pcall(function() d:Destroy() end)
@@ -130,7 +156,7 @@ pcall(function()
     for _, parent in ipairs(containers) do
         pcall(function()
             for _, child in ipairs(parent:GetChildren()) do
-                if child.Name == "MeteorRobloxGUI" or child.Name == "WallWalkToggleUI" or child.Name == "DiscordNetworkHub" or child.Name == "MinimapGui" or child.Name == "VoidCustomNametag" or child.Name == "EulaFrame" or child.Name == "WASOR_PaperDollHUD" or child.Name == "WASOR_ESPPreviewGui" or child.Name == "MinimalVisualizerGui" or child.Name == "VoidNo3DCoverGui" or child.Name == "TranscendingViewportGui" or child.Name == "xzypMusicPlayer" or child.Name == "WASOR_MobileFloatingBinds" or child.Name == "WASOR_PlaceCheckpointsGui" or child.Name == "WASOR_PlayerLogsGui" or child:FindFirstChild("MainUIContainer") or child:FindFirstChild("StudioTopRibbon") then
+                if child.Name == "WASOR_UI" or child.Name == "MeteorRobloxGUI" or child.Name == "WallWalkToggleUI" or child.Name == "DiscordNetworkHub" or child.Name == "MinimapGui" or child.Name == "VoidCustomNametag" or child.Name == "EulaFrame" or child.Name == "WASOR_PaperDollHUD" or child.Name == "WASOR_ESPPreviewGui" or child.Name == "MinimalVisualizerGui" or child.Name == "VoidNo3DCoverGui" or child.Name == "TranscendingViewportGui" or child.Name == "xzypMusicPlayer" or child.Name == "WASOR_MobileFloatingBinds" or child.Name == "WASOR_PlaceCheckpointsGui" or child.Name == "WASOR_PlayerLogsGui" then
                     pcall(function() child:Destroy() end)
                 end
             end
@@ -139,9 +165,17 @@ pcall(function()
 end)
 
 _G.WASOR_LocalDevBuild = true
-_G.VoidHub = {}
-local VH = _G.VoidHub
-if getgenv then pcall(function() getgenv().VoidHub = VH; getgenv().WASOR_LocalDevBuild = true end) end
+if legacy and legacy == _G.VoidHub then
+    _G.VoidHub = nil
+    if getgenv then pcall(function()
+        if getgenv().VoidHub == legacy then getgenv().VoidHub = nil end
+    end) end
+end
+legacy = nil
+_G.WASOR = {}
+session.hub = _G.WASOR
+local VH = _G.WASOR
+if getgenv then pcall(function() getgenv().WASOR = VH; getgenv().WASOR_LocalDevBuild = true end) end
 
 local CoreModules = {
     "Core/Services",
@@ -151,7 +185,14 @@ local CoreModules = {
     "Core/Localization",
     "Core/Logger",
     "Core/Cleanup",
-    "Core/UI"
+    "Core/UILists",
+    "Core/UIAnimations",
+    "Core/UITheme",
+    "Core/UINotifications",
+    "Core/UIControls",
+    "Core/UI",
+    "Core/UIHistory",
+    "Core/HUDStats"
 }
 
 local function logInitCrash(context, err, stack)
@@ -173,19 +214,28 @@ local function logInitCrash(context, err, stack)
     end
 end
 
-_G.VoidHub.readMusicPlayer = function()
-    return readfile("WASOR/musicplayer.lua")
+local function prepareSource(content)
+    if type(content) == "string" and _G.WASOR == session.hub and _G.VoidHub == nil
+        and content:find("_G.VoidHub", 1, true) then
+        _G.VoidHub = session.hub
+    end
+    return content
 end
 
-_G.VoidHub.readChatHub = function()
-    return readfile("WASOR/CompatibleScripts/Chathub.lua")
+_G.WASOR.readMusicPlayer = function()
+    return prepareSource(readfile("WASOR/musicplayer.lua"))
+end
+
+_G.WASOR.readChatHub = function()
+    return prepareSource(readfile("WASOR/CompatibleScripts/Chathub.lua"))
 end
 
 local function executeFile(path)
     if readfile and isfile and loadstring then
         local fullPath = "WASOR/" .. path .. ".lua"
         if not isfile(fullPath) then error("Missing " .. fullPath, 0) end
-        local fn, parseErr = loadstring(readfile(fullPath), fullPath)
+        local content = readfile(fullPath)
+        local fn, parseErr = loadstring(prepareSource(content), fullPath)
         if not fn then error(parseErr, 0) end
         return fn()
     end
@@ -204,7 +254,7 @@ local function runFile(path)
     end)
     if ok then return end
     logInitCrash(path, trace:match("^[^\n]+") or path, trace)
-    if path:sub(1, 5) == "Core/" then error("Failed to load " .. path, 0) end
+    if path:sub(1, 5) == "Core/" then error("Failed to load " .. path .. ": " .. tostring(trace), 0) end
     table.insert(VH.moduleErrors, path)
 end
 
@@ -376,9 +426,6 @@ local success, err = pcall(function()
 end)
 
 if not success then
-    _G.WASOR_Loading = false
-    _G.WASOR_IsReloading = nil
-    _G.WASOR_LoadingTime = nil
     warn("[WASOR Loader] Initialization error: " .. tostring(err))
 else
     if #VH.moduleErrors > 0 then
@@ -388,10 +435,29 @@ else
     end
 end
 
+session.ready = success
+end
+
+local ok, err = xpcall(runLoader, function(reason)
+    return debug.traceback(tostring(reason), 2)
+end)
+if session.close then pcall(session.close) end
+if _G.WASOR_LoaderSession ~= session then return end
+local hub = session.hub
+local ready = ok and session.ready and hub and _G.WASOR == hub and not hub.cleanupStarted
+if not ready then pcall(rollback, hub) end
+_G.WASOR_Loaded = ready == true
 _G.WASOR_Loading = false
-_G.WASOR_Loaded = success
 _G.WASOR_IsReloading = nil
 _G.WASOR_LoadingTime = nil
-if success and VH.UI and VH.UI.startPostLoadSequence then
-    pcall(VH.UI.startPostLoadSequence)
+_G.WASOR_LoaderSession = nil
+if not ok then
+    warn("[WASOR] Startup failed: " .. tostring(err))
+elseif ready and hub.UI and hub.UI.startPostLoadSequence then
+    local started, reason = pcall(hub.UI.startPostLoadSequence)
+    if not started and _G.WASOR == hub then
+        _G.WASOR_Loaded = false
+        pcall(rollback, hub)
+        warn("[WASOR] UI startup failed: " .. tostring(reason))
+    end
 end

@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 
 local function emptySeat(obj)
     return (obj:IsA("Seat") or obj:IsA("VehicleSeat")) and obj.Occupant == nil

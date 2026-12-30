@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local State, UI = VH.State, VH.UI
 local S, world = State.S, VH.Services.Workspace
 local owned, original, last

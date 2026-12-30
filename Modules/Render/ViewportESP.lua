@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local Services = VH.Services
 local State = VH.State
 local S = State.S
@@ -7,7 +7,6 @@ local UI = VH.UI
 
 local Players = Services.Players
 local RunService = Services.RunService
-local UserInputService = Services.UserInputService
 local Workspace = Services.Workspace
 
 local notify = Utils.notify
@@ -510,26 +509,6 @@ local function startViewportESP()
     notify("Viewport ESP enabled (Syncing rigs)", Color3.fromRGB(50, 195, 75))
 end
 
-local inputConn = UserInputService.InputBegan:Connect(function(input, gameProcessed)
-    if gameProcessed or not State.uiRunning or State.isBindingKey or UserInputService:GetFocusedTextBox() then return end
-    local triggerKey = S.ViewportESPKey or Enum.KeyCode.P
-    if triggerKey ~= Enum.KeyCode.Unknown and input.KeyCode == triggerKey then
-        local newState = not S.ViewportESP
-        S.ViewportESP = newState
-        if newState then
-            startViewportESP()
-        else
-            stopViewportESP()
-            notify("Viewport ESP disabled", Color3.fromRGB(218, 170, 42))
-        end
-        saveConfig()
-        if UI.moduleButtons and UI.moduleButtons["Viewport ESP"] and UI.moduleButtons["Viewport ESP"].SetActive then
-            pcall(function() UI.moduleButtons["Viewport ESP"].SetActive(newState) end)
-        end
-    end
-end)
-table.insert(S.Connections, inputConn)
-
 registerModule("Render", "Viewport ESP", 440, 50, true, S.ViewportESP, function(v)
     S.ViewportESP = v
     if v then
@@ -541,7 +520,7 @@ registerModule("Render", "Viewport ESP", 440, 50, true, S.ViewportESP, function(
     saveConfig()
 end, function(drawer)
     if addKeybindOption then
-        addKeybindOption(drawer, "Toggle Keybind", S.ViewportESPKey or Enum.KeyCode.P, function(k)
+        addKeybindOption(drawer, "Viewport ESP", S.ViewportESPKey or Enum.KeyCode.Unknown, function(k)
             S.ViewportESPKey = k
             saveConfig()
             notify("Viewport ESP keybind set to: " .. k.Name, Color3.fromRGB(50, 195, 75))

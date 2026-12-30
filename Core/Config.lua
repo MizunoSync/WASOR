@@ -1,4 +1,4 @@
-local VH = _G.VoidHub or {}
+local VH = _G.WASOR or {}
 local Config = {}
 
 local Services = VH.Services or {
@@ -250,7 +250,7 @@ Config.saveTeleportSession = function(reason, isTeleportEvent)
         if UI and UI.moduleButtons then
             for modName, itemObj in pairs(UI.moduleButtons) do
                 if type(itemObj) == "table" and itemObj.IsToggle == true and not TEMP_SESSION_EXCLUDED_MODULES[modName] then
-                    if itemObj.IsActive and itemObj.IsActive() == true and not (State.sprintTemporary and modName == "Sprint Speed Boost") then
+                    if itemObj.IsActive and itemObj.IsActive() == true then
                         table.insert(activeModules, modName)
                     end
                 end
@@ -261,7 +261,6 @@ Config.saveTeleportSession = function(reason, isTeleportEvent)
         local stateValues = {}
         for k, v in pairs(State.S) do
             if not TEMP_SESSION_EXCLUDED_STATE_KEYS[k] then
-                if k == "SprintEnabled" and State.sprintTemporary then v = false end
                 local encoded = encodeEnumOrPrimitive(v)
                 if encoded ~= nil then
                     stateValues[k] = encoded
@@ -455,7 +454,6 @@ Config.saveConfig = function()
                     configData[k] = {__type = "EnumItem", Value = tostring(v)}
                 end
             end
-            if State.sprintTemporary then configData.SprintEnabled = false end
             local encoded = Services.HttpService:JSONEncode(configData)
             if readfile and isfile then
                 local _, last = verifiedConfig("utility_hub_config.json")
@@ -588,7 +586,7 @@ Config.loadConfig = function(isStartupLoad)
                 for k, v in pairs(configData) do
                     applySetting(State.S, k, v)
                 end
-                if configData.WatermarkLabel == "WASOR v5.2" then State.S.WatermarkLabel = "WASOR v5.5" end
+                if configData.WatermarkLabel == "WASOR v5.2" or configData.WatermarkLabel == "WASOR v5.5" then State.S.WatermarkLabel = "WASOR v5.6" end
                 if configData.UIFont == "Gotham" and not configData.UIFontChosen then State.S.UIFont = "RobotoBold" end
                 migrateLegacyConfig(configData)
                 for _, field in ipairs({"ModuleBinds", "DisabledModules"}) do
@@ -616,21 +614,36 @@ Config.loadConfig = function(isStartupLoad)
         S.NetworkChat, S.NetworkTags = false, false
     end
     if State.networkPaused then S.NetworkChat, S.NetworkTags = false, false end
-    local oldSprint = S.ModuleBinds and S.ModuleBinds["Sprint Speed Boost"]
-    if oldSprint then
-        if not S.SprintKeyConfigured and (not S.SprintKey or S.SprintKey == Enum.KeyCode.Unknown or S.SprintKey == Enum.KeyCode.LeftShift) then
-            pcall(function() S.SprintKey = Enum.KeyCode[oldSprint] end)
+    local function migrateBind(field, module, oldKey)
+        local saved = S.ModuleBinds and S.ModuleBinds[module]
+        local chosen = field == "SprintKey" and S.SprintKeyConfigured
+        if field ~= "SprintKey" and not S.OptionalShortcutsV1 and S[field] == oldKey then
+            S[field] = Enum.KeyCode.Unknown
         end
-        S.ModuleBinds["Sprint Speed Boost"] = nil
+        if saved and not chosen and (not S[field] or S[field] == Enum.KeyCode.Unknown or S[field] == oldKey) then
+            local ok, key = pcall(function() return Enum.KeyCode[saved] end)
+            if ok and key then
+                S[field] = key
+                if field == "SprintKey" then S.SprintKeyConfigured = true end
+            end
+        end
+        if S.ModuleBinds then S.ModuleBinds[module] = nil end
     end
+    migrateBind("SprintKey", "Sprint Speed Boost", Enum.KeyCode.LeftShift)
     if not S.SprintKey or (S.SprintKey == Enum.KeyCode.Unknown and not S.SprintKeyConfigured) then
         S.SprintKey = Enum.KeyCode.LeftShift
+    end
+    migrateBind("ViewportESPKey", "Viewport ESP", Enum.KeyCode.P)
+    if not S.OptionalShortcutsV1 then
+        if S.UserIDGrabKey == Enum.KeyCode.K then S.UserIDGrabKey = Enum.KeyCode.Unknown end
+        if S.EmoteHubKey == Enum.KeyCode.Comma then S.EmoteHubKey = Enum.KeyCode.Unknown end
+        if S.AnimPickerKey == Enum.KeyCode.Comma then S.AnimPickerKey = Enum.KeyCode.Unknown end
+        S.OptionalShortcutsV1 = true
     end
 end
 
 Config.loadConfig(true)
 Config.loadFavorites()
-Config.loadMobileBinds()
 Config.loadCheckpoints()
 
 VH.Config = Config

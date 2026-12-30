@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local UI, S, Utils = VH.UI, VH.State.S, VH.Utils
 local save = VH.Config.saveConfig
 local sizeControl, rangeControl

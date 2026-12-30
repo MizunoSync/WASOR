@@ -1,4 +1,6 @@
-local VH = _G.VoidHub
+local session = _G.WASOR_LoaderSession
+local VH = (session and session.hub) or _G.WASOR
+if VH and _G.WASOR ~= VH then _G.WASOR = VH end
 local Services = {}
 
 Services.Players            = game:GetService("Players")
@@ -7,10 +9,8 @@ Services.UserInputService   = game:GetService("UserInputService")
 Services.HttpService        = game:GetService("HttpService")
 Services.TeleportService    = game:GetService("TeleportService")
 Services.Workspace          = game:GetService("Workspace")
-Services.CoreGui            = game:GetService("CoreGui")
 Services.MarketplaceService = game:GetService("MarketplaceService")
 Services.Lighting           = game:GetService("Lighting")
-Services.VirtualUser        = game:GetService("VirtualUser")
 Services.TweenService       = game:GetService("TweenService")
 Services.TextService        = game:GetService("TextService")
 Services.PathfindingService = game:GetService("PathfindingService")
@@ -20,29 +20,27 @@ Services.Debris             = game:GetService("Debris")
 Services.LocalizationService = game:GetService("LocalizationService")
 pcall(function() Services.TextChatService = game:GetService("TextChatService") end)
 
-local LP = Services.Players.LocalPlayer
-Services.LP = LP
+Services.LP = Services.Players.LocalPlayer
 
 setmetatable(Services, {
-    __index = function(t, k)
-        if k == "Camera" then
-            return Services.Workspace.CurrentCamera or Services.Workspace:FindFirstChildOfClass("Camera")
-        elseif k == "LP" then
-            local p = rawget(t, "LP")
-            if not p then
-                p = Services.Players.LocalPlayer
-                rawset(t, "LP", p)
+    __index = function(t, key)
+        if key == "Camera" then
+            return t.Workspace.CurrentCamera or t.Workspace:FindFirstChildOfClass("Camera")
+        elseif key == "LP" then
+            local player = t.Players.LocalPlayer
+            if player then rawset(t, key, player) end
+            return player
+        elseif key == "Mouse" then
+            local player = t.LP
+            if player then
+                local ok, mouse = pcall(function() return player:GetMouse() end)
+                if ok then return mouse end
             end
-            return p or Services.Players.LocalPlayer
-        elseif k == "Mouse" then
-            local lp = t.LP
-            if lp then
-                local s, m = pcall(function() return lp:GetMouse() end)
-                if s and m then return m end
-            end
-            return nil
+        elseif key == "VirtualUser" or key == "CoreGui" then
+            local ok, svc = pcall(function() return game:GetService(key) end)
+            if ok and svc then rawset(t, key, svc); return svc end
         end
-        return rawget(t, k)
+        return nil
     end
 })
 

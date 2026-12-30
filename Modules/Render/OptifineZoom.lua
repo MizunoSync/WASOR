@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local Services = VH.Services
 local State = VH.State
 local S = State.S
@@ -217,53 +217,57 @@ local function updateZoomDesired()
     end
 end
 
-table.insert(conns, UserInputService.InputBegan:Connect(function(inp, gpe)
-    if gpe or not State.uiRunning or not S.OptifineZoomEnabled then return end
-    if UserInputService:GetFocusedTextBox() then return end
-    if State.isBindingKey then return end
-    if inp.UserInputType == Enum.UserInputType.Keyboard then
-        local zKey = S.OptifineZoomKey
-        if zKey and zKey ~= Enum.KeyCode.Unknown and inp.KeyCode == zKey then
-            if S.OptifineZoomMode == "Toggle Key" then
-                isToggleZoomed = not isToggleZoomed
-            else
-                isKeyDownZooming = true
-            end
-            updateZoomDesired()
-        end
-    end
-end))
-
-table.insert(conns, UserInputService.InputEnded:Connect(function(inp)
-    if inp.UserInputType == Enum.UserInputType.Keyboard then
-        local zKey = S.OptifineZoomKey
-        if zKey and zKey ~= Enum.KeyCode.Unknown and inp.KeyCode == zKey then
-            if S.OptifineZoomMode ~= "Toggle Key" and isKeyDownZooming then
-                isKeyDownZooming = false
+local function bindZoomInputs()
+    if #conns > 0 then return end
+    table.insert(conns, UserInputService.InputBegan:Connect(function(inp, gpe)
+        if gpe or not State.uiRunning or not S.OptifineZoomEnabled then return end
+        if UserInputService:GetFocusedTextBox() then return end
+        if State.isBindingKey then return end
+        if inp.UserInputType == Enum.UserInputType.Keyboard then
+            local zKey = S.OptifineZoomKey
+            if zKey and zKey ~= Enum.KeyCode.Unknown and inp.KeyCode == zKey then
+                if S.OptifineZoomMode == "Toggle Key" then
+                    isToggleZoomed = not isToggleZoomed
+                else
+                    isKeyDownZooming = true
+                end
                 updateZoomDesired()
             end
         end
-    end
-end))
+    end))
 
-table.insert(conns, UserInputService.WindowFocusReleased:Connect(function()
-    if isKeyDownZooming then
-        isKeyDownZooming = false
-        updateZoomDesired()
-    end
-end))
+    table.insert(conns, UserInputService.InputEnded:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.Keyboard then
+            local zKey = S.OptifineZoomKey
+            if zKey and zKey ~= Enum.KeyCode.Unknown and inp.KeyCode == zKey then
+                if S.OptifineZoomMode ~= "Toggle Key" and isKeyDownZooming then
+                    isKeyDownZooming = false
+                    updateZoomDesired()
+                end
+            end
+        end
+    end))
+
+    table.insert(conns, UserInputService.WindowFocusReleased:Connect(function()
+        if isKeyDownZooming then
+            isKeyDownZooming = false
+            updateZoomDesired()
+        end
+    end))
+end
+
+local function releaseZoom()
+    local restoreCamera = renderBound
+    zoomWanted, isKeyDownZooming, isToggleZoomed, mobileHoldOverride = false, false, false, false
+    State.optifineZoomWanted = false
+    stopRenderStep(restoreCamera)
+    for _, c in ipairs(conns) do c:Disconnect() end
+    table.clear(conns)
+end
 
 Utils.registerCleanup("OptifineZoom", function()
-    zoomWanted = false
-    isKeyDownZooming = false
-    isToggleZoomed = false
-    mobileHoldOverride = false
-    State.optifineZoomWanted = false
-    stopRenderStep(true)
-    for _, c in ipairs(conns) do
-        pcall(function() c:Disconnect() end)
-    end
-    conns = {}
+    State.triggerOptifineZoomHold = nil
+    releaseZoom()
 end)
 
 State.triggerOptifineZoomHold = function(active)
@@ -280,13 +284,12 @@ end
 
 registerModule("Render", "Scroll Zooming", 440, 50, true, S.OptifineZoomEnabled, function(v)
     S.OptifineZoomEnabled = v
-    if not v then
-        mobileHoldOverride = false
-        isKeyDownZooming = false
-        isToggleZoomed = false
-        State.optifineZoomWanted = false
+    if v then
+        bindZoomInputs()
+        updateZoomDesired()
+    else
+        releaseZoom()
     end
-    updateZoomDesired()
     if saveConfig then pcall(saveConfig) end
     if notify then
         if v then
@@ -337,6 +340,7 @@ end, function(drawer)
     end)
 end, false)
 
-if S.OptifineZoomEnabled and S.OptifineZoomMode == "Direct On/Off" then
+if S.OptifineZoomEnabled then
+    bindZoomInputs()
     updateZoomDesired()
 end

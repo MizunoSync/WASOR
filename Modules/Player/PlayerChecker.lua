@@ -32,7 +32,7 @@ end
 
 local HttpRequest = (syn and syn.request) or (http and http.request) or http_request or request
 
-local VH = _G.VoidHub
+local VH = _G.WASOR
 
 local function getWasorAccent()
 	if VH and VH.State and VH.State.currentThemeColor then
@@ -62,12 +62,30 @@ local Palette = {
 	Bad = Color3.fromRGB(218, 38, 38),
 }
 
-local Connections = {}
 local SelectedUserId = LocalPlayer.UserId
-local SelectedPlayer = LocalPlayer
+local LastExportText = ""
+local activeInspector, lastPosition
+local disposed = false
+
+local function createInspector()
+local jobs, closed = {}, false
+local function schedule(seconds, fn)
+    if closed then return end
+    local thread = coroutine.create(function()
+        if closed then return end
+        local ok, err = pcall(fn)
+        jobs[coroutine.running()] = nil
+        if not ok and not closed then warn("[Player Checker] " .. tostring(err)) end
+    end)
+    jobs[thread] = true
+    if seconds < 0 then task.defer(thread)
+    elseif seconds == 0 then task.spawn(thread)
+    else task.delay(seconds, thread) end
+end
+local Connections = {}
+local SelectedPlayer = Players:GetPlayerByUserId(SelectedUserId)
 local InspectToken = 0
 local Minimized = false
-local LastExportText = ""
 local SectionHeaders = {}
 
 local function bind(signal, fn)
@@ -271,7 +289,7 @@ local StatusTag = create("TextLabel", {
 	BackgroundColor3 = Palette.Inset,
 	BorderSizePixel = 0,
 	Font = Enum.Font.GothamBold,
-	Text = "[RShift]",
+	Text = "Account",
 	TextColor3 = Palette.Muted,
 	TextSize = 10,
 }, TopBar)
@@ -698,6 +716,7 @@ local function buildExportString(info)
 end
 
 local function inspectTarget(targetPlayer, targetUserId)
+	if closed then return end
 	InspectToken = InspectToken + 1
 	local token = InspectToken
 
@@ -775,7 +794,7 @@ local function inspectTarget(targetPlayer, targetUserId)
 	}
 	LastExportText = buildExportString(reportData)
 
-	task.spawn(function()
+	schedule(0, function()
 		local okThumb, thumbUrl = pcall(function()
 			return Players:GetUserThumbnailAsync(userId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
 		end)
@@ -784,7 +803,7 @@ local function inspectTarget(targetPlayer, targetUserId)
 		end
 	end)
 
-	task.spawn(function()
+	schedule(0, function()
 		local okInfo, infos = pcall(function()
 			return UserService:GetUserInfosByUserIdsAsync({ userId })
 		end)
@@ -806,7 +825,7 @@ local function inspectTarget(targetPlayer, targetUserId)
 	end)
 
 	if HttpRequest then
-		task.spawn(function()
+		schedule(0, function()
 			local okF, resF = pcall(function()
 				return HttpRequest({
 					Url = "https://friends.roblox.com/v1/users/" .. tostring(userId) .. "/friends/count",
@@ -830,7 +849,7 @@ local function inspectTarget(targetPlayer, targetUserId)
 			end
 		end)
 
-		task.spawn(function()
+		schedule(0, function()
 			local okFol, resFol = pcall(function()
 				return HttpRequest({
 					Url = "https://friends.roblox.com/v1/users/" .. tostring(userId) .. "/followers/count",
@@ -854,7 +873,7 @@ local function inspectTarget(targetPlayer, targetUserId)
 			end
 		end)
 
-		task.spawn(function()
+		schedule(0, function()
 			local webData = fetchWebUserInfo(userId)
 			if token ~= InspectToken then
 				return
@@ -912,6 +931,7 @@ end
 local RosterButtons = {}
 
 local function refreshRoster()
+	if closed then return end
 	for _, btn in ipairs(RosterButtons) do
 		btn:Destroy()
 	end
@@ -974,7 +994,7 @@ local function refreshRoster()
 			setupHover(item, Palette.Surface, Palette.Hover)
 		end
 
-		bind(item.Activated, function()
+		item.Activated:Connect(function()
 			inspectTarget(plr, plr.UserId)
 			refreshRoster()
 		end)
@@ -997,7 +1017,7 @@ local function executeLookup()
 		end
 	end
 
-	task.spawn(function()
+	schedule(0, function()
 		local numericId = tonumber(query)
 		if numericId then
 			local inServer = Players:GetPlayerByUserId(numericId)
@@ -1016,7 +1036,7 @@ local function executeLookup()
 		else
 			SearchBox.Text = ""
 			SearchBox.PlaceholderText = "Not found!"
-			task.delay(1.5, function()
+			schedule(1.5, function()
 				if SearchBox and SearchBox.Parent then
 					SearchBox.PlaceholderText = "User or ID..."
 				end
@@ -1035,7 +1055,7 @@ end)
 local function flashButton(btn, tempText)
 	local orig = btn.Text
 	btn.Text = tempText
-	task.delay(1, function()
+	schedule(1, function()
 		if btn and btn.Parent then
 			btn.Text = orig
 		end
@@ -1070,7 +1090,7 @@ bind(CopyDumpBtn.Activated, function()
 end)
 
 local function clampMainFrameToViewport(animate, slackPx)
-	local uiMod = _G and _G.VoidHub and _G.VoidHub.UI
+	local uiMod = _G and _G.WASOR and _G.WASOR.UI
 	if uiMod and uiMod.clampFrameToViewport then
 		uiMod.clampFrameToViewport(MainFrame, animate, 1, slackPx or 0)
 		return
@@ -1103,7 +1123,7 @@ local function clampMainFrameToViewport(animate, slackPx)
 end
 
 do
-	local uiMod = _G and _G.VoidHub and _G.VoidHub.UI
+	local uiMod = _G and _G.WASOR and _G.WASOR.UI
 	if uiMod and uiMod.registerClampTarget then uiMod.registerClampTarget(MainFrame) end
 end
 
@@ -1156,34 +1176,31 @@ local function fitInspector()
 end
 bind(ScreenGui:GetPropertyChangedSignal("AbsoluteSize"), fitInspector)
 fitInspector()
-local function toggleWindow(visible)
-    if visible == nil then visible = not requested end
-    requested = visible
-    if transition then transition:Cancel(); transition = nil end
-    if visible then
-        if not MainFrame.Visible then AnimScale.Scale = fit * 0.96 end
-        MainFrame.Visible = true
-        clampMainFrameToViewport(false, 0)
-    end
-    local function finish()
-        if not requested then MainFrame.Visible = false end
-        AnimScale.Scale = fit
-    end
-    if VH and VH.State and VH.State.S.UIAnimations == false then finish(); return end
-    transition = TweenService:Create(AnimScale, TweenInfo.new(0.15, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {Scale = fit * (visible and 1 or 0.96)})
-    transition.Completed:Once(function(status)
-        if status == Enum.PlaybackState.Completed and requested == visible then finish() end
-    end)
+local function showInspector()
+    requested = true
+    MainFrame.Visible = true
+    clampMainFrameToViewport(false, 0)
+    if VH and VH.State and VH.State.S.UIAnimations == false then return end
+    AnimScale.Scale = fit * 0.96
+    transition = TweenService:Create(AnimScale, TweenInfo.new(0.15, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {Scale = fit})
     transition:Play()
 end
-ScreenGui.Destroying:Connect(function()
+local function closeInspector(external)
+    if closed then return end
+    closed = true
+    activeInspector = nil
+    lastPosition = MainFrame.Position
+    InspectToken += 1
     if transition then transition:Cancel() end
     for _, conn in ipairs(Connections) do conn:Disconnect() end
     table.clear(Connections)
-end)
-if VH and VH.Utils and VH.Utils.registerCleanup then
-    VH.Utils.registerCleanup("PlayerChecker", function() ScreenGui:Destroy() end)
+    for thread in pairs(jobs) do
+        if thread ~= coroutine.running() then pcall(task.cancel, thread) end
+    end
+    table.clear(jobs)
+    if not external then ScreenGui:Destroy() end
 end
+ScreenGui.Destroying:Connect(function() closeInspector(true) end)
 
 bind(MinBtn.Activated, function()
 	Minimized = not Minimized
@@ -1202,26 +1219,18 @@ bind(MinBtn.Activated, function()
 		tw.Completed:Connect(function()
 			if not Minimized and MainFrame then clampMainFrameToViewport(true, 0) end
 		end)
-		task.delay(0.05, function()
+		schedule(0.05, function()
 			if not Minimized and Content then Content.Visible = true end
 		end)
 		MinBtn.Text = "-"
 	end
 end)
 
-bind(CloseBtn.Activated, function()
-	toggleWindow(false)
-end)
-
-bind(UserInputService.InputBegan, function(input, gameProcessed)
-	if not gameProcessed and input.KeyCode == Enum.KeyCode.RightShift then
-		toggleWindow()
-	end
-end)
+bind(CloseBtn.Activated, function() closeInspector(false) end)
 
 bind(Players.PlayerAdded, refreshRoster)
 bind(Players.PlayerRemoving, function(plr)
-	task.defer(refreshRoster)
+	schedule(-1, refreshRoster)
 	if SelectedPlayer == plr then
 		SelectedPlayer = nil
 		BadgeRow.Text = string.format("ID: %d | LEFT SERVER", plr.UserId)
@@ -1260,6 +1269,7 @@ end
 local themeTimer = 0
 local telemetryAccum = 0
 bind(RunService.Heartbeat, function(dt)
+	if closed or Minimized then return end
 	themeTimer = themeTimer + dt
 	if themeTimer >= 0.5 then
 		themeTimer = 0
@@ -1313,19 +1323,48 @@ bind(RunService.Heartbeat, function(dt)
 	end
 end)
 
+activeInspector = {
+    close = closeInspector,
+    refresh = refreshRoster,
+    inspectSelf = function()
+        inspectTarget(LocalPlayer, LocalPlayer.UserId)
+        refreshRoster()
+    end,
+}
+if lastPosition then MainFrame.Position = lastPosition end
+showInspector()
+inspectTarget(SelectedPlayer, SelectedUserId)
+refreshRoster()
+end
+
+local function openInspector(selfOnly)
+    if disposed then return end
+    if activeInspector then
+        if selfOnly then activeInspector.inspectSelf() end
+        return
+    end
+    if selfOnly then SelectedUserId = LocalPlayer.UserId end
+    createInspector()
+end
+
+if VH and VH.Utils and VH.Utils.registerCleanup then
+    VH.Utils.registerCleanup("PlayerChecker", function()
+        disposed = true
+        if activeInspector then activeInspector.close() end
+    end)
+end
+
 if VH and VH.UI and VH.UI.registerModule then
 	VH.UI.registerModule("Player", "Player Checker", 160, 50, false, false, nil, function(drawer)
 		if VH.UI.addButtonOption then
 			VH.UI.addButtonOption(drawer, "Open Account Inspector", function()
-				toggleWindow(true)
+				openInspector()
 			end)
 			VH.UI.addButtonOption(drawer, "Inspect Self", function()
-				inspectTarget(LocalPlayer, LocalPlayer.UserId)
-				refreshRoster()
-				toggleWindow(true)
+				openInspector(true)
 			end)
 			VH.UI.addButtonOption(drawer, "Refresh Roster", function()
-				refreshRoster()
+				if activeInspector then activeInspector.refresh() else openInspector() end
 			end)
 			VH.UI.addButtonOption(drawer, "Copy Profile Link", function()
 				if type(setclipboard) == "function" then
@@ -1336,6 +1375,7 @@ if VH and VH.UI and VH.UI.registerModule then
 				end
 			end)
 			VH.UI.addButtonOption(drawer, "Copy Account Dump", function()
+				if LastExportText == "" then openInspector(); return end
 				if type(setclipboard) == "function" then
 					setclipboard(LastExportText)
 					if VH.Utils and VH.Utils.notify then
@@ -1345,7 +1385,10 @@ if VH and VH.UI and VH.UI.registerModule then
 			end)
 		end
 	end)
+    local item = VH.UI.moduleButtons and VH.UI.moduleButtons["Player Checker"]
+    if item then
+        item.TriggerBind = function()
+            if activeInspector then activeInspector.close() else openInspector() end
+        end
+    end
 end
-
-inspectTarget(LocalPlayer, LocalPlayer.UserId)
-refreshRoster()

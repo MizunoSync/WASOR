@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 
 -- Color alone is not a hazard signal. Keep unrelated triggers and the parts themselves.
 local function hazardTouch(obj)

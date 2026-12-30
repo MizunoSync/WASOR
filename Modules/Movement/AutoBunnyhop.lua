@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local State = VH.State
 local S = State.S
 local Utils = VH.Utils
@@ -13,6 +13,7 @@ local saveConfig = VH.Config.saveConfig
 
 registerModule("Movement", "Auto Bunnyhop", 300, 50, true, S.BHop, function(v)
     S.BHop = v
+    if State.syncJumpListener then State.syncJumpListener() end
     if not v then
         local hum = getHum()
         if hum then hum.WalkSpeed = (S.ForceWalkSpeed and S.WalkSpeed) or (State.gameDefaultSpeed or hum.WalkSpeed or 16) end

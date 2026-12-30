@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local Services = VH.Services
 local State = VH.State
 local S = State.S
@@ -18,6 +18,7 @@ local watchedObjects = setmetatable({}, { __mode = "k" })
 local spoofToken = 0
 
 local WASOR_GUI_NAMES = {
+    WASOR_UI = true,
     MeteorRobloxGUI = true,
     DiscordNetworkHub = true,
     WasorAccountInspector = true,

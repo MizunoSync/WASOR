@@ -1,4 +1,4 @@
-local VH = _G.VoidHub or {}
+local VH = _G.WASOR or {}
 local State = {}
 State.networkPaused = false
 
@@ -39,15 +39,6 @@ State.isTeleporting = false
 State.teleportToken = 0
 State.lastTeleportAttemptTime = 0
 State.teleportRestoreCallbacks = {}
-pcall(function()
-    if Lighting then
-        for _, descendant in ipairs(Lighting:GetDescendants()) do
-            if descendant:IsA("Atmosphere") then
-                State.originalAtmospheres[descendant] = { Density = descendant.Density, Haze = descendant.Haze }
-            end
-        end
-    end
-end)
 State.uiRunning = true
 State.networkTagsLoopActive = false
 State.wasClimbing = false
@@ -96,7 +87,7 @@ State.S = {
     AntiAFK = false, GhostTeleportToEnd = false,
     GodMode = false, KillAura = false, KillAuraRange = 15, AutoClicker = false, AutoClickerDelay = 2, AutoClickerInterval = 0.1, AutoInteract = false,
     AutoInteractRadius = 15, ToolMagnet = false, AutoJump = false, SavedWaypointCF = nil, AntiFling = false, AntiFlingDistance = 35, AntiFlingAbsorb = true,
-    DisabledModules = {}, DisabledModuleStyle = "Invisible", DisableModeWarningShown = false, SaveConfigBetweenTeleports = false, FlingContinuous = true, WalkFlingSpeed = 32, WallWalk = false, WallWalkKey = Enum.KeyCode.Unknown, WallWalkShowButton = false, MapXrayTransparency = 50, ESPNameFormat = "Both", CameraMaxZoomEnabled = false, UltraInstinctWalkBackward = false, UltraInstinctDetectNPCs = true, UltraInstinctDetectProjectiles = true, UltraInstinctDetectTools = true, ChatHideOnModules = true, ModuleBinds = {}, ClickDeleteModifier = "LeftAlt", SprintKey = Enum.KeyCode.LeftShift, AutoClickerKey = Enum.KeyCode.Unknown, KillAuraKey = Enum.KeyCode.Unknown, TriggerbotKey = Enum.KeyCode.Unknown, ClickTeleportKey = Enum.KeyCode.Unknown, ClickDeleteKey = Enum.KeyCode.Unknown, FreecamKey = Enum.KeyCode.Unknown, AirSwimKey = Enum.KeyCode.Unknown, FlyBypassKey = Enum.KeyCode.Unknown, EmoteHubKey = Enum.KeyCode.Comma, AnimPickerKey = Enum.KeyCode.Comma, ModuleDisableMode = false,
+    DisabledModules = {}, DisabledModuleStyle = "Invisible", DisableModeWarningShown = false, SaveConfigBetweenTeleports = false, FlingContinuous = true, WalkFlingSpeed = 32, WallWalk = false, WallWalkKey = Enum.KeyCode.Unknown, WallWalkShowButton = false, MapXrayTransparency = 50, ESPNameFormat = "Both", CameraMaxZoomEnabled = false, UltraInstinctWalkBackward = false, UltraInstinctDetectNPCs = true, UltraInstinctDetectProjectiles = true, UltraInstinctDetectTools = true, ChatHideOnModules = true, ModuleBinds = {}, ClickDeleteModifier = "LeftAlt", SprintKey = Enum.KeyCode.LeftShift, AutoClickerKey = Enum.KeyCode.Unknown, KillAuraKey = Enum.KeyCode.Unknown, TriggerbotKey = Enum.KeyCode.Unknown, ClickTeleportKey = Enum.KeyCode.Unknown, ClickDeleteKey = Enum.KeyCode.Unknown, FreecamKey = Enum.KeyCode.Unknown, AirSwimKey = Enum.KeyCode.Unknown, FlyBypassKey = Enum.KeyCode.Unknown, EmoteHubKey = Enum.KeyCode.Unknown, AnimPickerKey = Enum.KeyCode.Unknown, ModuleDisableMode = false,
     SkyboxChangerActive = false, SkyboxMode = "All Same", SkyboxAsset = "", SkyboxFPS = 15,
     SkyboxFt = "", SkyboxBk = "", SkyboxLf = "", SkyboxRt = "", SkyboxUp = "", SkyboxDn = "",
     Climb = false, ClimbSpeed = 25, ClimbMantle = true, WallRun = false, FlyBypass = false, FlyBypassVersion = "V2", FlyBypassAutoNoclip = true, FlyBypassShiftBoost = true, InstantRespawn = false,
@@ -113,7 +104,7 @@ State.S = {
     ReturnByDeath = false, ReturnByDeathSound = true, ReturnByDeathVolume = 2, ReturnByDeathCustomId = "", ReturnByDeathPresetIdx = 1,
     NoParticles = false,
     AudioVisualizer = false, AudioVisualizerMode = 1, AudioVisualizerThemeIdx = 1, AudioVisualizerSensitivity = 1.0, AudioVisMusicOnly = true, AudioVisIncludeSFX = false, AudioVisIncludeVoices = false, AudioVisIncludeFootsteps = false, LoadingScreenMode = "Normal",
-    ViewportESP = false, ViewportESPKey = Enum.KeyCode.P, ViewportESPSkipTeam = false, ViewportESPAmbient = "Natural", ViewportESPLightColor = "White", ViewportESPOpacity = 100,
+    ViewportESP = false, ViewportESPKey = Enum.KeyCode.Unknown, ViewportESPSkipTeam = false, ViewportESPAmbient = "Natural", ViewportESPLightColor = "White", ViewportESPOpacity = 100,
     UIFont = "RobotoBold", UIScale = 1.0, UIAutoScale = true,
     UISoundEnabled = true, UISoundVolume = 0.45, UITransparencyMode = "Classic", UIStyleChosen = false, PanelCarbonBg = true, CarbonTintEnabled = false, CarbonTintHex = "#FFFFFF", UITextOutlineMode = "Black Outline", ShowMobileToggle = true, ForceMobileToggle = false,
     ShowSupportPrompt = true, TutorialCompleted = false, TutorialLanguage = "EN", UILanguage = "EN", LanguageChosen = false, ShowTutorialOnStart = false,
@@ -147,7 +138,7 @@ State.S = {
     FloatBody = nil, WaterPlat = nil, WaterRaycastParams = nil, TallWalkTrack = nil, TallIdleTrack = nil,
     CustomIdleTrack = nil, TallRunningConn = nil, GodModeConn = nil,
     OriginalLightingEffects = {}, OriginalFogStart = nil, OriginalFogEnd = nil, LatestFogState = nil, OriginalAtmospheres = {},
-    Connections = {}, ChatConnections = {}, ESPPool = {}, OverheadPool = {}, AirWalkPlat = nil,
+    Connections = {}, ESPPool = {}, OverheadPool = {}, AirWalkPlat = nil,
     LastSafePosition = nil, ChatHistory = {}, FavoriteMaps = {},
     FlyKey = Enum.KeyCode.Unknown, NoClipKey = Enum.KeyCode.Unknown, BHopKey = Enum.KeyCode.Unknown,
     InfJumpKey = Enum.KeyCode.Unknown, GhostKey = Enum.KeyCode.Unknown,
@@ -156,7 +147,7 @@ State.S = {
     MacroKey = Enum.KeyCode.Unknown, MacroText = "WeAreSkidding On Top!", UIToggleKey = Enum.KeyCode.RightControl,
     AimbotHoldMode = "M2", AimbotHoldKey = Enum.KeyCode.Unknown, HUDArrayListX = 12, HUDArrayListY = 140, HUDArrayListManualX = false,
     TriggerbotActive = false, TriggerbotTeamCheck = true, TriggerbotIgnoreFriends = false, TriggerbotDelay = 0.05,
-    PanicKey = Enum.KeyCode.End, UserIDGrabKey = Enum.KeyCode.K,
+    PanicKey = Enum.KeyCode.End, UserIDGrabKey = Enum.KeyCode.Unknown,
     EulaAccepted = false, EulaPresenceFor = "", ChatHideName = false, ChatHideExecutor = false, ChatNameConsent = false, ChatActivityFor = "",
     currentOptionsModule = "",
     OutOfViewIndicators = false, OutOfViewIndicatorRadius = 200, OutOfViewTeamCheck = false, OutOfViewMaxDistance = 300, OutOfViewSize = 10,
@@ -209,7 +200,7 @@ State.updateGameDefaults = function(targetHum)
         local hum = targetHum or (char and (char:FindFirstChildOfClass("Humanoid") or char:FindFirstChild("Humanoid")))
         if hum then
             local S = State.S
-            local isSpeedModified = S and (S.ForceWalkSpeed or S.TallAnim or S.SprintEnabled or S.BHop or S.WalkFling or S.DriftActive)
+            local isSpeedModified = S and (S.ForceWalkSpeed or S.TallAnim or State.sprintApplied or S.BHop or S.WalkFling or S.DriftActive)
             local isJumpModified = S and (S.ForceJumpPower or S.TallAnim)
 
             if not isSpeedModified then
@@ -249,7 +240,7 @@ pcall(function()
                     watchers[1] = hum:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
                         if token ~= generation or not State.uiRunning then return end
                         local S = State.S
-                        local isSpeedModified = S and (S.ForceWalkSpeed or S.TallAnim or S.SprintEnabled or S.BHop or S.WalkFling or S.DriftActive)
+                        local isSpeedModified = S and (S.ForceWalkSpeed or S.TallAnim or State.sprintApplied or S.BHop or S.WalkFling or S.DriftActive)
                         if not isSpeedModified then
                             State.gameDefaultSpeed = hum.WalkSpeed
                             if State.S then

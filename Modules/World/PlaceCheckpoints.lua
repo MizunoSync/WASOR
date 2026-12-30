@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local Services = VH.Services
 local State = VH.State
 local S = State.S
@@ -120,6 +120,7 @@ local function getPlaceBucket(createIfMissing)
     return bucket
 end
 
+local nameJobs = {}
 local function resolvePlaceNameAsync(pid, onDone)
     pid = tonumber(pid)
     if not pid or pid <= 0 then
@@ -130,7 +131,14 @@ local function resolvePlaceNameAsync(pid, onDone)
         if onDone then onDone(cachedPlaceNames[pid]) end
         return
     end
-    task.spawn(function()
+    local request = nameJobs[pid]
+    if request then
+        if onDone then table.insert(request, onDone) end
+        return
+    end
+    request = {onDone}
+    nameJobs[pid] = request
+    request.job = task.defer(function()
         local name = "Place " .. tostring(pid)
         pcall(function()
             local info = MarketplaceService:GetProductInfo(pid)
@@ -138,13 +146,15 @@ local function resolvePlaceNameAsync(pid, onDone)
                 name = info.Name
             end
         end)
+        if nameJobs[pid] ~= request or not State.uiRunning then return end
+        nameJobs[pid] = nil
         cachedPlaceNames[pid] = name
         local root = ensureDataSchema()
         if root.places[tostring(pid)] then
             root.places[tostring(pid)].placeName = name
             if saveCheckpoints then pcall(saveCheckpoints) end
         end
-        if onDone then pcall(onDone, name) end
+        for _, callback in ipairs(request) do pcall(callback, name) end
     end)
 end
 
@@ -246,6 +256,7 @@ local function captureCurrentCheckpoint(customName)
         createdAt = os.date("%Y-%m-%d %H:%M:%S")
     }
     table.insert(bucket.checkpoints, cp)
+    resolvePlaceNameAsync(currentPlaceId)
     if not bucket.autoSpawnId then bucket.autoSpawnId = cp.id end
     if saveCheckpoints then pcall(saveCheckpoints) end
     rebuildWorldMarkers()
@@ -272,19 +283,31 @@ local function tryAutoSpawn()
     return false
 end
 
-local conns = {}
-if LP then
-    table.insert(conns, LP.CharacterAdded:Connect(function(char)
-        if not State.uiRunning then return end
-        local bucket = getPlaceBucket(false)
-        if S.CheckpointAutoSpawn or (bucket and bucket.autoSpawnEnabled) then
-            local hrp = char:WaitForChild("HumanoidRootPart", 5)
-            if hrp and State.uiRunning then
+local spawnConn, spawnJob
+local function cancelSpawn()
+    if spawnJob and spawnJob ~= coroutine.running() then pcall(task.cancel, spawnJob) end
+    spawnJob = nil
+end
+local function syncSpawn()
+    local bucket = getPlaceBucket(false)
+    local enabled = S.CheckpointAutoSpawn or (bucket and bucket.autoSpawnEnabled) or false
+    if not enabled or not LP then
+        cancelSpawn()
+        if spawnConn then spawnConn:Disconnect(); spawnConn = nil end
+    elseif not spawnConn then
+        spawnConn = LP.CharacterAdded:Connect(function(char)
+            if not State.uiRunning or not spawnConn then return end
+            cancelSpawn()
+            spawnJob = task.defer(function()
+                local hrp = char:WaitForChild("HumanoidRootPart", 5)
+                if not hrp then return end
                 task.wait(0.18)
-                if State.uiRunning and LP.Character == char and hrp.Parent then tryAutoSpawn() end
-            end
-        end
-    end))
+                if State.uiRunning and spawnConn and LP.Character == char and hrp.Parent then tryAutoSpawn() end
+            end)
+        end)
+    end
+    local item = UI.moduleButtons and UI.moduleButtons["Place Checkpoints"]
+    if item and item.SyncActive then item.SyncActive(enabled) end
 end
 
 local gui, mainWin = nil, nil
@@ -782,6 +805,7 @@ local function buildWindow()
         local bucket = getPlaceBucket(true)
         local nextVal = not (S.CheckpointAutoSpawn or bucket.autoSpawnEnabled)
         S.CheckpointAutoSpawn = nextVal; bucket.autoSpawnEnabled = nextVal
+        syncSpawn()
         if saveCheckpoints then pcall(saveCheckpoints) end
         if saveConfig then pcall(saveConfig) end
         syncTabsAndBar()
@@ -853,14 +877,17 @@ local function openCheckpointsWindow()
     local g = buildWindow()
     if not g or not mainWin then return end
     mainWin.Visible = true
+    resolvePlaceNameAsync(currentPlaceId)
     if UI and UI.clampFrameToViewport then UI.clampFrameToViewport(mainWin, false, 1, 0) end
     if refreshUI then refreshUI() end
 end
 
 local function cleanupModule()
     clearMarkers()
-    for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
-    conns = {}
+    cancelSpawn()
+    if spawnConn then spawnConn:Disconnect(); spawnConn = nil end
+    for _, request in pairs(nameJobs) do pcall(task.cancel, request.job) end
+    table.clear(nameJobs)
     if gui and gui.Parent then pcall(function() gui:Destroy() end) end
     gui = nil; mainWin = nil
 end
@@ -872,9 +899,8 @@ if VH.I18n and VH.I18n.onLanguageChanged then
     end)
 end
 
-resolvePlaceNameAsync(currentPlaceId)
 rebuildWorldMarkers()
-if S.CheckpointAutoSpawn then task.defer(tryAutoSpawn) end
+if S.CheckpointAutoSpawn then spawnJob = task.defer(tryAutoSpawn) end
 
 UI.openPlaceCheckpointsWindow = openCheckpointsWindow
 UI.saveQuickPlaceCheckpoint = captureCurrentCheckpoint
@@ -883,6 +909,7 @@ registerModule("World", "Place Checkpoints", 580, 50, true, S.CheckpointAutoSpaw
     S.CheckpointAutoSpawn = v
     local bucket = getPlaceBucket(false)
     if bucket then bucket.autoSpawnEnabled = v end
+    syncSpawn()
     if saveCheckpoints then pcall(saveCheckpoints) end
     if saveConfig then pcall(saveConfig) end
     if v then
@@ -906,6 +933,7 @@ end, function(drawer)
     addToggleOption(drawer, "Auto-Spawn on Saved Point", S.CheckpointAutoSpawn == true, function(v)
         S.CheckpointAutoSpawn = v
         local bucket = getPlaceBucket(false); if bucket then bucket.autoSpawnEnabled = v end
+        syncSpawn()
         if saveCheckpoints then pcall(saveCheckpoints) end
         if saveConfig then pcall(saveConfig) end
     end)
@@ -915,3 +943,4 @@ end, function(drawer)
         if saveConfig then pcall(saveConfig) end
     end)
 end, false)
+syncSpawn()

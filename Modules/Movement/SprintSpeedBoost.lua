@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local State = VH.State
 local S = State.S
 local Utils = VH.Utils
@@ -16,6 +16,7 @@ function Utils.releaseSprint()
         owner.WalkSpeed = (S.ForceWalkSpeed and S.WalkSpeed) or (S.TallAnim and 34) or before
     end
     owner, before, applied = nil, nil, nil
+    State.sprintApplied = false
 end
 
 function Utils.updateSprint(hum)
@@ -23,38 +24,32 @@ function Utils.updateSprint(hum)
         Utils.releaseSprint()
         owner, before = hum, hum.WalkSpeed
     end
+    State.sprintApplied = true
     applied = S.SprintSpeed
     if hum.WalkSpeed ~= applied then hum.WalkSpeed = applied end
 end
-Utils.registerCleanup("Sprint", Utils.releaseSprint)
-
 function Utils.beginSprintHold(key)
-    if State.shiftSprintHeld or State.isBindingKey or not State.uiRunning then return end
+    if not S.SprintEnabled or State.shiftSprintHeld or State.isBindingKey or not State.uiRunning then return end
     if key == Enum.KeyCode.Unknown or key ~= S.SprintKey then return end
     if VH.Services.UserInputService:GetFocusedTextBox() or UI.isModuleDisabled("Sprint Speed Boost") then return end
-    local button = UI.moduleButtons["Sprint Speed Boost"]
-    if not button or not button.SetActive then return end
-    State.sprintTemporary = not S.SprintEnabled
     State.shiftSprintHeld, State.sprintHeldKey = true, key
-    if State.sprintTemporary then button.SetActive(true) end
 end
 
 function Utils.endSprintHold()
-    local temporary = State.sprintTemporary
-    State.shiftSprintHeld, State.sprintHeldKey, State.sprintTemporary = false, nil, false
-    local button = UI.moduleButtons["Sprint Speed Boost"]
-    if temporary and button then button.SetActive(false) end
-    if not State.mobileSprintHold then Utils.releaseSprint() end
+    State.shiftSprintHeld, State.sprintHeldKey = false, nil
+    if not (S.SprintEnabled and State.mobileSprintHold) then Utils.releaseSprint() end
 end
+
+local function stopSprint()
+    State.mobileSprintHold = false
+    Utils.endSprintHold()
+end
+Utils.registerCleanup("Sprint", stopSprint)
 
 registerModule("Movement", "Sprint Speed Boost", 300, 50, true, S.SprintEnabled, function(v)
     S.SprintEnabled = v
-    if not v then
-        State.shiftSprintHeld, State.sprintHeldKey = false, nil
-        if not State.mobileSprintHold then Utils.releaseSprint() end
-    end
-    if not State.sprintTemporary then saveConfig() end
-    if not v then State.sprintTemporary = false end
+    if not v then stopSprint() end
+    saveConfig()
 end, function(drawer)
     UI.addKeybindOption(drawer, "Sprint Speed Boost", S.SprintKey or Enum.KeyCode.LeftShift, function(key)
         Utils.endSprintHold()

@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local Utils = {}
 
 local Services = VH.Services
@@ -804,32 +804,37 @@ end
 
 -- Only Lighting and the active camera can display post-processing effects.
 do
-    local fog, atmospheres, fogAdded
+    local fog
     function Utils.toggleNoFog(enabled)
         State.S.NoFog, State.S.ClearVision = enabled, enabled
         local light = Services.Lighting
         if not enabled then
             if not fog then return end
-            if fogAdded then fogAdded:Disconnect(); fogAdded = nil end
-            light.FogStart, light.FogEnd = fog.start, fog.finish
-            for obj, previous in pairs(atmospheres) do
-                if obj.Parent then
-                    if obj.Density == 0 then obj.Density = previous.density end
-                    if obj.Haze == 0 then obj.Haze = previous.haze end
-                end
-            end
-            fog, atmospheres = nil, nil
+            local previous = fog
+            fog = nil
+            previous.added:Disconnect()
+            previous.removed:Disconnect()
+            light.FogStart, light.FogEnd = previous.start, previous.finish
+            for obj in pairs(previous.saved) do previous.restore(obj) end
             return
         end
         if fog then return end
-        fog = {start = light.FogStart, finish = light.FogEnd}
-        atmospheres = setmetatable({}, {__mode = "k"})
+        local session = {start = light.FogStart, finish = light.FogEnd, saved = {}}
+        fog = session
         local function apply(obj)
-            if not atmospheres or not obj:IsA("Atmosphere") or atmospheres[obj] then return end
-            atmospheres[obj] = {density = obj.Density, haze = obj.Haze}
+            if fog ~= session or not obj:IsA("Atmosphere") or session.saved[obj] then return end
+            session.saved[obj] = {density = obj.Density, haze = obj.Haze}
             obj.Density, obj.Haze = 0, 0
         end
-        fogAdded = light.ChildAdded:Connect(apply)
+        function session.restore(obj)
+            local saved = session.saved[obj]
+            if not saved then return end
+            session.saved[obj] = nil
+            if obj.Density == 0 then obj.Density = saved.density end
+            if obj.Haze == 0 then obj.Haze = saved.haze end
+        end
+        session.added = light.ChildAdded:Connect(apply)
+        session.removed = light.ChildRemoved:Connect(session.restore)
         for _, obj in ipairs(light:GetChildren()) do apply(obj) end
         light.FogStart, light.FogEnd = 9e9, 9e9
     end
@@ -838,7 +843,7 @@ do
     local lightWatch, cameraWatch, replacement
     local function watchContainer(parent)
         if not parent then return end
-        local saved = setmetatable({}, {__mode = "k"})
+        local saved = {}
         local function restore(obj)
             if saved[obj] ~= nil then
                 local lag = State.lagReducerOriginals
@@ -917,7 +922,7 @@ end
 
 -- Shared graphics properties. Reducer overrides the shader until it releases its layer.
 do
-    local layers = setmetatable({}, {__mode = "k"})
+    local layers = {}
     local waterKeys = {WaterWaveSize="WaveSize", WaterWaveSpeed="WaveSpeed", WaterReflectance="Reflectance"}
     function Utils.renderLayer(obj, key, layer, value)
         local values = layers[obj]
@@ -1056,7 +1061,7 @@ end
 
 -- Both controls share ownership, so one cannot undo the other.
 do
-    local suppressed = setmetatable({}, {__mode = "k"})
+    local suppressed = {}
     local connection, generation = nil, 0
     local disposed = false
     local function silence(obj)
@@ -1372,13 +1377,48 @@ local function resolveClearTeleportQueue()
     )
 end
 
-Utils.clearTeleportQueue = function()
+local function buildAutoReinjectPayload(loaderUrl, preferLocalDev)
+    local urlStr = tostring(loaderUrl or "https://raw.githubusercontent.com/MizunoSync/WASOR/main/github_loader.lua")
+    if preferLocalDev == true then
+        return string.format([[
+            repeat task.wait() until game:IsLoaded()
+            local _g = _G.WASOR_ScreenGui and _G.WASOR_ScreenGui.Parent
+            if (_G.WASOR_Loaded and _g) or _G.WASOR_Loading then return end
+            _G.WASOR_FromAutoReinject = true
+            pcall(function()
+                if isfile and readfile and isfile("WASOR/init.lua") then
+                    loadstring(readfile("WASOR/init.lua"), "WASOR/init.lua")()
+                else
+                    loadstring(game:HttpGet(%q))()
+                end
+            end)
+        ]], urlStr)
+    end
+    return string.format([[
+        repeat task.wait() until game:IsLoaded()
+        local _g = _G.WASOR_ScreenGui and _G.WASOR_ScreenGui.Parent
+        if (_G.WASOR_Loaded and _g) or _G.WASOR_Loading then return end
+        _G.WASOR_FromAutoReinject = true
+        pcall(function()
+            loadstring(game:HttpGet(%q))()
+        end)
+    ]], urlStr)
+end
+
+local function removeGeneratedAutoexec()
     pcall(function()
-        if delfile and isfile then
-            if isfile("autoexec/WASOR.lua") then delfile("autoexec/WASOR.lua") end
-            if isfile("wasor_reinject.lua") then delfile("wasor_reinject.lua") end
+        local path = "autoexec/WASOR.lua"
+        if not (delfile and isfile and readfile and isfile(path)) then return end
+        local content = readfile(path)
+        local url = _G.WASOR_QueueLoaderUrl
+        if content == buildAutoReinjectPayload(url, false) or content == buildAutoReinjectPayload(url, true) then
+            delfile(path)
         end
     end)
+end
+
+Utils.clearTeleportQueue = function()
+    removeGeneratedAutoexec()
     local clearFn = resolveClearTeleportQueue()
     if clearFn then
         pcall(clearFn)
@@ -1417,11 +1457,7 @@ Utils.restoreTeleportControls = function(reason)
         pcall(cfg.clearPendingTeleportFlag)
     end
 
-    pcall(function()
-        if delfile and isfile and isfile("autoexec/WASOR.lua") then
-            delfile("autoexec/WASOR.lua")
-        end
-    end)
+    removeGeneratedAutoexec()
 
     if State.teleportPendingRestores then
         local pending = State.teleportPendingRestores
@@ -1543,7 +1579,7 @@ Utils.setupAutoRejoin = function()
             if kind == "teleport" then
                 Utils.restoreTeleportControls(errMsg ~= "" and errMsg or errCodeName)
                 local displayMsg = (errMsg ~= "" and errMsg) or (errCodeName ~= "" and errCodeName) or "Teleport error"
-                Utils.notify("[WASOR 5.5] Teleport message: " .. displayMsg .. " (UI preserved)", Color3.fromRGB(218, 170, 42))
+                Utils.notify("[WASOR 5.6] Teleport message: " .. displayMsg .. " (UI preserved)", Color3.fromRGB(218, 170, 42))
                 return
             end
 
@@ -1570,7 +1606,7 @@ Utils.setupAutoRejoin = function()
             if Services.LP and player and player ~= Services.LP then return end
             local detail = tostring((err and err ~= "" and err) or result or "Unknown error")
             Utils.restoreTeleportControls(detail)
-            Utils.notify("[WASOR 5.5] Teleport Failed: " .. detail .. " (UI preserved)", Color3.fromRGB(218, 38, 38))
+            Utils.notify("[WASOR 5.6] Teleport Failed: " .. detail .. " (UI preserved)", Color3.fromRGB(218, 38, 38))
         end)
         table.insert(S.Connections, tpFailConn)
     end)
@@ -1589,7 +1625,7 @@ Utils.setupAutoRejoin = function()
                     end
                 elseif tpState == Enum.TeleportState.Failed then
                     Utils.restoreTeleportControls("Teleport failed")
-                    Utils.notify("[WASOR 5.5] Teleport Failed (UI preserved)", Color3.fromRGB(218, 38, 38))
+                    Utils.notify("[WASOR 5.6] Teleport Failed (UI preserved)", Color3.fromRGB(218, 38, 38))
                 end
             end)
             table.insert(S.Connections, onTpConn)
@@ -1597,44 +1633,9 @@ Utils.setupAutoRejoin = function()
     end)
 end
 
-local function buildAutoReinjectPayload(loaderUrl, preferLocalDev)
-    local urlStr = tostring(loaderUrl or "https://raw.githubusercontent.com/MizunoSync/WASOR/main/github_loader.lua")
-    if preferLocalDev == true then
-        return string.format([[
-            repeat task.wait() until game:IsLoaded()
-            local _g = _G.WASOR_ScreenGui and _G.WASOR_ScreenGui.Parent
-            if (_G.WASOR_Loaded and _g) or _G.WASOR_Loading then return end
-            _G.WASOR_FromAutoReinject = true
-            pcall(function()
-                if isfile and readfile and isfile("WASOR/init.lua") then
-                    loadstring(readfile("WASOR/init.lua"), "WASOR/init.lua")()
-                else
-                    loadstring(game:HttpGet(%q))()
-                end
-            end)
-        ]], urlStr)
-    end
-    return string.format([[
-        repeat task.wait() until game:IsLoaded()
-        local _g = _G.WASOR_ScreenGui and _G.WASOR_ScreenGui.Parent
-        if (_G.WASOR_Loaded and _g) or _G.WASOR_Loading then return end
-        _G.WASOR_FromAutoReinject = true
-        pcall(function()
-            loadstring(game:HttpGet(%q))()
-        end)
-    ]], urlStr)
-end
-
 Utils.setupAutoReinject = function(force)
     local S = State.S
     if not S then return false end
-
-    pcall(function()
-        if delfile and isfile then
-            if isfile("autoexec/WASOR.lua") then delfile("autoexec/WASOR.lua") end
-            if isfile("wasor_reinject.lua") then delfile("wasor_reinject.lua") end
-        end
-    end)
 
     if not S.AutoReinject then
         State.teleportQueued = false
@@ -1642,6 +1643,7 @@ Utils.setupAutoReinject = function(force)
         return false
     end
 
+    removeGeneratedAutoexec()
     if State.teleportQueued and not force then
         return true
     end
@@ -1674,6 +1676,7 @@ Utils.setupAutoReinject = function(force)
             if makefolder and isfolder and not isfolder("autoexec") then
                 makefolder("autoexec")
             end
+            if not isfile or isfile("autoexec/WASOR.lua") then error("Refusing to overwrite an existing or unverified autoexec file") end
             writefile("autoexec/WASOR.lua", code)
         end)
         State.teleportQueued = okWrite == true
@@ -1763,13 +1766,13 @@ Utils.executeTeleport = function(opts)
         end)
         if not ok then
             Utils.restoreTeleportControls(tostring(err))
-            Utils.notify("[WASOR 5.5] Teleport Failed: " .. tostring(err) .. " (UI preserved)", Color3.fromRGB(218, 38, 38))
+            Utils.notify("[WASOR 5.6] Teleport Failed: " .. tostring(err) .. " (UI preserved)", Color3.fromRGB(218, 38, 38))
             return false
         end
         task.delay(15, function()
             if State.isTeleporting and State.teleportToken == myToken then
                 Utils.restoreTeleportControls("Teleport timed out")
-                Utils.notify("[WASOR 5.5] Teleport timed out — controls restored (UI preserved)", Color3.fromRGB(218, 170, 42))
+                Utils.notify("[WASOR 5.6] Teleport timed out — controls restored (UI preserved)", Color3.fromRGB(218, 170, 42))
             end
         end)
         return true
@@ -2451,13 +2454,17 @@ Utils.removeOverhead = function(p)
     end)
 end
 
-State.origDisplayDistTypes = State.origDisplayDistTypes or setmetatable({}, { __mode = "k" })
+State.origDisplayDistTypes = State.origDisplayDistTypes or {}
 
 Utils.syncRobloxNametagVisibility = function()
     local S = State.S
     local hideForNames = (S.ESPNames == true) and (S.ShowNamesHideRoblox ~= false)
     local hideForOverheads = (S.OverheadInfo == true)
     local hideAllOthers = (S.HideNametags == true)
+
+    if not hideAllOthers and not hideForOverheads and not hideForNames and next(State.origDisplayDistTypes) == nil then
+        return
+    end
 
     for _, p in ipairs(Services.Players:GetPlayers()) do
         if p ~= Services.LP and p.Character then

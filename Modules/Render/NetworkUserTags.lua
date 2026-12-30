@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local State = VH.State
 local S = State.S
 local UI = VH.UI
@@ -17,6 +17,18 @@ local addToggleOption = UI.addToggleOption
 local saveConfig = VH.Config.saveConfig
 
 registerModule("Render", "Network User Tags", 440, 50, true, S.NetworkTags, function(v)
+    if v and (S.EulaAccepted ~= true or S.ChatNameConsent ~= true) then
+        S.NetworkTags = false
+        local mod = UI.moduleButtons["Network User Tags"]
+        if mod and mod.SyncActive then mod.SyncActive(false) end
+        if UI.openNetworkTerms then
+            UI.openNetworkTerms(function()
+                local m = UI.moduleButtons["Network User Tags"]
+                if m and m.SetActive then m.SetActive(true, true) end
+            end)
+        end
+        return
+    end
     S.NetworkTags = v
     if VH.syncChatSession then VH.syncChatSession() end
     v = S.NetworkTags

@@ -57,7 +57,7 @@ cleanAllPreviousInstances({
 	"PotassiumEmoteHub"
 })
 
-local VH = _G.VoidHub or (getgenv and getgenv().VoidHub) or (shared and shared.VoidHub)
+local VH = _G.WASOR or (getgenv and getgenv().WASOR) or (shared and shared.WASOR)
 local isClassic = false
 local isWasorModern = true
 
@@ -333,7 +333,7 @@ function CTheme.getCarbonAsset()
 	end
 	return nil
 end
-CTheme.outlineLabels = setmetatable({}, { __mode = "k" })
+CTheme.outlineLabels = {}
 function CTheme.refreshOutlines(settings)
     local mode = (settings and settings.UITextOutlineMode) or "Black Outline"
     if mode == CTheme.lastOutline and mode ~= "Match Theme" and mode ~= "Match Menu Theme" then return end
@@ -399,6 +399,8 @@ ScreenGui.Parent = targetGuiParent
 if StudioTheme.isModern then
 	for _, d in ipairs(ScreenGui:GetDescendants()) do CTheme.applyOutline(d) end
 	ScreenGui.DescendantAdded:Connect(CTheme.applyOutline)
+	ScreenGui.DescendantRemoving:Connect(function(obj) CTheme.outlineLabels[obj] = nil end)
+	ScreenGui.Destroying:Connect(function() table.clear(CTheme.outlineLabels) end)
 end
 
 local MainFrame = Instance.new("Frame")
@@ -1250,13 +1252,26 @@ SearchBox.FocusLost:Connect(function(enterPressed)
 	end
 end)
 
+if VH and VH.UI and VH.UI.funWindows then
+    local windows = VH.UI.funWindows
+    local function reopen(show)
+        if not ScreenGui.Parent then return false end
+        MainFrame.Visible = show or not MainFrame.Visible
+        return true
+    end
+    windows["FeEmotes.lua"] = reopen
+    ScreenGui.Destroying:Connect(function()
+        if windows["FeEmotes.lua"] == reopen then windows["FeEmotes.lua"] = nil end
+    end)
+end
+
 local keyConn = UserInputService.InputBegan:Connect(function(input, processed)
-	if not processed then
+	if not processed and not UserInputService:GetFocusedTextBox() and not (VH and VH.State and VH.State.isBindingKey) then
 		local curS = VH and VH.State and VH.State.S
-		local bindKey = (curS and curS.EmoteHubKey) or Enum.KeyCode.Comma
+		local bindKey = (curS and curS.EmoteHubKey) or (not curS and Enum.KeyCode.Comma or Enum.KeyCode.Unknown)
 		if bindKey ~= Enum.KeyCode.Unknown and input.KeyCode == bindKey then
 			MainFrame.Visible = not MainFrame.Visible
-		elseif input.KeyCode == Enum.KeyCode.X then
+		elseif not curS and input.KeyCode == Enum.KeyCode.X then
 			StopEmote()
 		end
 	end

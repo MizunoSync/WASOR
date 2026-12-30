@@ -1,4 +1,4 @@
-local VH=_G.VoidHub
+local VH=_G.WASOR
 local UI=VH.UI
 local activeClose
 local generation=0
@@ -400,25 +400,66 @@ local function openPicker(version)
         end
         if type(body)=="table" and type(body.data)=="table" then return body end
     end
-    local function download(url)
-        local reason="Cannot reach Roblox. Check HTTP access."
+    local order,requestId="Asc",0
+    local proxies={
+        {"RoProxy",function(url) return "https://games.roproxy.com"..url:sub(#"https://games.roblox.com"+1) end},
+        {"AllOrigins",function(url) return "https://api.allorigins.win/raw?url="..httpService:UrlEncode(url) end},
+    }
+    local function readList(url,viaProxy)
+        local ok,r
         if type(requestFn)=="function" then
-            local ok,r=pcall(requestFn,{Url=url,Method="GET",Timeout=10})
-            if ok then
-                local code=type(r)=="table" and tonumber(r.StatusCode or r.Status or r.status_code)
-                if code==429 then return nil,"Rate limited. Retry in 30 seconds.",30 end
-                if code and code>=400 and code<500 then return nil,"Roblox returned HTTP "..code.."." end
-                local result=decode(type(r)=="table" and (r.Body or r.body or r) or r)
-                if result then return result end
-                reason="Invalid server list. Try Refresh."
+            ok,r=pcall(requestFn,{Url=url,Method="GET",Timeout=4})
+        else
+            ok,r=pcall(function() return game:HttpGet(url) end)
+        end
+        if not ok then
+            local code=tostring(r):match("%f[%d](4%d%d)%f[%D]")
+            if code then return nil,tonumber(code) end
+            return nil
+        end
+        local code=type(r)=="table" and tonumber(r.StatusCode or r.Status or r.status_code)
+        if code and code~=200 then return nil,code end
+        local raw=type(r)=="table" and (r.Body or r.body or r) or r
+        if type(raw)=="string" and #raw>2000000 then return nil end
+        local result=decode(raw)
+        if not result or not viaProxy then return result end
+        local cursorValue=result.nextPageCursor
+        if cursorValue~=nil and (type(cursorValue)~="string" or #cursorValue>2048) then return nil end
+        local count=0
+        for k,v in pairs(result.data) do
+            count+=1
+            if count>100 or type(k)~="number" or type(v)~="table" or type(v.id)~="string"
+                or #v.id~=36 or not v.id:match("^%x+%-%x+%-%x+%-%x+%-%x+$")
+                or not number(v.playing) or not number(v.maxPlayers) or v.maxPlayers==0 then return nil end
+            v.region=nil
+        end
+        if count==0 or count~=#result.data then return nil end
+        return result
+    end
+    local function download(url,ticket)
+        for i=0,#proxies do
+            if not live or ticket~=requestId then return end
+            local target=url
+            if i>0 then
+                notify("Trying "..proxies[i][1].." ...")
+                target=proxies[i][2](url)
+            end
+            local result,code=readList(target,i>0)
+            if result then return result,nil,nil,i>0 and proxies[i][1] or nil end
+            if code==429 then return nil,"Rate limited. Retry in 30 seconds.",30 end
+            if i==0 and code and code>=400 and code<500 then return nil,"Roblox returned HTTP "..code.."." end
+            if i==0 and not code and type(requestFn)=="function" then
+                if not live or ticket~=requestId then return end
+                local ok,raw=pcall(function() return game:HttpGet(url) end)
+                if ok then
+                    local direct=decode(raw)
+                    if direct then return direct end
+                elseif tostring(raw):match("%f[%d]4%d%d%f[%D]") then
+                    return nil,"Roblox rejected the request. Try later.",30
+                end
             end
         end
-        local ok,raw=pcall(function() return game:HttpGet(url) end)
-        if ok then
-            local result=decode(raw)
-            if result then return result end
-        end
-        return nil,reason
+        return nil,"Roblox and fallback services unavailable."
     end
     local function report(reason)
         loading=false
@@ -427,7 +468,7 @@ local function openPicker(version)
         if #servers==0 then empty.Text=reason end
         warn("[Server Picker] "..placeKey.." - "..reason)
     end
-    local order,requestId="Asc",0
+    
     fetch=function(more)
         if not live or loading or joining or (more and not cursor) then return end
         if os.clock()<cooldown then notify("Retry in "..math.ceil(cooldown-os.clock()).."s",true);return end
@@ -445,7 +486,7 @@ local function openPicker(version)
             report("Request timed out. Press Refresh to retry.")
         end)
         task.spawn(function()
-            local ok,response,err,waitFor=pcall(download,url)
+            local ok,response,err,waitFor,source=pcall(download,url,ticket)
             if not live or requestId~=ticket then return end
             loading=false
             cooldown=os.clock()+(waitFor or 2)
@@ -482,6 +523,8 @@ local function openPicker(version)
                 reload.Text="Refresh"
             elseif #servers==0 and next(response.data) then
                 report("Unknown server format. Try Refresh.")
+            elseif source then
+                notify(source.."  •  "..#servers.." servers loaded")
             end
         end)
     end

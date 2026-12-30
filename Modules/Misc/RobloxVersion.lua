@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local Services = VH.Services
 local State = VH.State
 local Utils = VH.Utils
@@ -146,8 +146,12 @@ local function readClient()
     if ok and type(value) == "string" and value:match("%d") then cachedData.clientVersion = value end
     cachedData.placeVersion = tostring(game.PlaceVersion or cachedData.placeVersion)
 end
-readClient()
+local jobs = {}
 local function cancelRefresh()
+    for job in pairs(jobs) do
+        if job ~= coroutine.running() then pcall(task.cancel, job) end
+    end
+    table.clear(jobs)
     generation += 1
     cachedData.isFetching = false
 end
@@ -174,10 +178,11 @@ local function refreshVersions(force)
                 finished == 3 and Color3.fromRGB(50,195,75) or Color3.fromRGB(230,176,72))
         end
     end
-    task.delay(10, finish)
+    local timeout = task.delay(10, finish)
+    if timeout then jobs[timeout] = true end
     local complete = 0
     for _, endpoint in ipairs({"current", "future", "past"}) do
-        task.spawn(function()
+        local job = task.spawn(function()
             for attempt = 1, 2 do
                 if not active() then return end
                 local ok, data = pcall(fetchEndpoint, endpoint)
@@ -193,6 +198,7 @@ local function refreshVersions(force)
             complete += 1
             if complete == 3 then finish() else updateAllDisplays() end
         end)
+        if active() and job and coroutine.status(job) ~= "dead" then jobs[job] = true end
     end
 end
 
@@ -253,15 +259,6 @@ local function createOverlay()
         S.RobloxVersionOffsetY = textLabel.Position.Y.Offset
         if saveConfig then saveConfig() end
     end)
-    local shortcut = UserInputService.InputBegan:Connect(function(input, processed)
-        if processed or State.isBindingKey or not State.uiRunning or UserInputService:GetFocusedTextBox() then return end
-        if input.KeyCode == Enum.KeyCode.RightShift then
-            local mod = UI.moduleButtons["Roblox Version"]
-            if mod then mod.SetActive(not overlayGui.Enabled) end
-        end
-    end)
-    overlayGui.Destroying:Connect(function() shortcut:Disconnect() end)
-
     return overlayGui
 end
 
@@ -321,10 +318,16 @@ end, function(drawer)
         notify("Version info copied to clipboard!", Color3.fromRGB(50, 195, 75))
     end)
 
-    refreshVersions(false)
     drawerRows.client = addInfoRowOption(drawer, "Client Version", cachedData.clientVersion)
     drawerRows.place = addInfoRowOption(drawer, "Place Version", cachedData.placeVersion)
     drawerRows["WEAO Current"] = addInfoRowOption(drawer, "WEAO Current", formatVersionShort(cachedData.current))
     drawerRows["WEAO Future"] = addInfoRowOption(drawer, "WEAO Future", formatVersionShort(cachedData.future))
     drawerRows["WEAO Past"] = addInfoRowOption(drawer, "WEAO Past", formatVersionShort(cachedData.past))
+    UI.watchPanelVisibility(drawer, function(open)
+        if open then
+            refreshVersions(false)
+        elseif not S.RobloxVersion then
+            cancelRefresh()
+        end
+    end)
 end)

@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local Logger = {}
 
 local Services = VH.Services
@@ -52,31 +52,7 @@ local function appendLog(message, kind, timestamp, color)
     if State.activeConsoleFeed then State.activeConsoleFeed:AddEntry() end
 end
 
-Logger.logMessage = function(sender, text, color)
-    appendLog(string.format("[%s]: %s", sender, text), Enum.MessageType.MessageOutput, os.date("%H:%M:%S"), color)
-end
-
-Logger.connectConsoleLogger = function()
-    local service = game:GetService("LogService")
-    pcall(function()
-        for _, log in ipairs(service:GetLogHistory()) do
-            local time = log.timestamp
-            if time and time > 1e11 then time /= 1000 end
-            appendLog(log.message, log.messageType, os.date("%H:%M:%S", time))
-        end
-    end)
-    local con = service.MessageOut:Connect(function(message, kind)
-        appendLog(message, kind, os.date("%H:%M:%S"))
-    end)
-    table.insert(State.S.Connections, con)
-end
-
-local lastChats = {}
-local function isDuplicateChat(speaker, message)
-    local t = tick(); local last = lastChats[speaker]
-    if last and last.message == message and (t - last.time) < 0.2 then return true end
-    lastChats[speaker] = {message = message, time = t}; return false
-end
+local panels = {}
 
 local function appendToChatLogFile(timestamp, speaker, message)
     pcall(function()
@@ -91,68 +67,107 @@ local function appendToChatLogFile(timestamp, speaker, message)
     end)
 end
 
-Logger.connectChatLogger = function()
-    local chatService = game:GetService("TextChatService"); local useModern = false
-    local S = State.S
-    pcall(function() if chatService.ChatVersion == Enum.ChatVersion.TextChatService then useModern = true end end)
+local function startConsole(session)
+    session.connections.output = game:GetService("LogService").MessageOut:Connect(function(message, kind)
+        if session.live() then appendLog(message, kind, os.date("%H:%M:%S")) end
+    end)
+end
 
-    if useModern then
-        pcall(function()
-            local modernCon = chatService.MessageReceived:Connect(function(msgObj)
-                local speaker = "System"
-                if msgObj.TextSource then
-                    local p = Services.Players:GetPlayerByUserId(msgObj.TextSource.UserId)
-                    if p then speaker = p.DisplayName else speaker = msgObj.TextSource.DisplayName or "System" end
-                end
-                local text = msgObj.Text
-                if isDuplicateChat(speaker, text) then return end
-                local timestamp = os.date("%H:%M:%S")
-                local log = { Speaker = speaker, Message = text, Timestamp = timestamp, Color = Color3.fromRGB(200, 200, 200) }
-                table.insert(S.ChatHistory, log)
-                if #S.ChatHistory > 200 then table.remove(S.ChatHistory, 1) end
-                if State.activeChatFeed then State.activeChatFeed:AddEntry() end
-                appendToChatLogFile(timestamp, speaker, text)
-                if S.ToastChatEnabled and speaker ~= Services.LP.DisplayName then
-                    if VH.UI and VH.UI.showToast then VH.UI.showToast(speaker .. ": " .. text, State.currentThemeColor) end
-                end
-            end)
-            table.insert(S.Connections, modernCon)
+local function startChat(session)
+    local players, S = Services.Players, State.S
+    local lastChats = {}
+    local function receive(id, speaker, text)
+        if not session.live() or type(text) ~= "string" then return end
+        local now, last = tick(), lastChats[id]
+        if last and last.message == text and now - last.time < 0.2 then return end
+        lastChats[id] = {message = text, time = now}
+        local timestamp = os.date("%H:%M:%S")
+        table.insert(S.ChatHistory, {
+            Speaker = speaker, Message = text, Timestamp = timestamp, Color = Color3.fromRGB(200, 200, 200)
+        })
+        if #S.ChatHistory > 200 then table.remove(S.ChatHistory, 1) end
+        if State.activeChatFeed then State.activeChatFeed:AddEntry() end
+        appendToChatLogFile(timestamp, speaker, text)
+        if session.live() and S.ToastChatEnabled and id ~= Services.LP.UserId and VH.UI and VH.UI.showToast then
+            VH.UI.showToast(speaker .. ": " .. text, State.currentThemeColor)
+        end
+    end
+    local chat = game:GetService("TextChatService")
+    local modern = false
+    pcall(function() modern = chat.ChatVersion == Enum.ChatVersion.TextChatService end)
+    session.connections.left = players.PlayerRemoving:Connect(function(player)
+        lastChats[player.UserId] = nil
+        if session.connections[player] then session.connections[player]:Disconnect(); session.connections[player] = nil end
+    end)
+    if modern then
+        session.connections.messages = chat.MessageReceived:Connect(function(msg)
+            if not session.live() then return end
+            local id = msg.TextSource and msg.TextSource.UserId
+            local player = id and players:GetPlayerByUserId(id)
+            receive(id or "system", player and player.DisplayName or (id and tostring(id)) or "System", msg.Text)
         end)
     else
-        pcall(function()
-            for _, p in ipairs(Services.Players:GetPlayers()) do
-                S.ChatConnections[p] = p.Chatted:Connect(function(msg)
-                    local speaker = p.DisplayName
-                    if isDuplicateChat(speaker, msg) then return end
-                    local timestamp = os.date("%H:%M:%S")
-                    local log = { Speaker = speaker, Message = msg, Timestamp = timestamp, Color = Color3.fromRGB(200, 200, 200) }
-                    table.insert(S.ChatHistory, log)
-                    if #S.ChatHistory > 200 then table.remove(S.ChatHistory, 1) end
-                    if State.activeChatFeed then State.activeChatFeed:AddEntry() end
-                    appendToChatLogFile(timestamp, speaker, msg)
-                    if S.ToastChatEnabled and p ~= Services.LP then
-                        if VH.UI and VH.UI.showToast then VH.UI.showToast(speaker .. ": " .. msg, State.currentThemeColor) end
-                    end
-                end)
-            end
-            local playerAddedCon = Services.Players.PlayerAdded:Connect(function(p)
-                S.ChatConnections[p] = p.Chatted:Connect(function(msg)
-                    local speaker = p.DisplayName
-                    if isDuplicateChat(speaker, msg) then return end
-                    local timestamp = os.date("%H:%M:%S")
-                    local log = { Speaker = speaker, Message = msg, Timestamp = timestamp, Color = Color3.fromRGB(200, 200, 200) }
-                    table.insert(S.ChatHistory, log)
-                    if #S.ChatHistory > 200 then table.remove(S.ChatHistory, 1) end
-                    if State.activeChatFeed then State.activeChatFeed:AddEntry() end
-                    appendToChatLogFile(timestamp, speaker, msg)
-                    if S.ToastChatEnabled and p ~= Services.LP then
-                        if VH.UI and VH.UI.showToast then VH.UI.showToast(speaker .. ": " .. msg, State.currentThemeColor) end
-                    end
-                end)
+        local function attach(player)
+            if not session.live() or session.connections[player] then return end
+            session.connections[player] = player.Chatted:Connect(function(text)
+                receive(player.UserId, player.DisplayName, text)
             end)
-            table.insert(S.Connections, playerAddedCon)
-        end)
+        end
+        session.connections.joined = players.PlayerAdded:Connect(attach)
+        for _, player in ipairs(players:GetPlayers()) do attach(player) end
     end
+end
+
+function Logger.bindPanel(drawer, kind)
+    if panels[kind] then panels[kind]() end
+    local window = drawer.Parent
+    local container = window.Parent
+    local session, disposed
+    local watchers = {}
+    local function visible()
+        return not disposed and State.uiRunning and window.Parent == container
+            and not window:GetAttribute("Folded")
+            and container.Visible and window.Visible and window:GetAttribute("UserOpen") == true
+    end
+    local function stop()
+        local old = session
+        session = nil
+        if old then
+            for _, conn in pairs(old.connections) do conn:Disconnect() end
+            table.clear(old.connections)
+        end
+    end
+    local function sync()
+        if not visible() then stop(); return end
+        if session then return end
+        local current = {connections = {}}
+        current.live = function() return session == current and visible() end
+        session = current
+        local ok, err = pcall(kind == "chat" and startChat or startConsole, current)
+        if not ok then
+            stop()
+            warn("[WASOR] Cannot start " .. kind .. " logger: " .. tostring(err))
+        end
+    end
+    local function dispose()
+        if disposed then return end
+        disposed = true
+        stop()
+        for _, conn in ipairs(watchers) do conn:Disconnect() end
+        table.clear(watchers)
+        panels[kind] = nil
+    end
+    panels[kind] = dispose
+    watchers[1] = window:GetAttributeChangedSignal("UserOpen"):Connect(sync)
+    watchers[2] = window:GetPropertyChangedSignal("Visible"):Connect(sync)
+    watchers[3] = container:GetPropertyChangedSignal("Visible"):Connect(sync)
+    watchers[4] = drawer.Destroying:Connect(dispose)
+    watchers[5] = window:GetAttributeChangedSignal("Folded"):Connect(sync)
+    sync()
+end
+
+function Logger.shutdown()
+    for _, dispose in pairs(panels) do dispose() end
 end
 
 VH.Logger = Logger

@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local Cleanup = {}
 
 local Services = VH.Services
@@ -219,17 +219,17 @@ Cleanup.destroyAllESP = function()
         end
         _G.WASOR_ActiveDrawings = {}
     end
-    if cleardrawcache then
-        pcall(cleardrawcache)
-    end
 end
 
 Cleanup.cleanupAll = function()
+    if VH.cleanupStarted then return end
+    VH.cleanupStarted = true
     _G.WASOR_Loaded = false
-    _G.WASOR_Loading = false
+    if not _G.WASOR_LoaderSession then _G.WASOR_Loading = false end
     _G.WASOR_Reloading = false
     local S = State.S
     State.uiRunning = false
+    if VH.Logger and VH.Logger.shutdown then VH.Logger.shutdown() end
     if State.releaseHumanoidWatchers then State.releaseHumanoidWatchers() end
     State.teleportQueued = false
     State.isTeleporting = false
@@ -253,13 +253,6 @@ Cleanup.cleanupAll = function()
     end
 
     pcall(function()
-        if VH.Utils and VH.Utils.clearTeleportQueue then
-        elseif delfile and isfile and isfile("autoexec/WASOR.lua") then
-            delfile("autoexec/WASOR.lua")
-        end
-    end)
-
-    pcall(function()
         if _G.WASOR_ScreenGui and _G.WASOR_ScreenGui.Parent then
             pcall(function() _G.WASOR_ScreenGui:Destroy() end)
             _G.WASOR_ScreenGui = nil
@@ -268,7 +261,7 @@ Cleanup.cleanupAll = function()
         for _, parent in ipairs(containers) do
             pcall(function()
                 for _, child in ipairs(parent:GetChildren()) do
-                    if child.Name == "MeteorRobloxGUI" or child.Name == "DiscordNetworkHub" or child.Name == "WASOR_MinimapGui" or child.Name == "VoidCustomNametag" or child.Name == "EulaFrame" or child.Name == "NetworkUserTag" or child.Name == "WASOR_PaperDollHUD" or child.Name == "WASOR_ESPPreviewGui" or child.Name == "WASOR_ModelViewerGui" or child.Name == "TranscendingViewportGui" or child.Name == "MinimalVisualizerGui" or child.Name == "VoidNo3DCoverGui" or child.Name == "WallWalkToggleUI" or child.Name == "xzypMusicPlayer" or child.Name == "WASOR_RobloxVersionOverlay" or child.Name == "WasorAccountInspector" or child.Name == "WASOR_RewindGui" or child.Name == "WasorSpectateHud" or child.Name == "WasorFreecamHud" or child.Name == "WASOR_MobileFloatingBinds" or child.Name == "WASOR_PlaceCheckpointsGui" or child.Name == "WASOR_PlayerLogsGui" or child:FindFirstChild("MainUIContainer") or child:FindFirstChild("StudioTopRibbon") then
+                    if child.Name == "WASOR_UI" or child.Name == "MeteorRobloxGUI" or child.Name == "DiscordNetworkHub" or child.Name == "WASOR_MinimapGui" or child.Name == "VoidCustomNametag" or child.Name == "EulaFrame" or child.Name == "NetworkUserTag" or child.Name == "WASOR_PaperDollHUD" or child.Name == "WASOR_ESPPreviewGui" or child.Name == "WASOR_ModelViewerGui" or child.Name == "TranscendingViewportGui" or child.Name == "MinimalVisualizerGui" or child.Name == "VoidNo3DCoverGui" or child.Name == "WallWalkToggleUI" or child.Name == "xzypMusicPlayer" or child.Name == "WASOR_RobloxVersionOverlay" or child.Name == "WasorAccountInspector" or child.Name == "WASOR_RewindGui" or child.Name == "WasorSpectateHud" or child.Name == "WasorFreecamHud" or child.Name == "WASOR_MobileFloatingBinds" or child.Name == "WASOR_PlaceCheckpointsGui" or child.Name == "WASOR_PlayerLogsGui" then
                         pcall(function() child:Destroy() end)
                     end
                 end
@@ -323,9 +316,6 @@ Cleanup.cleanupAll = function()
         pcall(VH.Utils.syncRobloxNametagVisibility)
     end
 
-    for p, conn in pairs(S.ChatConnections) do pcall(function() conn:Disconnect() end) end
-    S.ChatConnections = {}
-
     if Cleanup.destroyAllESP then
         pcall(Cleanup.destroyAllESP)
     end
@@ -349,9 +339,6 @@ Cleanup.cleanupAll = function()
             end
         end
     end)
-    if cleardrawcache then
-        pcall(cleardrawcache)
-    end
 
     if S.AirWalkPlat then pcall(function() S.AirWalkPlat:Destroy() end) S.AirWalkPlat = nil end
     if S.GhostDummy then pcall(function() S.GhostDummy:Destroy() end) S.GhostDummy = nil end
@@ -472,6 +459,12 @@ Cleanup.cleanupAll = function()
             VH.AutoplayScannerHitDot = nil
         end
     end)
+    local function release(env)
+        if env.WASOR == VH then env.WASOR = nil end
+        if env.VoidHub == VH then env.VoidHub = nil end
+    end
+    release(_G)
+    if getgenv then pcall(function() release(getgenv()) end) end
 end
 
 VH.Cleanup = Cleanup

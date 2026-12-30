@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local State = VH.State
 local S = State.S
 local Utils = VH.Utils
@@ -134,7 +134,7 @@ local espColorMapping = {
 
 local function getGuiParent()
     local success, core = pcall(function()
-        return (gethui and gethui()) or (get_hidden_gui and get_hidden_gui()) or CoreGui
+        return ((gethui and gethui()) or (get_hidden_gui and get_hidden_gui()))
     end)
     if success and core then return core end
     return localPlayer:WaitForChild("PlayerGui")
@@ -1052,7 +1052,14 @@ local function toggleFeatureSync(modName, configKey)
     end
 end
 
+local respawnConn, respawnJob
+local function cancelRespawn()
+    if respawnJob then pcall(task.cancel, respawnJob); respawnJob = nil end
+end
+
 local function stopPreview()
+    if respawnConn then respawnConn:Disconnect(); respawnConn = nil end
+    cancelRespawn()
     isDraggingOrbit = false
     RunService:UnbindFromRenderStep("VoidESPPreviewUpdate")
     connectPreviewCharListeners(nil)
@@ -1807,6 +1814,20 @@ local function toggleESPPreview(v)
     saveConfig()
     if v then
         initESPPreviewUI()
+        cancelRespawn()
+        if not respawnConn then
+            respawnConn = localPlayer.CharacterAdded:Connect(function(char)
+                if not respawnConn or not State.uiRunning or not S.ESPPreviewActive then return end
+                cancelRespawn()
+                connectPreviewCharListeners(char)
+                respawnJob = task.delay(0.5, function()
+                    respawnJob = nil
+                    if State.uiRunning and S.ESPPreviewActive and localPlayer.Character == char and previewFrame and previewFrame.Visible then
+                        setupPreviewModel()
+                    end
+                end)
+            end)
+        end
         connectPreviewCharListeners(localPlayer.Character)
         setupPreviewModel()
         if previewFrame then
@@ -1829,17 +1850,6 @@ VH.openESPPreview = function()
     elseif not previewFrame or not previewFrame.Visible then
         toggleESPPreview(true)
     end
-end
-
-if localPlayer then
-    table.insert(S.Connections, localPlayer.CharacterAdded:Connect(function(newChar)
-        if not S.ESPPreviewActive or not State.uiRunning then return end
-        connectPreviewCharListeners(newChar)
-        task.wait(0.5)
-        if State.uiRunning and S.ESPPreviewActive and localPlayer.Character == newChar and previewFrame and previewFrame.Visible then
-            setupPreviewModel()
-        end
-    end))
 end
 
 registerModule("Render", "ESP Preview", 440, 50, true, S.ESPPreviewActive, function(v)

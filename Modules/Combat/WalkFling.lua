@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local State = VH.State
 local S = State.S
 local Utils = VH.Utils
@@ -56,6 +56,7 @@ end)
 
 registerModule("Combat", "Walk Fling", 20, 50, true, S.WalkFling, function(v)
     S.WalkFling = v
+    if State.syncWalkWorker then State.syncWalkWorker() end
     if v then
         S.FlingActive = false
         S.FlingAllActive = false
@@ -84,7 +85,7 @@ registerModule("Combat", "Walk Fling", 20, 50, true, S.WalkFling, function(v)
         local hum = getHum()
         if hum then
             local targetSpeed = S.WalkFlingSpeed or 32
-            if not State.walkFlingPreviousSpeed and not S.ForceWalkSpeed and not S.TallAnim and not S.SprintEnabled and not S.BHop and not S.DriftActive and hum.WalkSpeed > 0 then
+            if not State.walkFlingPreviousSpeed and not S.ForceWalkSpeed and not S.TallAnim and not State.sprintApplied and not S.BHop and not S.DriftActive and hum.WalkSpeed > 0 then
                 State.walkFlingPreviousSpeed = hum.WalkSpeed
             end
             if not S.ForceWalkSpeed and not S.TallAnim then

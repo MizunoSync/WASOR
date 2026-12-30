@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local Services = VH.Services
 local State = VH.State
 local S = State.S
@@ -31,8 +31,14 @@ local function detach()
     hookedGui = nil
 end
 
+local transports = {}
+local function syncTransports()
+    for sync in pairs(transports) do sync() end
+end
+
 local function syncModuleState(active)
     S.MusicPlayerActive = active
+    syncTransports()
     if UI.moduleButtons and UI.moduleButtons["Music Player"] then
         pcall(function()
             UI.moduleButtons["Music Player"].SyncActive(active)
@@ -144,15 +150,20 @@ local function hookPlayerGui(gui)
             syncModuleState(gui.Enabled)
         end
     end)
-    hooks[3] = gui.AncestryChanged:Connect(function(_, parent)
-        if not parent and hookedGui == gui then
+    local function onClosed()
+        if hookedGui == gui then
             detach()
             if type(getgenv) == "function" then
                 getgenv().xzypPlayer = nil
             end
             syncModuleState(false)
         end
+    end
+    hooks[3] = gui.AncestryChanged:Connect(function(_, parent)
+        if not parent then onClosed() end
     end)
+    local player = type(getgenv) == "function" and getgenv().xzypPlayer
+    if player and player.Gui == gui then player.OnClosed = onClosed end
 end
 
 local function unloadPlayer()
@@ -337,6 +348,7 @@ local function runMusicPlayer(forceReload)
                         end
                     end)
                 else
+                    purgePlayerGuis(true)
                     syncModuleState(false)
                     notify("Music Player run error: " .. tostring(runErr), Color3.fromRGB(245, 95, 105))
                 end
@@ -507,6 +519,7 @@ local function transport(drawer)
         for _, item in ipairs(watched) do
             if not item.node[item.key] then stop(); return end
         end
+        if not S.MusicPlayerActive then stop(); refresh(); return end
         if ticker then return end
         refresh()
         local elapsed = 0
@@ -525,7 +538,9 @@ local function transport(drawer)
         end
         node = node.Parent
     end
+    transports[sync] = true
     card.Destroying:Connect(function()
+        transports[sync] = nil
         stop()
         for _, conn in ipairs(connections) do conn:Disconnect() end
     end)
@@ -534,7 +549,9 @@ end
 
 Utils.registerCleanup("PlayerTransport", function()
     disposed = true
-    local hadPlayer = hookedGui or pendingLaunch
+    syncTransports()
+    table.clear(transports)
+    local hadPlayer = hookedGui or pendingLaunch or S.MusicPlayerActive
     revision += 1
     sessionSource = nil
     cancelLaunch()
@@ -543,35 +560,19 @@ Utils.registerCleanup("PlayerTransport", function()
 end)
 
 registerModule("Misc", "Music Player", 720, 50, true, S.MusicPlayerActive, function(v)
-    S.MusicPlayerActive = v
-    if not v and isLoading then
-        revision += 1
-        cancelLaunch()
-        if not hookedGui then purgePlayerGuis(true) end
-    end
-    local gui = findMusicGui()
-    if v then
-        if gui then
-            gui.Enabled = true
-            hookPlayerGui(gui)
-        else
-            runMusicPlayer(false)
-        end
-    else
-        if gui then
-            gui.Enabled = false
-        end
-    end
+    if disposed then return end
+    if not v then unloadPlayer(); return end
+    S.MusicPlayerActive = true
+    syncTransports()
+    runMusicPlayer(false)
     saveConfig()
 end, function(drawer)
     UI.addSectionHeader(drawer, "Playback")
     transport(drawer)
-    addButtonOption(drawer, "Show / hide library", function()
-        local gui = findMusicGui()
-        if gui then
-            gui.Enabled = not gui.Enabled
-            hookPlayerGui(gui)
-            syncModuleState(gui.Enabled)
+    addButtonOption(drawer, "Open / close player", function()
+        if disposed then return end
+        if isLoading or findMusicGui() then
+            unloadPlayer()
         else
             syncModuleState(true)
             runMusicPlayer(false)

@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local Services = VH.Services
 local State = VH.State
 local S = State.S
@@ -11,7 +11,7 @@ local Mouse = Services.Mouse
 local Camera = Services.Camera
 local RunService = Services.RunService
 local PathfindingService = game:GetService("PathfindingService")
-local VirtualInputManager = game:GetService("VirtualInputManager")
+local function getVIM() return game:GetService("VirtualInputManager") end
 
 local getChar = Utils.getChar
 local getHRP = Utils.getHRP
@@ -382,89 +382,86 @@ end
 
 local function simulateReload()
     pcall(function()
-        VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.R, false, game)
+        getVIM():SendKeyEvent(true, Enum.KeyCode.R, false, game)
         task.wait(0.05)
-        VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.R, false, game)
+        getVIM():SendKeyEvent(false, Enum.KeyCode.R, false, game)
     end)
 end
 
 local lastComputedTargetPos = nil
 local lastTargetVelocity = Vector3.zero
 
-task.spawn(function()
-    while State.uiRunning do
+local backgroundJob
+local function runBackground()
+    while State.uiRunning and S.AutoplayBot do
         task.wait(0.1)
-        if S.AutoplayBot then
-            pcall(function()
-                local myHRP = getHRP()
-                if not myHRP then
-                    activeTarget = nil
-                    activeWaypoints = {}
-                    return
-                end
-
-                local target = getBestTarget()
-                activeTarget = target
-
-                if target then
-                    local targetHRP = target.Character and (target.Character:FindFirstChild("HumanoidRootPart") or target.Character:FindFirstChild("Torso") or target.Character.PrimaryPart)
-                    if targetHRP then
-                        local targetPos = targetHRP.Position
-                        local targetVel = targetHRP.AssemblyLinearVelocity
-                        local shouldRecalculate = false
-
-                        local velChange = (targetVel - lastTargetVelocity).Magnitude
-                        lastTargetVelocity = targetVel
-
-                        if not lastComputedTargetPos then
+        if not State.uiRunning or not S.AutoplayBot then return end
+        pcall(function()
+            local myHRP = getHRP()
+            if not myHRP then
+                activeTarget = nil
+                activeWaypoints = {}
+                return
+            end
+            local target = getBestTarget()
+            activeTarget = target
+            if target then
+                local targetHRP = target.Character and (target.Character:FindFirstChild("HumanoidRootPart") or target.Character:FindFirstChild("Torso") or target.Character.PrimaryPart)
+                if targetHRP then
+                    local targetPos = targetHRP.Position
+                    local targetVel = targetHRP.AssemblyLinearVelocity
+                    local shouldRecalculate = false
+                    local velChange = (targetVel - lastTargetVelocity).Magnitude
+                    lastTargetVelocity = targetVel
+                    if not lastComputedTargetPos then
+                        shouldRecalculate = true
+                    else
+                        local distMoved = (targetPos - lastComputedTargetPos).Magnitude
+                        if distMoved > 3.0 or velChange > 8.0 then
                             shouldRecalculate = true
-                        else
-                            local distMoved = (targetPos - lastComputedTargetPos).Magnitude
-                            if distMoved > 3.0 or velChange > 8.0 then
-                                shouldRecalculate = true
-                            end
-                        end
-
-                        if not shouldRecalculate and (not lastPathRecalcTime or (tick() - lastPathRecalcTime) > 0.6) then
-                            shouldRecalculate = true
-                        end
-
-                        if shouldRecalculate then
-                            lastComputedTargetPos = targetPos
-                            lastPathRecalcTime = tick()
-
-                            local path = PathfindingService:CreatePath({
-                                AgentRadius = 2.0,
-                                AgentHeight = 5.0,
-                                AgentCanJump = true,
-                                AgentCanClimb = true
-                            })
-                            path:ComputeAsync(myHRP.Position, targetPos)
-                            if path.Status == Enum.PathStatus.Success then
-                                activeWaypoints = path:GetWaypoints()
-                                activeWaypointIndex = 1
-                            else
-                                activeWaypoints = {}
-                            end
                         end
                     end
-                else
-                    activeWaypoints = {}
-                    lastComputedTargetPos = nil
-                    lastTargetVelocity = Vector3.zero
+                    if not shouldRecalculate and (not lastPathRecalcTime or (tick() - lastPathRecalcTime) > 0.6) then
+                        shouldRecalculate = true
+                    end
+                    if shouldRecalculate then
+                        lastComputedTargetPos = targetPos
+                        lastPathRecalcTime = tick()
+                        local path = PathfindingService:CreatePath({
+                            AgentRadius = 2.0,
+                            AgentHeight = 5.0,
+                            AgentCanJump = true,
+                            AgentCanClimb = true
+                        })
+                        path:ComputeAsync(myHRP.Position, targetPos)
+                        if path.Status == Enum.PathStatus.Success then
+                            activeWaypoints = path:GetWaypoints()
+                            activeWaypointIndex = 1
+                        else
+                            activeWaypoints = {}
+                        end
+                    end
                 end
-            end)
-        else
-            activeTarget = nil
-            activeWaypoints = {}
-            lastComputedTargetPos = nil
-            lastTargetVelocity = Vector3.zero
-            task.wait(0.5)
-        end
+            else
+                activeWaypoints = {}
+                lastComputedTargetPos = nil
+                lastTargetVelocity = Vector3.zero
+            end
+        end)
     end
-end)
+end
+
+local function cancelBackground()
+    local job = backgroundJob
+    backgroundJob = nil
+    if job and job ~= coroutine.running() then pcall(task.cancel, job) end
+    lastComputedTargetPos = nil
+    lastTargetVelocity = Vector3.zero
+end
+Utils.registerCleanup("AutoplayBackground", cancelBackground)
 
 local function stopAutoplay()
+    cancelBackground()
     if autoplayConn then
         pcall(function() autoplayConn:Disconnect() end)
         local idx = table.find(S.Connections, autoplayConn)
@@ -506,6 +503,7 @@ end
 
 local function startAutoplay()
     stopAutoplay()
+    backgroundJob = task.spawn(runBackground)
 
     lastPositionCheckTime = tick()
     stuckTime = 0
@@ -674,7 +672,7 @@ local function startAutoplay()
                             local viewport = Camera.ViewportSize
                             local clickX = viewport.X / 2
                             local clickY = viewport.Y / 2
-                            VirtualInputManager:SendMouseButtonEvent(clickX, clickY, 0, false, game, 1)
+                            getVIM():SendMouseButtonEvent(clickX, clickY, 0, false, game, 1)
                         end
                     end)
                     clickFrame = 0

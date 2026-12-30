@@ -1,4 +1,4 @@
-local VH = _G.VoidHub
+local VH = _G.WASOR
 local Services = VH.Services
 local State = VH.State
 local S = State.S
@@ -15,8 +15,7 @@ local saveConfig = VH.Config.saveConfig
 
 local activeToken = 0
 local conns = {}
-local origHoldDurations = setmetatable({}, { __mode = "k" })
-local recentTriggered = setmetatable({}, { __mode = "k" })
+local origHoldDurations, recentTriggered
 
 local function applyInstantToPrompt(prompt)
     if not S.InstantPrompts or not State.uiRunning then return end
@@ -34,19 +33,20 @@ local function stopInstantPrompts()
     for _, c in ipairs(conns) do
         pcall(function() c:Disconnect() end)
     end
-    conns = {}
-
+    table.clear(conns)
+    if not origHoldDurations then return end
     for prompt, origHold in pairs(origHoldDurations) do
         if prompt and prompt.HoldDuration == 0 then
             pcall(function() prompt.HoldDuration = origHold end)
         end
     end
-    origHoldDurations = setmetatable({}, { __mode = "k" })
-    recentTriggered = setmetatable({}, { __mode = "k" })
+    origHoldDurations, recentTriggered = nil, nil
 end
 
 local function startInstantPrompts()
     stopInstantPrompts()
+    origHoldDurations = setmetatable({}, { __mode = "k" })
+    recentTriggered = setmetatable({}, { __mode = "k" })
     local myToken = activeToken
 
     if ProximityPromptService then

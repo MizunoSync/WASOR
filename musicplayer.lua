@@ -453,19 +453,18 @@ local function getPauseIndicatorText()
     return "\u{266A}  \u{2022} \u{2022} \u{2022}  \u{266A}"
 end
 
-RT.jobs = setmetatable({}, {__mode = "k"})
+RT.jobs = {}
 function RT.schedule(delaySeconds, fn)
     if RT.disposed then return end
-    local function run()
-        if RT.disposed then return end
-        local thread = coroutine.running()
-        RT.jobs[thread] = true
-        fn()
-        RT.jobs[thread] = nil
-    end
-    if delaySeconds == 0 then return task.spawn(run) end
-    local thread = task.delay(delaySeconds, run)
+    local thread = coroutine.create(function()
+        local current = coroutine.running()
+        if RT.disposed then RT.jobs[current] = nil; return end
+        local ok, err = pcall(fn)
+        RT.jobs[current] = nil
+        if not ok and not RT.disposed then error(err, 0) end
+    end)
     RT.jobs[thread] = true
+    if delaySeconds == 0 then task.spawn(thread) else task.delay(delaySeconds, thread) end
     return thread
 end
 
@@ -501,16 +500,21 @@ end
 
 local function cleanup()
     if RT.disposed then return end
-    if RT.rememberPosition then RT.rememberPosition() end
+    local onClosed
+    if RT.rememberPosition then pcall(RT.rememberPosition) end
     RT.disposed, RT.cur, RT.playing = true, nil, false
-    if RT.volDragging then saveState() end
+    if RT.volDragging then pcall(saveState) end
     if type(getgenv) == "function" then
         local env = getgenv()
-        if env.xzypPlayer and env.xzypPlayer.Gui == UI.Gui then env.xzypPlayer = nil end
+        if env.xzypPlayer and env.xzypPlayer.Gui == UI.Gui then
+            onClosed = env.xzypPlayer.OnClosed
+            env.xzypPlayer = nil
+        end
     end
     for thread in pairs(RT.jobs) do
         if thread ~= coroutine.running() then pcall(task.cancel, thread) end
     end
+    table.clear(RT.jobs)
     for _, c in ipairs(RT.connections) do
         pcall(function()
             c:Disconnect()
@@ -542,6 +546,7 @@ local function cleanup()
         end)
         RT.collection[i] = nil
     end
+    if onClosed then pcall(onClosed) end
 end
 
 local function tween(o, t, props, style, dir)
@@ -5323,6 +5328,9 @@ do
     })
 
     connect(UI.Gui.Destroying, cleanup)
+    connect(UI.Gui:GetPropertyChangedSignal("Enabled"), function()
+        if not UI.Gui.Enabled then cleanup() end
+    end)
     UI.LyricsLayer = make("Frame", UI.Gui, {
         Name = "xzypLyricsLayer",
         Size = UDim2.fromScale(1, 1),
@@ -6231,7 +6239,7 @@ refreshQueueVisuals()
 
 -- A separate background layer keeps artwork and controls at their original opacity.
 do
-    local hub = _G.VoidHub
+    local hub = _G.WASOR
     local attach = hub and hub.UI and hub.UI._attachCarbonBg
     local layers = {}
     local loading = false
@@ -7861,7 +7869,7 @@ do
     if RT.hideKey then
         keyLabel = RT.hideKey.Name
     end
-    addSettingRow("Toggle UI Keybind", keyLabel, function(btn)
+    addSettingRow("Close player key", keyLabel, function(btn)
         if RT.listeningKey then return end
         RT.listeningKey = true
         btn.Text = "Press key..."
@@ -8027,7 +8035,7 @@ do
             return
         end
         if input.KeyCode == RT.hideKey then
-            UI.Gui.Enabled = not UI.Gui.Enabled
+            cleanup()
         end
     end)
 end
