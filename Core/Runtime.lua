@@ -230,18 +230,106 @@ for boost, weight in pairs(bhopJumpBoostWeights) do
     end
 end
 
-local bhopOrigProps, bhopRoot
+local bhopOrigProps, bhopRoot, bhopSlipProps
+local bhop = {}
+function State.bhopSpeedBefore(hum)
+    if bhop.hum == hum and bhop.applied == hum.WalkSpeed then return bhop.before end
+end
+
 local function resetBHopSurface()
-    if bhopRoot and bhopRoot.Parent and bhopSliding then
-        bhopRoot.CustomPhysicalProperties = bhopOrigProps
+    local hum, root, before, applied = bhop.hum, bhopRoot, bhop.before, bhop.applied
+    local sliding, beforeProps = bhopSliding, bhopOrigProps
+    table.clear(bhop)
+    bhopRoot, bhopOrigProps, bhopSlipProps, bhopSliding = nil, nil, nil, false
+    bhopCurrSpeed, bhopLastHzSpeed, bhopLastDir = bhopBaseSpeed, 0, Vector3.zero
+    if sliding and root and root.Parent then
+        root.CustomPhysicalProperties = beforeProps
     end
-    bhopSliding = false
-    bhopRoot = nil
-    bhopCurrSpeed, bhopLastHzSpeed = bhopBaseSpeed, 0
+    if not hum or not hum.Parent or not applied or hum.WalkSpeed ~= applied then return end
+    if S.DriftActive or S.WalkFling then return end
+    local speed = (State.sprintApplied and S.SprintSpeed) or (S.ForceWalkSpeed and S.WalkSpeed)
+        or (S.TallAnim and 34) or before
+    hum.WalkSpeed = speed
+    if root and root.Parent and speed and speed >= 0 then
+        local v = root.AssemblyLinearVelocity
+        local horizontal = Vector3.new(v.X, 0, v.Z)
+        local limit = sliding and 0 or speed
+        if horizontal.Magnitude > limit and horizontal.Magnitude <= math.max(applied, bhopBaseSpeed) + 1 then
+            root.AssemblyLinearVelocity = horizontal.Unit * limit + Vector3.new(0, v.Y, 0)
+        end
+    end
 end
 State.resetBHopSurface = resetBHopSurface
 Utils.registerCleanup("BHopSurface", resetBHopSurface)
-local bhopSlipProps
+
+local function bindBHopRoot(root, hum)
+    if bhopRoot == root and bhop.hum == hum then return end
+    resetBHopSurface()
+    local props = root.CustomPhysicalProperties or root.CurrentPhysicalProperties
+    bhopSlipProps = PhysicalProperties.new(props.Density, bhopLowFriction, props.Elasticity, 100, props.ElasticityWeight)
+    bhopRoot, bhopOrigProps, bhop.hum = root, root.CustomPhysicalProperties, hum
+    bhop.before = (Utils.baseWalkSpeed and Utils.baseWalkSpeed(hum)) or (Utils.sprintSpeedBefore and Utils.sprintSpeedBefore(hum)) or hum.WalkSpeed
+end
+
+local function applyBHopSpeed(speed)
+    if bhop.hum.WalkSpeed ~= speed then bhop.hum.WalkSpeed = speed end
+    -- WalkSpeed may round fractional boosts on assignment.
+    bhop.applied = bhop.hum.WalkSpeed
+end
+
+local bhopJumpConn
+local function updateBHop(myHRP, myHum, dt)
+    bindBHopRoot(myHRP, myHum)
+    local horizVel = myHRP.Velocity * Vector3.new(1, 0, 1)
+    local hzSpeedNow = horizVel.Magnitude
+
+    if hzSpeedNow < bhopLastHzSpeed * 0.5 and bhopLastHzSpeed > bhopBaseSpeed * 1.5 then
+        bhopCurrSpeed = bhopBaseSpeed
+        applyBHopSpeed(bhopBaseSpeed)
+        if bhopSliding then myHRP.CustomPhysicalProperties = bhopOrigProps end
+        bhopSliding = false
+    end
+    bhopLastHzSpeed = hzSpeedNow
+
+    if S.BHopAutoStrafe and myHum.FloorMaterial == Enum.Material.Air and myHum.MoveDirection.Magnitude > 0 then
+        local airAccel = 20
+        local wishDir = myHum.MoveDirection.Unit
+        local projSpeed = horizVel:Dot(wishDir)
+        local addSpeed = airAccel - projSpeed
+        if addSpeed > 0 then
+            local accelSpeed = math.min(addSpeed, airAccel * dt)
+            horizVel = horizVel + wishDir * accelSpeed
+        end
+        myHRP.Velocity = Vector3.new(horizVel.X, myHRP.Velocity.Y, horizVel.Z)
+    end
+
+    if myHum.MoveDirection.Magnitude > 0 then
+        bhopLastDir = myHum.MoveDirection.Unit
+        if bhopSliding then myHRP.CustomPhysicalProperties = bhopOrigProps end
+        bhopSliding = false
+    elseif myHum.MoveDirection.Magnitude == 0 and bhopCurrSpeed > bhopBaseSpeed then
+        if not bhopSliding then
+            bhopSliding = true
+            myHRP.CustomPhysicalProperties = bhopSlipProps
+            myHRP.Velocity = Vector3.new(bhopLastDir.X * bhopCurrSpeed, myHRP.Velocity.Y, bhopLastDir.Z * bhopCurrSpeed)
+        end
+
+        bhopCurrSpeed = math.max(bhopBaseSpeed, bhopCurrSpeed - bhopDecelRate * dt)
+        applyBHopSpeed(bhopCurrSpeed)
+
+        local velHz = myHRP.Velocity * Vector3.new(1, 0, 1)
+        if velHz.Magnitude > bhopBaseSpeed and bhopCurrSpeed > bhopBaseSpeed then
+            myHRP.Velocity = Vector3.new(bhopLastDir.X * bhopCurrSpeed, myHRP.Velocity.Y, bhopLastDir.Z * bhopCurrSpeed)
+        else
+            bhopSliding = false
+            myHRP.CustomPhysicalProperties = bhopOrigProps
+            applyBHopSpeed(bhopBaseSpeed)
+            bhopCurrSpeed = bhopBaseSpeed
+        end
+    else
+        applyBHopSpeed(bhopCurrSpeed)
+    end
+end
 
 local function getBoundingBox(char)
     return Utils.getBoundingBox(char)
@@ -922,7 +1010,7 @@ local lastFireTouchTime = 0
 function State.releaseWallRun()
     local hum = State.wallHum
     State.wasWallRunning, State.wallHum = false, nil
-    if hum and hum.Parent and hum.PlatformStand and not S.Fly and not S.FlyBypass and not S.AirSwim and not S.HeadSitActive then
+    if hum and hum.Parent and hum.PlatformStand then
         hum.PlatformStand = State.wallPrevious
     end
 end
@@ -1062,6 +1150,7 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
         hadFlyState = true
     end
     if S.FlyBypass and (S.FlyBypassVersion == "V1") and myHum and myHRP then
+        if State.rememberFlightStand then State.rememberFlightStand(myHum) end
         myHum.PlatformStand = true
         pcall(function()
             myHRP.AssemblyLinearVelocity = Vector3.zero
@@ -1117,6 +1206,7 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
     pcall(function()
         if State.wallHum and State.wallHum ~= myHum then State.releaseWallRun() end
         if S.WallRun and myChar and myHRP and myHum and not S.Fly and not S.FlyBypass
+            and not State.wasClimbing and (not myHum.PlatformStand or State.wallHum == myHum)
             and not State.isBindingKey and not UserInputService:GetFocusedTextBox() then
             local flatMove = Vector3.new(myHum.MoveDirection.X, 0, myHum.MoveDirection.Z)
             local stickForward = (flatMove.Magnitude > 0.15) and (myHRP.CFrame.LookVector:Dot(flatMove.Unit) > 0.20)
@@ -1154,75 +1244,19 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
                     Utils.updateSprint(myHum)
                 else
                     if State.sprintApplied then Utils.releaseSprint() end
-                    if S.ForceWalkSpeed then myHum.WalkSpeed = S.WalkSpeed end
+                    if S.ForceWalkSpeed then Utils.applyWalkSpeed(myHum) end
                 end
             end
-            if S.ForceJumpPower then myHum.UseJumpPower = true; myHum.JumpPower = S.JumpPower end
+            if S.ForceJumpPower then Utils.applyJumpPower(myHum) end
         end
     end)
 
-    pcall(function()
-        if S.BHop and myHRP and myHum then
-            if bhopRoot ~= myHRP then
-                resetBHopSurface()
-                bhopRoot = myHRP
-                bhopOrigProps = myHRP.CustomPhysicalProperties
-                local props = bhopOrigProps or myHRP.CurrentPhysicalProperties
-                bhopSlipProps = PhysicalProperties.new(props.Density, bhopLowFriction, props.Elasticity, 100, props.ElasticityWeight)
-            end
-            local horizVel = myHRP.Velocity * Vector3.new(1, 0, 1)
-            local hzSpeedNow = horizVel.Magnitude
-
-            if hzSpeedNow < bhopLastHzSpeed * 0.5 and bhopLastHzSpeed > bhopBaseSpeed * 1.5 then
-                bhopCurrSpeed = bhopBaseSpeed
-                myHum.WalkSpeed = bhopBaseSpeed
-                bhopSliding = false
-                myHRP.CustomPhysicalProperties = bhopOrigProps
-            end
-            bhopLastHzSpeed = hzSpeedNow
-
-            if S.BHopAutoStrafe and myHum.FloorMaterial == Enum.Material.Air and myHum.MoveDirection.Magnitude > 0 then
-                local airAccel = 20
-                local wishDir = myHum.MoveDirection.Unit
-                local projSpeed = horizVel:Dot(wishDir)
-                local addSpeed = airAccel - projSpeed
-                if addSpeed > 0 then
-                    local accelSpeed = math.min(addSpeed, airAccel * dt)
-                    horizVel = horizVel + wishDir * accelSpeed
-                end
-                myHRP.Velocity = Vector3.new(horizVel.X, myHRP.Velocity.Y, horizVel.Z)
-            end
-
-            if myHum.MoveDirection.Magnitude > 0 then
-                bhopLastDir = myHum.MoveDirection.Unit
-                bhopSliding = false
-                myHRP.CustomPhysicalProperties = bhopOrigProps
-            elseif myHum.MoveDirection.Magnitude == 0 and bhopCurrSpeed > bhopBaseSpeed then
-                if not bhopSliding then
-                    bhopSliding = true
-                    myHRP.CustomPhysicalProperties = bhopSlipProps
-                    myHRP.Velocity = Vector3.new(bhopLastDir.X * bhopCurrSpeed, myHRP.Velocity.Y, bhopLastDir.Z * bhopCurrSpeed)
-                end
-
-                bhopCurrSpeed = math.max(bhopBaseSpeed, bhopCurrSpeed - bhopDecelRate * dt)
-                myHum.WalkSpeed = bhopCurrSpeed
-
-                local velHz = myHRP.Velocity * Vector3.new(1, 0, 1)
-                if velHz.Magnitude > bhopBaseSpeed then
-                    myHRP.Velocity = Vector3.new(bhopLastDir.X * bhopCurrSpeed, myHRP.Velocity.Y, bhopLastDir.Z * bhopCurrSpeed)
-                else
-                    bhopSliding = false
-                    myHRP.CustomPhysicalProperties = bhopOrigProps
-                    myHum.WalkSpeed = bhopBaseSpeed
-                    bhopCurrSpeed = bhopBaseSpeed
-                end
-            else
-                myHum.WalkSpeed = bhopCurrSpeed
-            end
-        else
-            if bhopRoot then resetBHopSurface() end
-        end
-    end)
+    if S.BHop and myHRP and myHum then
+        pcall(updateBHop, myHRP, myHum, dt)
+    elseif bhopRoot or (not S.BHop and bhopJumpConn) then
+        if not S.BHop then State.syncJumpListener() end
+        resetBHopSurface()
+    end
 
     pcall(function()
         if S.AirWalk then
@@ -1611,36 +1645,43 @@ end
 Utils.registerCleanup("NoclipCollision", releaseCollisions)
 local lastNoclipChar = nil
 
+local function needsNoclip()
+    local menuNoclip = (S.NoClip == true) and not S.DriftActive
+    local isFlingActive = (S.WalkFling == true or S.FlingActive == true or S.FlingAllActive == true)
+    local flingNoclip = isFlingActive and (S.FlingNoclip ~= false) and not S.DriftActive
+    return menuNoclip or flingNoclip or State.activeTeleportTween ~= nil
+end
+
+function State.releaseNoclipIfIdle()
+    if needsNoclip() or S.HeadSitActive or
+        (S.FlyBypass and S.FlyBypassVersion ~= "V1" and S.FlyBypassAutoNoclip ~= false) then return end
+    releaseCollisions()
+    lastNoclipChar = nil
+end
+
 table.insert(S.Connections, RunService.Stepped:Connect(function()
     if not State.uiRunning then return end
+    if not needsNoclip() then
+        if wasNoclipping then State.releaseNoclipIfIdle() end
+        return
+    end
     local char = getChar()
     if char ~= lastNoclipChar then
         releaseCollisions()
         lastNoclipChar = char
     end
 
-    local menuNoclip = (S.NoClip == true) and not S.DriftActive
-    local isFlingActive = (S.WalkFling == true or S.FlingActive == true or S.FlingAllActive == true)
-    local flingNoclip = isFlingActive and (S.FlingNoclip ~= false) and not S.DriftActive
-    local isNoclipping = menuNoclip or flingNoclip or State.activeTeleportTween ~= nil
-
-    if isNoclipping then
-        if char then
-            for _, p in ipairs(char:GetDescendants()) do
-                if p:IsA("BasePart") then
-                    if noclipOrigCanCollide[p] == nil then
-                        noclipOrigCanCollide[p] = p.CanCollide
-                    end
-                    p.CanCollide = false
+    if char then
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") then
+                if noclipOrigCanCollide[p] == nil then
+                    noclipOrigCanCollide[p] = p.CanCollide
                 end
+                p.CanCollide = false
             end
         end
-        wasNoclipping = true
-    elseif wasNoclipping then
-        local otherNoclipHolding = (S.FlyBypass and S.FlyBypassVersion ~= "V1" and S.FlyBypassAutoNoclip ~= false)
-            or S.HeadSitActive
-        if not otherNoclipHolding then releaseCollisions() end
     end
+    wasNoclipping = true
 end))
 
 local function toggleUIVisibility()
@@ -1900,37 +1941,47 @@ table.insert(S.Connections, UserInputService.InputBegan:Connect(function(inp, gp
     elseif S.FlyKey and S.FlyKey ~= Enum.KeyCode.Unknown and k == S.FlyKey then
         handledByKey = true
         if not isModDisabled("Fly Mode", "Fly") then
-            S.Fly = not S.Fly; if S.Fly then flyOn() else flyOff() end; notify("Fly Mode " .. (S.Fly and "ON" or "OFF"), Color3.fromRGB(218, 170, 42)); local mod = moduleButtons["Fly Mode"]; if mod then mod.SetActive(S.Fly) end
+            local mod = moduleButtons["Fly Mode"]
+            if mod and mod.SetActive then
+                mod.SetActive(not S.Fly, true)
+                notify("Fly Mode " .. (S.Fly and "ON" or "OFF"), Color3.fromRGB(218, 170, 42))
+            end
         end
     elseif S.NoClipKey and S.NoClipKey ~= Enum.KeyCode.Unknown and k == S.NoClipKey then
         handledByKey = true
         if not isModDisabled("Noclip", "NoClip") then
-            if not S.NoClip and S.DriftActive then
-                local driftMod = moduleButtons["Drift"]
-                if driftMod and driftMod.SetActive and driftMod.IsActive and driftMod.IsActive() then
-                    driftMod.SetActive(false)
-                else
-                    S.DriftActive = false
-                end
+            local mod = moduleButtons["Noclip"]
+            if mod and mod.SetActive then
+                mod.SetActive(not S.NoClip, true)
+                notify("Noclip " .. (S.NoClip and "ON" or "OFF"), Color3.fromRGB(218, 170, 42))
             end
-            S.NoClip = not S.NoClip; notify("NoClip " .. (S.NoClip and "ON" or "OFF"), Color3.fromRGB(218, 170, 42)); local mod = moduleButtons["Noclip"]; if mod then mod.SetActive(S.NoClip) end
         end
     elseif S.BHopKey and S.BHopKey ~= Enum.KeyCode.Unknown and k == S.BHopKey then
         handledByKey = true
         if not isModDisabled("Auto Bunnyhop", "Bunnyhop") then
-            S.BHop = not S.BHop; notify("Bunnyhop " .. (S.BHop and "ON" or "OFF"), Color3.fromRGB(218, 170, 42)); local mod = moduleButtons["Auto Bunnyhop"]; if mod then mod.SetActive(S.BHop) end
+            local mod = moduleButtons["Auto Bunnyhop"]
+            if mod and mod.SetActive then
+                mod.SetActive(not S.BHop, true)
+                notify("Bunnyhop " .. (S.BHop and "ON" or "OFF"), Color3.fromRGB(218, 170, 42))
+            end
         end
     elseif S.InfJumpKey and S.InfJumpKey ~= Enum.KeyCode.Unknown and k == S.InfJumpKey then
         handledByKey = true
         if not isModDisabled("Infinite Jump") then
-            S.InfJump = not S.InfJump; notify("Infinite Jump " .. (S.InfJump and "ON" or "OFF"), Color3.fromRGB(218, 170, 42)); local mod = moduleButtons["Infinite Jump"]; if mod then mod.SetActive(S.InfJump) end
+            local mod = moduleButtons["Infinite Jump"]
+            if mod and mod.SetActive then
+                mod.SetActive(not S.InfJump, true)
+                notify("Infinite Jump " .. (S.InfJump and "ON" or "OFF"), Color3.fromRGB(218, 170, 42))
+            end
         end
     elseif S.JumpStrengthKey and S.JumpStrengthKey ~= Enum.KeyCode.Unknown and k == S.JumpStrengthKey then
         handledByKey = true
         if not isModDisabled("Jump Power") then
-            S.ForceJumpPower = not S.ForceJumpPower; local hum = getHum()
-            if hum then if S.ForceJumpPower then hum.UseJumpPower = true; hum.JumpPower = S.JumpPower else hum.UseJumpPower = State.gameDefaultUseJumpPower ~= false; hum.JumpPower = State.gameDefaultJumpPower or 50 end end
-            notify("Jump Power " .. (S.ForceJumpPower and "ON" or "OFF"), Color3.fromRGB(218, 170, 42)); local mod = moduleButtons["Jump Power"]; if mod then mod.SetActive(S.ForceJumpPower) end; saveConfig()
+            local mod = moduleButtons["Jump Power"]
+            if mod and mod.SetActive then
+                mod.SetActive(not S.ForceJumpPower, true)
+                notify("Jump Power " .. (S.ForceJumpPower and "ON" or "OFF"), Color3.fromRGB(218, 170, 42))
+            end
         end
     elseif S.GhostKey and S.GhostKey ~= Enum.KeyCode.Unknown and k == S.GhostKey then
         handledByKey = true
@@ -2082,13 +2133,16 @@ table.insert(S.Connections, UserInputService.JumpRequest:Connect(function()
     if S.AirWalk and S.AirWalkPlat then S.AirWalkPlat:Destroy(); S.AirWalkPlat = nil end
 end))
 
-local bhopJumpConn
 local function disconnectJump()
     if bhopJumpConn then bhopJumpConn:Disconnect(); bhopJumpConn = nil end
 end
 Utils.registerCleanup("LocalJumpListener", disconnectJump)
 table.insert(S.Connections, LP.CharacterRemoving:Connect(function()
     disconnectJump()
+    if State.cancelAutoWalk then State.cancelAutoWalk() end
+    Utils.releaseWalkSpeed()
+    Utils.releaseJumpPower()
+    resetBHopSurface()
     State.mobileSprintHold = false
     if Utils.endSprintHold then Utils.endSprintHold() end
     if Utils.cancelSpectateTeleport then Utils.cancelSpectateTeleport() end
@@ -2106,16 +2160,18 @@ function State.syncJumpListener(char, hum)
     char = char or LP.Character
     hum = hum or (char and char:FindFirstChildOfClass("Humanoid"))
     if not hum or char ~= LP.Character then return end
-    bhopJumpConn = hum.Jumping:Connect(function()
-        if not S.BHop or not State.uiRunning or char ~= LP.Character then return end
+    local connection
+    connection = hum.Jumping:Connect(function(active)
+        if not active or connection ~= bhopJumpConn or not S.BHop or not State.uiRunning or char ~= LP.Character then return end
+        local curHrp = getHRP()
+        if not curHrp or hum ~= getHum() then return end
+        bindBHopRoot(curHrp, hum)
         local chosenBoost = bhopWeightedJumpBoosts[math.random(1, #bhopWeightedJumpBoosts)]
         bhopCurrSpeed = math.min(bhopCurrSpeed + chosenBoost, bhopSpeedCap)
-        hum.WalkSpeed = bhopCurrSpeed
+        applyBHopSpeed(bhopCurrSpeed)
+        if bhopSliding then curHrp.CustomPhysicalProperties = bhopOrigProps end
         bhopSliding = false
-        local curHrp = getHRP()
-        if curHrp and curHrp == bhopRoot then
-            curHrp.CustomPhysicalProperties = bhopOrigProps
-            if not S.BHopAutoStrafe then return end
+        if S.BHopAutoStrafe then
             local airAccel = 25
             local horizVel = curHrp.Velocity * Vector3.new(1, 0, 1)
             if hum.MoveDirection.Magnitude > 0 then
@@ -2130,6 +2186,7 @@ function State.syncJumpListener(char, hum)
             end
         end
     end)
+    bhopJumpConn = connection
 end
 
 local function onCharSpawn(char)
@@ -2153,13 +2210,8 @@ local function onCharSpawn(char)
         local gDefJumpPower = State.gameDefaultJumpPower or hum.JumpPower or 50
         local gDefUseJumpPower = State.gameDefaultUseJumpPower
         if gDefUseJumpPower == nil then gDefUseJumpPower = hum.UseJumpPower end
-        if S.ForceJumpPower then
-            hum.UseJumpPower = true
-            hum.JumpPower = S.JumpPower
-        end
-        if S.ForceWalkSpeed then
-            hum.WalkSpeed = S.WalkSpeed
-        end
+        if S.ForceJumpPower then Utils.applyJumpPower(hum) end
+        if S.ForceWalkSpeed then Utils.applyWalkSpeed(hum) end
 
         State.syncJumpListener(char, hum)
     end

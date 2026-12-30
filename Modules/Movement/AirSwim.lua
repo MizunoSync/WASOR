@@ -32,7 +32,9 @@ end
 
 local swimGeneration = 0
 local swimHumanoid, swimmingWasEnabled
-local function stopAirSwim()
+local pendingAttach, removing
+local function releaseSwimmer()
+    if pendingAttach then pcall(task.cancel, pendingAttach); pendingAttach = nil end
     swimGeneration = swimGeneration + 1
     if swimBeatConn then
         pcall(function() swimBeatConn:Disconnect() end)
@@ -42,11 +44,6 @@ local function stopAirSwim()
         pcall(function() swimDiedConn:Disconnect() end)
         swimDiedConn = nil
     end
-    if swimCharConn then
-        pcall(function() swimCharConn:Disconnect() end)
-        swimCharConn = nil
-    end
-
     cleanupSwimMover()
 
     local hum = swimHumanoid
@@ -62,15 +59,20 @@ local function stopAirSwim()
     swimmingWasEnabled = nil
 end
 
+local function stopAirSwim()
+    if swimCharConn then swimCharConn:Disconnect(); swimCharConn = nil end
+    if removing then removing:Disconnect(); removing = nil end
+    releaseSwimmer()
+end
+
 local function startAirSwim()
     stopAirSwim()
-    local generation = swimGeneration
 
-    local function attachSwim(char)
+    local function attachSwim(char, generation)
         if not char then return end
         local hum = char:WaitForChild("Humanoid", 3)
         local hrp = char:WaitForChild("HumanoidRootPart", 3)
-        if generation ~= swimGeneration or not S.AirSwim or char ~= LP.Character or not hum or not hrp then return end
+        if generation ~= swimGeneration or not State.uiRunning or not S.AirSwim or char ~= LP.Character or not hum or hum.Health <= 0 or not hrp then return end
 
         cleanupSwimMover()
 
@@ -90,11 +92,12 @@ local function startAirSwim()
 
         if swimDiedConn then swimDiedConn:Disconnect() end
         swimDiedConn = hum.Died:Connect(function()
-            cleanupSwimMover()
+            if generation == swimGeneration then releaseSwimmer() end
         end)
 
         if swimBeatConn then swimBeatConn:Disconnect() end
         swimBeatConn = RunService.Heartbeat:Connect(function()
+            if generation ~= swimGeneration then return end
             if not S.AirSwim or not State.uiRunning then
                 stopAirSwim()
                 return
@@ -160,18 +163,18 @@ local function startAirSwim()
         end)
     end
 
-    local char = Utils.getChar()
-    if char then
-        attachSwim(char)
+    local function queueAttach(char)
+        if not S.AirSwim or not State.uiRunning or char ~= LP.Character then return end
+        releaseSwimmer()
+        local generation = swimGeneration
+        pendingAttach = task.defer(function()
+            attachSwim(char, generation)
+            if generation == swimGeneration then pendingAttach = nil end
+        end)
     end
-
-    if generation ~= swimGeneration then return end
-    swimCharConn = LP.CharacterAdded:Connect(function(newChar)
-        if S.AirSwim then
-            task.wait(0.2)
-            if generation == swimGeneration then attachSwim(newChar) end
-        end
-    end)
+    swimCharConn = LP.CharacterAdded:Connect(queueAttach)
+    removing = LP.CharacterRemoving:Connect(releaseSwimmer)
+    if LP.Character then queueAttach(LP.Character) end
 
     notify("Air Swim enabled", Color3.fromRGB(50, 195, 75))
 end

@@ -17,6 +17,8 @@ local function release()
     if status then status:SetValue(S.Climb and "Ready" or "Off") end
 end
 
+State.releaseClimb = release
+
 function State.updateClimb(char, root, hum)
     if owner and owner ~= hum then release() end
     if not S.Climb or not char or not root or not hum or hum.Health <= 0
@@ -63,6 +65,10 @@ end)
 UI.registerModule("Movement", "Climb", 300, 50, true, S.Climb, function(v)
     S.Climb = v
     release()
+    if not v then
+        excluded = nil
+        params.FilterDescendantsInstances = {}
+    end
     VH.Config.saveConfig()
 end, function(drawer)
     UI.addSectionHeader(drawer, "Wall contact")

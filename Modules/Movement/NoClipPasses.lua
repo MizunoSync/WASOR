@@ -17,5 +17,6 @@ registerModule("Movement", "Noclip", 300, 50, true, S.NoClip, function(v)
         end
     end
     S.NoClip = v
+    if not v and State.releaseNoclipIfIdle then State.releaseNoclipIfIdle() end
     saveConfig()
 end)
