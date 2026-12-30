@@ -670,6 +670,7 @@ end
 
 Net.avatarPending={}
 Net.avatarQueue={}
+<<<<<<< HEAD
 Net.avatarViews={}
 function Net.cancelAvatar(view)
     local request=Net.avatarViews[view]
@@ -693,18 +694,37 @@ function Net.avatar(view,uid,name,profile)
     Net.cancelAvatar(view)
     if tonumber(uid)==UserId then Net.paintAvatar(view,LocalPlayer.UserId);return end
     if type(name)~="string" or name=="Unknown" or name:match("^Guest%d+$") or not name:match("^[%w_]+$") or #name>20 then Net.paintAvatar(view);return end
+=======
+Net.avatarVersions=setmetatable({},{__mode="k"})
+function Net.avatar(view,uid,name,profile)
+    local stamp={}
+    Net.avatarVersions[view]=stamp
+    local function paint(id)
+        if running and Net.avatarVersions[view]==stamp then
+            view.Image=id and ("rbxthumb://type=AvatarHeadShot&id="..string.format("%.0f",id).."&w=150&h=150") or "rbxasset://textures/ui/GuiImagePlaceholder.png"
+        end
+    end
+    if tonumber(uid)==UserId then paint(LocalPlayer.UserId);return end
+    if type(name)~="string" or name=="Unknown" or name:match("^Guest%d+$") or not name:match("^[%w_]+$") or #name>20 then paint();return end
+>>>>>>> 0441d713a6dd89b37cccbd05461f7aeee3f8873e
     local id=tonumber(profile)
     if not id or id<=0 then id=tonumber(cachedUserIds[name]) end
     if not id or id<=0 then
         local member=Players:FindFirstChild(name)
         if member and member:IsA("Player") then id=member.UserId end
     end
+<<<<<<< HEAD
     if id and id>0 then cachedUserIds[name]=id;Net.paintAvatar(view,id);return end
     Net.paintAvatar(view)
+=======
+    if id and id>0 then cachedUserIds[name]=id;paint(id);return end
+    paint()
+>>>>>>> 0441d713a6dd89b37cccbd05461f7aeee3f8873e
     if not Net.avatarPending[name] then
         Net.avatarPending[name]={}
         table.insert(Net.avatarQueue,name)
     end
+<<<<<<< HEAD
     local request={batch=Net.avatarPending[name]}
     Net.avatarViews[view]=request
     request.batch[view]=true
@@ -734,6 +754,25 @@ function Net.avatar(view,uid,name,profile)
             Net.avatarPending[key]=nil
         end
         table.clear(Net.avatarQueue)
+=======
+    Net.avatarPending[name][view]=paint
+    if Net.avatarBusy then return end
+    Net.avatarBusy=true
+    Net.spawn(function()
+        while running and #Net.avatarQueue>0 do
+            task.wait(.15)
+            local key=table.remove(Net.avatarQueue,1)
+            local pending=Net.avatarPending[key]
+            local ok,result=pcall(function() return Players:GetUserIdFromNameAsync(key) end)
+            Net.avatarPending[key]=nil
+            if ok and type(result)=="number" and result>0 then
+                cachedUserIds[key]=result
+                for widget,apply in pairs(pending) do
+                    if widget.Parent then apply(result) end
+                end
+            end
+        end
+>>>>>>> 0441d713a6dd89b37cccbd05461f7aeee3f8873e
         Net.avatarBusy=false
     end)
 end
@@ -4568,7 +4607,10 @@ end)
 local function cleanupSelf(skipGui)
     if not running then return end
     running=false
+<<<<<<< HEAD
     Net.clearAvatars()
+=======
+>>>>>>> 0441d713a6dd89b37cccbd05461f7aeee3f8873e
     if Net.joinFailed then Net.joinFailed:Disconnect() end
     if Net.allowJoin and Net.supportsJoin then
         Net.allowJoin=false
