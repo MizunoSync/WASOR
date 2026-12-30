@@ -922,7 +922,7 @@ end
 
 -- Shared graphics properties. Reducer overrides the shader until it releases its layer.
 do
-    local layers = {}
+    local layers = setmetatable({}, {__mode = "k"})
     local waterKeys = {WaterWaveSize="WaveSize", WaterWaveSpeed="WaveSpeed", WaterReflectance="Reflectance"}
     function Utils.renderLayer(obj, key, layer, value)
         local values = layers[obj]
@@ -1061,7 +1061,7 @@ end
 
 -- Both controls share ownership, so one cannot undo the other.
 do
-    local suppressed = {}
+    local suppressed = setmetatable({}, {__mode = "k"})
     local connection, generation = nil, 0
     local disposed = false
     local function silence(obj)
@@ -2454,7 +2454,7 @@ Utils.removeOverhead = function(p)
     end)
 end
 
-State.origDisplayDistTypes = State.origDisplayDistTypes or {}
+State.origDisplayDistTypes = State.origDisplayDistTypes or setmetatable({}, { __mode = "k" })
 
 Utils.syncRobloxNametagVisibility = function()
     local S = State.S

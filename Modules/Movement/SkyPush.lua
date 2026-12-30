@@ -384,7 +384,7 @@ local function ensureMiniHUD()
     if not S.SkyPushActive or not S.SkyPushShowHUD then return end
 
     local parentGui = nil
-    pcall(function() parentGui = ((gethui and gethui()) or (get_hidden_gui and get_hidden_gui())) end)
+    pcall(function() parentGui = (gethui and gethui()) or (get_hidden_gui and get_hidden_gui()) or Services.CoreGui end)
     if not parentGui and LP then parentGui = LP:FindFirstChild("PlayerGui") end
     if not parentGui then return end
 

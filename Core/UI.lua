@@ -505,11 +505,11 @@ local function getGuiContainers()
 end
 
 local function getGuiParent()
-    local success, hidden = pcall(function()
-        return (gethui and gethui()) or (get_hidden_gui and get_hidden_gui())
+    local success, core = pcall(function()
+        return (gethui and gethui()) or (get_hidden_gui and get_hidden_gui()) or game:GetService("CoreGui")
     end)
-    if success and hidden then return hidden end
-    return nil
+    if success and core then return core end
+    return Services.LP:WaitForChild("PlayerGui")
 end
 
 local HIDEABLE_MISC_MODULES = { ["Mobile Floating Binds"] = true }
@@ -3912,7 +3912,6 @@ UI.InitializeUI = function()
     UI.clearToasts()
 
     local targetParent = getGuiParent()
-    if not targetParent then return end
     screenGui = Instance.new("ScreenGui")
     screenGui.Name = "WASOR_UI"
     screenGui.ResetOnSpawn = false
@@ -4226,8 +4225,7 @@ UI.InitializeUI = function()
             rl.Position = UDim2.new(0.5, 0, 0.5, 0); rl.AnchorPoint = Vector2.new(0.5, 0.5); rl.BackgroundTransparency = 1
             rl.Text = "W-A-S-O-R v5.6 Currently reloading... (0%)"; rl.TextColor3 = Color3.fromRGB(255, 255, 255)
             rl.Font = Enum.Font.GothamBold; rl.TextSize = 18; rl.TextStrokeColor3 = Color3.fromRGB(0, 0, 0); rl.TextStrokeTransparency = 0.3
-            local rp = getGuiParent()
-            if rp then rl.Parent = reloadGui; reloadGui.Parent = rp else reloadGui:Destroy() end
+            rl.Parent = reloadGui; reloadGui.Parent = getGuiParent()
         end)
         task.spawn(function()
             local useLocalDev = (_G.WASOR_LocalDevBuild == true) and isfile and readfile and isfile("WASOR/init.lua")

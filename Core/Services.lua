@@ -9,8 +9,10 @@ Services.UserInputService   = game:GetService("UserInputService")
 Services.HttpService        = game:GetService("HttpService")
 Services.TeleportService    = game:GetService("TeleportService")
 Services.Workspace          = game:GetService("Workspace")
+Services.CoreGui            = game:GetService("CoreGui")
 Services.MarketplaceService = game:GetService("MarketplaceService")
 Services.Lighting           = game:GetService("Lighting")
+Services.VirtualUser        = game:GetService("VirtualUser")
 Services.TweenService       = game:GetService("TweenService")
 Services.TextService        = game:GetService("TextService")
 Services.PathfindingService = game:GetService("PathfindingService")
@@ -36,9 +38,6 @@ setmetatable(Services, {
                 local ok, mouse = pcall(function() return player:GetMouse() end)
                 if ok then return mouse end
             end
-        elseif key == "VirtualUser" or key == "CoreGui" then
-            local ok, svc = pcall(function() return game:GetService(key) end)
-            if ok and svc then rawset(t, key, svc); return svc end
         end
         return nil
     end

@@ -1,1 +1,0 @@
-CREATE TABLE IF NOT EXISTS legacy_archive (part INTEGER PRIMARY KEY, payload TEXT NOT NULL);

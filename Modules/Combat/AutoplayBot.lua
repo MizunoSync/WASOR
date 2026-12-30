@@ -11,7 +11,7 @@ local Mouse = Services.Mouse
 local Camera = Services.Camera
 local RunService = Services.RunService
 local PathfindingService = game:GetService("PathfindingService")
-local function getVIM() return game:GetService("VirtualInputManager") end
+local VirtualInputManager = game:GetService("VirtualInputManager")
 
 local getChar = Utils.getChar
 local getHRP = Utils.getHRP
@@ -382,9 +382,9 @@ end
 
 local function simulateReload()
     pcall(function()
-        getVIM():SendKeyEvent(true, Enum.KeyCode.R, false, game)
+        VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.R, false, game)
         task.wait(0.05)
-        getVIM():SendKeyEvent(false, Enum.KeyCode.R, false, game)
+        VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.R, false, game)
     end)
 end
 
@@ -672,7 +672,7 @@ local function startAutoplay()
                             local viewport = Camera.ViewportSize
                             local clickX = viewport.X / 2
                             local clickY = viewport.Y / 2
-                            getVIM():SendMouseButtonEvent(clickX, clickY, 0, false, game, 1)
+                            VirtualInputManager:SendMouseButtonEvent(clickX, clickY, 0, false, game, 1)
                         end
                     end)
                     clickFrame = 0

@@ -63,7 +63,7 @@ local camChildConnection = nil
 
 local function getGuiParent()
     local success, core = pcall(function()
-        return ((gethui and gethui()) or (get_hidden_gui and get_hidden_gui()))
+        return (gethui and gethui()) or (get_hidden_gui and get_hidden_gui()) or CoreGui
     end)
     if success and core then return core end
     return localPlayer:WaitForChild("PlayerGui")

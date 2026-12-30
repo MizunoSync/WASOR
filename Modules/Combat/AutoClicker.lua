@@ -6,6 +6,7 @@ local UI = VH.UI
 local Utils = VH.Utils
 
 local Mouse = Services.Mouse
+local VirtualUser = Services.VirtualUser
 
 local registerModule = UI.registerModule
 local addSliderOption = UI.addSliderOption

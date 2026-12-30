@@ -25,10 +25,12 @@ local TeleportService = Services.TeleportService
 local HttpService = Services.HttpService
 local UserInputService = Services.UserInputService
 local MarketplaceService = Services.MarketplaceService
+local VirtualUser = Services.VirtualUser
 local RunService = Services.RunService
 
 local Players = Services.Players
 local LP = Services.LP or Players.LocalPlayer
+local Mouse = Services.Mouse
 local Camera = Services.Camera
 
 local getChar = Utils.getChar
@@ -58,6 +60,7 @@ local function ensureFovCircle()
             fovCircle.Color = Color3.fromRGB(218, 38, 38)
             fovCircle.Filled = false
             fovCircle.Transparency = 1
+            getgenv().VoidFOVCircle = fovCircle
             State.fovCircle = fovCircle
         end
     end)
@@ -132,9 +135,16 @@ if not _G.WASOR_ActiveDrawings then
     _G.WASOR_ActiveDrawings = {}
 end
 
+local drawingRetry = {}
 local function newDrawing(dtype)
+    if drawingRetry[dtype] and os.clock() < drawingRetry[dtype] then return nil end
     local ok, d = pcall(function() return Drawing.new(dtype) end)
-    if not ok or not d then return nil end
+    if not ok or not d then
+        if not drawingRetry[dtype] then warn("[WASOR ESP] Drawing unavailable: " .. dtype) end
+        drawingRetry[dtype] = os.clock() + 3
+        return nil
+    end
+    drawingRetry[dtype] = nil
     if not _G.WASOR_ActiveDrawings then
         _G.WASOR_ActiveDrawings = {}
     end
@@ -161,6 +171,41 @@ local function safeHideDrawing(d)
     if d then
         pcall(setInvisible, d)
     end
+end
+
+local function espPart(pool, key, kind, enabled)
+    local part = pool[key]
+    if not enabled then
+        safeHideDrawing(part)
+        return nil
+    end
+    if not isDrawingValid(part) then
+        if part then
+            _G.WASOR_ActiveDrawings[part] = nil
+            pcall(function() part:Remove() end)
+        end
+        part = newDrawing(kind)
+        pool[key] = part
+        if part and kind == "Text" then
+            pcall(function() part.Font = key == "nameTag" and 2 or 3 end)
+        end
+    end
+    return part
+end
+
+local function setESPText(label, text, size, color, position)
+    label.Text, label.Size = text, size
+    label.Center, label.Outline = true, true
+    label.Color, label.Position = color, position
+    label.Visible = true
+end
+
+local lastESPWarning = -math.huge
+local function reportESPError(err)
+    local now = os.clock()
+    if now - lastESPWarning < 15 then return end
+    lastESPWarning = now
+    warn("[WASOR ESP] " .. tostring(err):sub(1, 240))
 end
 
 local lastTriggerFire = 0
@@ -503,23 +548,10 @@ local function updateESPAndAimbot()
                         espDrawCol = espColorMapping[S.ESPFriendColor] or espColorMapping.Cyan
                     elseif S.ESPDistanceColor then local pct = math.clamp(dist / 500, 0, 1); espDrawCol = Color3.fromRGB(255 * pct, 255 * (1 - pct), 0) end
 
-                    if not S.ESPPool[p] or not isDrawingValid(S.ESPPool[p].boxOutline) then
-                        if S.ESPPool[p] then
-                            destroyESP(p)
-                        end
-                        S.ESPPool[p] = {
-                            boxOutline = newDrawing("Square"), boxFill = newDrawing("Square"), tracer = newDrawing("Line"),
-                            nameTag = newDrawing("Text"), healthText = newDrawing("Text"), distText = newDrawing("Text"),
-                            healthBarOutline = newDrawing("Square"), healthBarFill = newDrawing("Square"), skeleton = {},
-                            corners = {}, lines3D = {}, losLine = newDrawing("Line"), indicator = newDrawing("Triangle")
-                        }
-                    end
                     local pool = S.ESPPool[p]
-                    if not isDrawingValid(pool.losLine) then
-                        pool.losLine = newDrawing("Line")
-                    end
-                    if not isDrawingValid(pool.indicator) then
-                        pool.indicator = newDrawing("Triangle")
+                    if not pool then
+                        pool = {skeleton = {}, corners = {}, lines3D = {}}
+                        S.ESPPool[p] = pool
                     end
 
                     local box = getBoundingBox(char)
@@ -552,7 +584,7 @@ local function updateESPAndAimbot()
                         local pointB = center + Vector2.new(math.cos(angle + 0.15), -math.sin(angle + 0.15)) * radius
                         local pointC = center + Vector2.new(math.cos(angle - 0.15), -math.sin(angle - 0.15)) * radius
 
-                        if pool.indicator then
+                        if espPart(pool, "indicator", "Triangle", true) then
                             pool.indicator.PointA = pointA
                             pool.indicator.PointB = pointB
                             pool.indicator.PointC = pointC
@@ -578,11 +610,19 @@ local function updateESPAndAimbot()
                             local showTechHex = espAllowed and S.ESPBoxes and isTechHex
                             local showTopBottom = espAllowed and S.ESPBoxes and boxStyle == "Top-Bottom"
 
-                            local outline = pool.boxOutline; outline.Visible = showFull; outline.Position = topLeft; outline.Size = Vector2.new(width, height)
-                            outline.Color = espDrawCol; outline.Thickness = 1.5; outline.Transparency = 1; outline.Filled = false
-
-                            local fill = pool.boxFill; fill.Visible = espAllowed and S.ESPBoxes and (S.ESPTransparency < 0.99) and (showFull or showCorners or showBracket or showTechHex or showTopBottom); fill.Position = topLeft; fill.Size = Vector2.new(width, height)
-                            fill.Color = espDrawCol; fill.Transparency = math.clamp(1 - S.ESPTransparency, 0, 1); fill.Filled = true
+                            local outline = espPart(pool, "boxOutline", "Square", showFull)
+                            if outline then
+                                outline.Position, outline.Size = topLeft, Vector2.new(width, height)
+                                outline.Color, outline.Thickness = espDrawCol, 1.5
+                                outline.Transparency, outline.Filled, outline.Visible = 1, false, true
+                            end
+                            local alpha = math.clamp(1 - (tonumber(S.ESPTransparency) or 0.8), 0, 1)
+                            local fill = espPart(pool, "boxFill", "Square", alpha > 0.01 and (showFull or showCorners or showBracket or showTechHex or showTopBottom))
+                            if fill then
+                                fill.Position, fill.Size = topLeft, Vector2.new(width, height)
+                                fill.Color, fill.Transparency = espDrawCol, alpha
+                                fill.Filled, fill.Visible = true, true
+                            end
 
                             local customFrame = espAllowed and S.ESPBoxes and VH.boxFrames and VH.boxFrames.custom[boxStyle]
                             if customFrame or showCorners or showBracket or showTechHex or showTopBottom then
@@ -592,7 +632,9 @@ local function updateESPAndAimbot()
                                 end
                             end
 
-                            if customFrame then
+                            if #pool.corners < 8 then
+                                for _, line in ipairs(pool.corners) do safeHideDrawing(line) end
+                            elseif customFrame then
                                 VH.boxFrames.draw(boxStyle, topLeft.X, topLeft.Y, width, height, espDrawCol, pool.corners, VH.boxFrames.paintStroke)
                             elseif showCorners then
                                 local len = math.clamp(math.min(width, height) * 0.22, 6, 18)
@@ -724,42 +766,63 @@ local function updateESPAndAimbot()
                                 end
                             end
 
-                            local tracer = pool.tracer; tracer.Visible = espAllowed and S.ESPTracers
-                            local vp = Camera.ViewportSize; local originX, originY = vp.X / 2, vp.Y
-                            if S.TracerOrigin == "Center" then
-                                originY = vp.Y / 2
-                            elseif S.TracerOrigin == "Top" then
-                                originY = 0
-                            elseif S.TracerOrigin == "Mouse" then
-                                local mouseLoc = UserInputService:GetMouseLocation()
-                                originX = mouseLoc.X; originY = mouseLoc.Y
-                            end
-                            tracer.From = Vector2.new(originX, originY); tracer.To = Vector2.new(sp.X, sp.Y); tracer.Color = espDrawCol; tracer.Thickness = 1.5; tracer.Transparency = 0.8
-                            local hpPct = hum.Health / math.max(hum.MaxHealth, 1)
-                            local healthBarOutline = pool.healthBarOutline; healthBarOutline.Visible = espAllowed and S.ESPHealth; healthBarOutline.Position = Vector2.new(topLeft.X - 5, topLeft.Y)
-                            healthBarOutline.Size = Vector2.new(2, height); healthBarOutline.Color = Color3.new(0, 0, 0); healthBarOutline.Thickness = 1; healthBarOutline.Filled = true
-                            local healthBarFill = pool.healthBarFill; healthBarFill.Visible = espAllowed and S.ESPHealth; healthBarFill.Position = Vector2.new(topLeft.X - 4, topLeft.Y + 1)
-                            healthBarFill.Size = Vector2.new(1, (height - 2) * hpPct); healthBarFill.Color = Color3.fromRGB(255 * (1 - hpPct), 255 * hpPct, 0); healthBarFill.Filled = true
-                            local formatMode = S.ESPNameFormat or "Both"
-                            local nameText = p.DisplayName
-                            if formatMode == "Both" or formatMode == "Both (Display & User)" then
-                                if p.DisplayName ~= p.Name then
-                                    nameText = string.format("%s (@%s)", p.DisplayName, p.Name)
-                                else
-                                    nameText = "@" .. p.Name
+                            local tracer = espPart(pool, "tracer", "Line", espAllowed and S.ESPTracers)
+                            if tracer then
+                                local vp = Camera.ViewportSize; local originX, originY = vp.X / 2, vp.Y
+                                if S.TracerOrigin == "Center" then
+                                    originY = vp.Y / 2
+                                elseif S.TracerOrigin == "Top" then
+                                    originY = 0
+                                elseif S.TracerOrigin == "Mouse" then
+                                    local mouseLoc = UserInputService:GetMouseLocation()
+                                    originX = mouseLoc.X; originY = mouseLoc.Y
                                 end
-                            elseif formatMode == "Username Only" then
-                                nameText = "@" .. p.Name
-                            else
-                                nameText = p.DisplayName
+                                tracer.From = Vector2.new(originX, originY); tracer.To = Vector2.new(sp.X, sp.Y); tracer.Color = espDrawCol; tracer.Thickness = 1.5; tracer.Transparency = 0.8
+                                tracer.Visible = true
                             end
-                            local nameTag = pool.nameTag; nameTag.Visible = espAllowed and S.ESPNames; nameTag.Text = nameText; nameTag.Size = 13; nameTag.Font = 2
-                            nameTag.Center = true; nameTag.Outline = true; nameTag.Color = Color3.new(1, 1, 1); nameTag.Position = Vector2.new(topLeft.X + width / 2, topLeft.Y - 16)
-                            local healthText = pool.healthText; healthText.Visible = espAllowed and S.ESPHealth; healthText.Text = string.format("%d HP", math.floor(hum.Health))
-                            healthText.Size = 11; healthText.Font = 3; healthText.Center = true; healthText.Outline = true
-                            healthText.Color = Color3.fromRGB(255 * (1 - hpPct), 255 * hpPct, 0); healthText.Position = Vector2.new(topLeft.X + width / 2, bottomRight.Y + 2)
-                            local distText = pool.distText; distText.Visible = espAllowed and S.ESPDistances; distText.Text = string.format("%d studs", dist); distText.Size = 10; distText.Font = 3
-                            distText.Center = true; distText.Outline = true; distText.Color = Color3.fromRGB(200, 200, 200); distText.Position = Vector2.new(topLeft.X + width / 2, bottomRight.Y + (S.ESPHealth and 15 or 2))
+                            local health = espAllowed and S.ESPHealth
+                            local bar = espPart(pool, "healthBarOutline", "Square", health)
+                            local inner = espPart(pool, "healthBarFill", "Square", health)
+                            local healthText = espPart(pool, "healthText", "Text", health)
+                            if health then
+                                local ratio = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
+                                local color = Color3.fromRGB(255 * (1 - ratio), 255 * ratio, 0)
+                                if bar and inner then
+                                    bar.Position, bar.Size = Vector2.new(topLeft.X - 5, topLeft.Y), Vector2.new(2, height)
+                                    bar.Color, bar.Thickness, bar.Filled = Color3.new(0, 0, 0), 1, true
+                                    inner.Position = Vector2.new(topLeft.X - 4, topLeft.Y + 1)
+                                    inner.Size = Vector2.new(1, math.max(0, height - 2) * ratio)
+                                    inner.Color, inner.Filled = color, true
+                                    bar.Visible, inner.Visible = true, true
+                                end
+                                if healthText then
+                                    local ok, err = pcall(setESPText, healthText, string.format("%d HP", math.floor(hum.Health)), 11, color, Vector2.new(topLeft.X + width / 2, bottomRight.Y + 2))
+                                    if not ok then safeHideDrawing(healthText); reportESPError(err) end
+                                end
+                            end
+                            local nameTag = espPart(pool, "nameTag", "Text", espAllowed and S.ESPNames)
+                            if nameTag then
+                                local formatMode = S.ESPNameFormat or "Both"
+                                local nameText = p.DisplayName
+                                if formatMode == "Both" or formatMode == "Both (Display & User)" then
+                                    if p.DisplayName ~= p.Name then
+                                        nameText = string.format("%s (@%s)", p.DisplayName, p.Name)
+                                    else
+                                        nameText = "@" .. p.Name
+                                    end
+                                elseif formatMode == "Username Only" then
+                                    nameText = "@" .. p.Name
+                                else
+                                    nameText = p.DisplayName
+                                end
+                                local ok, err = pcall(setESPText, nameTag, nameText, 13, Color3.new(1, 1, 1), Vector2.new(topLeft.X + width / 2, topLeft.Y - 16))
+                                if not ok then safeHideDrawing(nameTag); reportESPError(err) end
+                            end
+                            local distText = espPart(pool, "distText", "Text", espAllowed and S.ESPDistances)
+                            if distText then
+                                local ok, err = pcall(setESPText, distText, string.format("%d studs", dist), 10, Color3.fromRGB(200, 200, 200), Vector2.new(topLeft.X + width / 2, bottomRight.Y + (health and 15 or 2)))
+                                if not ok then safeHideDrawing(distText); reportESPError(err) end
+                            end
                             if S.SkeletonESP and espAllowed then
                                 local useBones = char:FindFirstChild("UpperTorso") and bonesR15 or bonesR6
                                 if not pool.skeleton then pool.skeleton = {} end
@@ -797,8 +860,8 @@ local function updateESPAndAimbot()
                                 end
                             end
 
-                            local losLine = pool.losLine
-                            if losAllowed then
+                            local losLine = espPart(pool, "losLine", "Line", losAllowed)
+                            if losLine then
                                 local head = char:FindFirstChild("Head") or hrp
                                 local startPos = head.Position
                                 local endPos = startPos + (head.CFrame.LookVector * (S.LineOfSightLength or 30))
@@ -816,8 +879,6 @@ local function updateESPAndAimbot()
                                 else
                                     losLine.Visible = false
                                 end
-                            else
-                                losLine.Visible = false
                             end
                         else
                             hideESP(p)
@@ -828,6 +889,7 @@ local function updateESPAndAimbot()
                 end
             end)
             if not success then
+                reportESPError(err)
                 hideESP(p)
             end
         end
@@ -850,16 +912,7 @@ local function updateESPAndAimbot()
     end
 end
 pcall(function() RunService:UnbindFromRenderStep("VoidESPUpdate") end)
-local renderStepBound = false
-function State.syncRenderStep(active)
-    if active and not renderStepBound then
-        renderStepBound = true
-        RunService:BindToRenderStep("VoidESPUpdate", Enum.RenderPriority.Camera.Value + 1, updateESPAndAimbot)
-    elseif not active and renderStepBound then
-        renderStepBound = false
-        pcall(function() RunService:UnbindFromRenderStep("VoidESPUpdate") end)
-    end
-end
+RunService:BindToRenderStep("VoidESPUpdate", Enum.RenderPriority.Camera.Value + 1, updateESPAndAimbot)
 
 local updateCoordinates = VH.HUDStats.start()
 
@@ -875,7 +928,7 @@ function State.releaseWallRun()
 end
 Utils.registerCleanup("WallRun", State.releaseWallRun)
 
-State.changedAnchors = {}
+State.changedAnchors = setmetatable({}, {__mode = "k"})
 function State.releaseAnchors()
     for part in pairs(State.changedAnchors) do
         if State.anchorCharacter and part:IsDescendantOf(State.anchorCharacter) then part.Anchored = true end
@@ -902,7 +955,7 @@ end
 
 local function startAutoInteractCache()
     stopAutoInteractCache()
-    autoInteractPrompts = {}
+    autoInteractPrompts = setmetatable({}, { __mode = "k" })
     autoInteractActive = true
     local myToken = autoInteractToken
     if Workspace then
@@ -968,13 +1021,11 @@ local lastSpectateUpdate, lastSpectateTarget = 0, nil
 local hadFlyState = false
 table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
     if not State.uiRunning then return end
-    if S.ESPNames or S.OverheadInfo then
-        pcall(function()
-            if Utils and Utils.syncRobloxNametagVisibility then
-                pcall(Utils.syncRobloxNametagVisibility)
-            end
-        end)
-    end
+    pcall(function()
+        if Utils and Utils.syncRobloxNametagVisibility then
+            pcall(Utils.syncRobloxNametagVisibility)
+        end
+    end)
 
     local myChar = getChar(); local myHRP = getHRP(); local myHum = getHum()
 
@@ -1549,7 +1600,7 @@ do
 end
 
 local wasNoclipping = false
-local noclipOrigCanCollide = {}
+local noclipOrigCanCollide = setmetatable({}, {__mode = "k"})
 local function releaseCollisions()
     for part, original in pairs(noclipOrigCanCollide) do
         if part.Parent and not part.CanCollide then part.CanCollide = original end
@@ -2228,7 +2279,7 @@ do
         if not State.uiRunning or not S.AntiAFK then stop(); return end
         if idle then return end
         idle = LP.Idled:Connect(function()
-            if State.uiRunning and S.AntiAFK then pcall(function() local vu = Services.VirtualUser; if vu then vu:CaptureController(); vu:ClickButton2(Vector2.new()) end end) end
+            if State.uiRunning and S.AntiAFK then pcall(function() VirtualUser:CaptureController(); VirtualUser:ClickButton2(Vector2.new()) end) end
         end)
     end
     Utils.registerCleanup("IdleListener", stop)
