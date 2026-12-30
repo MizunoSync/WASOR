@@ -82,7 +82,7 @@ local SKIP_FORCE_RETRIGGER_IF_ACTIVE = {
 local TEMP_SESSION_EXCLUDED_STATE_KEYS = {
     AutoReinject = true, SaveConfigBetweenTeleports = true, SaveTempSessionOnTeleport = true,
     DisabledModules = true, DisabledModuleStyle = true, DisableModeWarningShown = true,
-    LoadingScreenMode = true, Language = true, EulaAccepted = true, EulaPresenceFor = true, NetworkDeclinedFor = true, ChatHideName = true, ChatHideExecutor = true, ChatNameConsent = true, ChatActivityFor = true,
+    LoadingScreenMode = true, Language = true, EulaAccepted = true, EulaPresenceFor = true, ChatHideName = true, ChatHideExecutor = true, ChatNameConsent = true, ChatActivityFor = true,
     ModuleBinds = true, MobileBinds = true, FavoriteMaps = true, CheckpointsData = true,
     ModuleDisableMode = true, MobileFloatingBindsEnabled = true, MobileBindsUserOverride = true,
     MobilePromptRememberMode = true, MobileFloatingRemembered = true, DeltaKeyboardRemembered = true,
@@ -609,7 +609,7 @@ Config.loadConfig = function(isStartupLoad)
 
     local S = State.S or {}
     syncSpectateSettings(S)
-    if not Services.LP or S.EulaPresenceFor ~= "v3/"..tostring(Services.LP.UserId) or S.EulaAccepted ~= true or S.ChatNameConsent ~= true then
+    if not Services.LP or S.EulaPresenceFor ~= "v3/"..tostring(Services.LP.UserId) or S.EulaAccepted ~= true then
         S.EulaAccepted, S.ChatNameConsent = false, false
         S.NetworkChat, S.NetworkTags = false, false
     end

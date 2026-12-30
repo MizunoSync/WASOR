@@ -20,16 +20,14 @@ local addToggleOption = UI.addToggleOption
 local saveConfig = VH.Config.saveConfig
 
 local ultraInstinctConn = nil
-local pulseId, pulseJob = 0, nil
+local pulseId = 0
 local function pulseCircle()
     local circle = State.UI_CirclePart
     if not circle or S.UIAnimations == false or S.InstinctCircleHidden then return end
     pulseId += 1
     local id = pulseId
     circle.Color = Color3.fromRGB(92, 220, 151)
-    if pulseJob then task.cancel(pulseJob) end
-    pulseJob = task.delay(0.2, function()
-        pulseJob = nil
+    task.delay(0.2, function()
         if State.uiRunning and id == pulseId and State.UI_CirclePart == circle and circle.Parent and S.UltraInstinct then
             circle.Color = State.currentThemeColor or Color3.fromRGB(165, 173, 189)
         end
@@ -98,20 +96,19 @@ local function findSafeCollidableGround(targetPos, maxDist, baseIgnore)
     return nil
 end
 
-local function stopInstinct()
-    pulseId += 1
-    if pulseJob then task.cancel(pulseJob); pulseJob = nil end
-    table.clear(threatCooldowns)
-    lastDodge, lastNotifyTime = 0, 0
-    if ultraInstinctConn then ultraInstinctConn:Disconnect(); ultraInstinctConn = nil end
-    if State.UI_CirclePart then State.UI_CirclePart:Destroy(); State.UI_CirclePart = nil end
-end
 local function startUltraInstinct()
     if ultraInstinctConn then return end
 
     ultraInstinctConn = Services.RunService.Heartbeat:Connect(function()
         if not S.UltraInstinct or not State.uiRunning then
-            stopInstinct()
+            if ultraInstinctConn then
+                ultraInstinctConn:Disconnect()
+                ultraInstinctConn = nil
+            end
+            if State.UI_CirclePart then
+                pcall(function() State.UI_CirclePart:Destroy() end)
+                State.UI_CirclePart = nil
+            end
             return
         end
 
@@ -434,6 +431,11 @@ local function startUltraInstinct()
     end)
 end
 
+local function stopInstinct()
+    pulseId += 1
+    if ultraInstinctConn then ultraInstinctConn:Disconnect(); ultraInstinctConn = nil end
+    if State.UI_CirclePart then State.UI_CirclePart:Destroy(); State.UI_CirclePart = nil end
+end
 Utils.registerCleanup("UltraInstinct", stopInstinct)
 
 registerModule("Movement", "Ultra Instinct", 300, 50, true, S.UltraInstinct, function(v)

@@ -127,40 +127,12 @@ local function bindAntiFallAnimation(char, hum)
     end
 end
 
-local pendingRespawn, flightOwner, previousStand, savedStates
-function State.rememberFlightStand(hum)
-    if flightOwner ~= hum then
-        if State.wallHum == hum and State.releaseWallRun then State.releaseWallRun() end
-        if State.wasClimbing and State.releaseClimb then State.releaseClimb() end
-        flightOwner, previousStand, savedStates = hum, hum.PlatformStand, nil
-    end
-end
-
-local function restoreFlightStates()
-    local hum, states, stand = flightOwner, savedStates, previousStand
-    flightOwner, savedStates, previousStand = nil, nil, nil
-    if not hum or not hum.Parent then return end
-    if hum.PlatformStand then
-        hum.PlatformStand = stand
-    end
-    if states then
-        for kind, enabled in pairs(states) do
-            pcall(function() hum:SetStateEnabled(kind, enabled) end)
-        end
-    end
-end
-
 local function setHumanoidFlightStates(hum, active)
     if not hum then return end
-    State.rememberFlightStand(hum)
-    if not savedStates then
-        savedStates = {}
-        for _, kind in ipairs({Enum.HumanoidStateType.Freefall, Enum.HumanoidStateType.FallingDown, Enum.HumanoidStateType.Ragdoll}) do
-            savedStates[kind] = hum:GetStateEnabled(kind)
-        end
-    end
     pcall(function()
-        for kind in pairs(savedStates) do hum:SetStateEnabled(kind, not active) end
+        hum:SetStateEnabled(Enum.HumanoidStateType.Freefall, not active)
+        hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, not active)
+        hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, not active)
     end)
     if active then
         local currentState = hum:GetState()
@@ -170,14 +142,40 @@ local function setHumanoidFlightStates(hum, active)
             end)
         end
         hum.PlatformStand = true
+    else
+        hum.PlatformStand = false
+        pcall(function()
+            hum:SetStateEnabled(Enum.HumanoidStateType.Freefall, true)
+            hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
+            hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
+            hum:SetStateEnabled(Enum.HumanoidStateType.Running, true)
+            hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
+            hum:SetStateEnabled(Enum.HumanoidStateType.GettingUp, true)
+        end)
     end
 end
 
 local function restoreCollisions()
     if not noclipActive then return end
     noclipActive = false
-    for part, original in pairs(savedCollisions) do
-        if part.Parent and not part.CanCollide then part.CanCollide = original end
+    local char = LP.Character or (Utils.getChar and Utils.getChar())
+    if not char then return end
+    for _, part in ipairs(char:GetDescendants()) do
+        if part:IsA("BasePart") then
+            if part.Name == "HumanoidRootPart" then
+                part.CanCollide = false
+            elseif savedCollisions[part] ~= nil then
+                part.CanCollide = savedCollisions[part]
+            else
+                local isCore = (
+                    part.Name == "Torso"
+                    or part.Name == "UpperTorso"
+                    or part.Name == "LowerTorso"
+                    or part.Name == "Head"
+                )
+                part.CanCollide = isCore
+            end
+        end
     end
     table.clear(savedCollisions)
 end
@@ -243,7 +241,6 @@ local function releaseConnection(conn)
 end
 
 local function stopFlightV2()
-    if pendingRespawn then pcall(task.cancel, pendingRespawn); pendingRespawn = nil end
     releaseConnection(steppedConn); steppedConn = nil
     releaseConnection(heartbeatConn); heartbeatConn = nil
     releaseConnection(renderConn); renderConn = nil
@@ -252,10 +249,11 @@ local function stopFlightV2()
 
     virtualPos = nil
     local char, hum, hrp = getCharacterParts()
-    local owned = hum and hum == flightOwner
-    restoreFlightStates()
-    if owned and hrp then cleanLegacyMovers(hrp) end
-    if owned and not hum.PlatformStand then
+    if hrp then
+        cleanLegacyMovers(hrp)
+    end
+    if hum then
+        setHumanoidFlightStates(hum, false)
         pcall(function()
             local isGrounded = false
             if hrp then
@@ -377,12 +375,10 @@ local function startFlightV2()
             animConn = nil
         end
         if S.FlyBypass and (S.FlyBypassVersion ~= "V1") then
-            if pendingRespawn then pcall(task.cancel, pendingRespawn) end
-            pendingRespawn = task.defer(function()
+            task.spawn(function()
                 local newHrp = newChar:WaitForChild("HumanoidRootPart", 5) or newChar:WaitForChild("Torso", 5) or newChar.PrimaryPart
                 local newHum = newChar:WaitForChild("Humanoid", 5)
-                pendingRespawn = nil
-                if LP.Character ~= newChar or not State.uiRunning or not (S.FlyBypass and S.FlyBypassVersion ~= "V1") then return end
+                if not (S.FlyBypass and S.FlyBypassVersion ~= "V1") then return end
                 if newHrp then
                     virtualPos = newHrp.Position
                 end
@@ -398,6 +394,13 @@ end
 
 local function cleanupAll()
     stopFlightV2()
+    local char, hum, hrp = getCharacterParts()
+    if hum and not S.Fly and not S.AirSwim and not S.HeadSitActive then
+        hum.PlatformStand = false
+    end
+    if hrp then
+        cleanLegacyMovers(hrp)
+    end
 end
 
 VH.FlyBypassCleanup = cleanupAll
@@ -453,7 +456,7 @@ end, function(drawer)
                     else
                         stopFlightV2()
                         local char, hum, hrp = getCharacterParts()
-                        if hum then State.rememberFlightStand(hum); hum.PlatformStand = true end
+                        if hum then hum.PlatformStand = true end
                     end
                 end
                 saveConfig()

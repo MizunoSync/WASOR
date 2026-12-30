@@ -17,7 +17,16 @@ local enforce
 registerModule("Movement", "Jump Power", 300, 50, true, S.ForceJumpPower, function(v)
     S.ForceJumpPower = v
     if enforce then enforce.Set(v) end
-    if v then Utils.applyJumpPower(getHum()) else Utils.releaseJumpPower() end
+    local hum = getHum()
+    if hum then
+        if v then
+            hum.UseJumpPower = true
+            hum.JumpPower = S.JumpPower
+        else
+            if State.gameDefaultUseJumpPower ~= nil then hum.UseJumpPower = State.gameDefaultUseJumpPower end
+            hum.JumpPower = State.gameDefaultJumpPower or hum.JumpPower or 50
+        end
+    end
     saveConfig()
 end, function(drawer)
     if State.updateGameDefaults then State.updateGameDefaults() end
@@ -35,7 +44,8 @@ end, function(drawer)
         saveConfig()
         local h = getHum()
         if h and S.ForceJumpPower then
-            Utils.applyJumpPower(h)
+            h.UseJumpPower = true
+            h.JumpPower = v
         end
     end, baseJump)
 

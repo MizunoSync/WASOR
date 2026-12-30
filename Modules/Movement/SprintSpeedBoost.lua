@@ -11,10 +11,6 @@ local addSliderOption = UI.addSliderOption
 local saveConfig = VH.Config.saveConfig
 
 local owner, before, applied
-function Utils.sprintSpeedBefore(hum)
-    if owner == hum and hum.WalkSpeed == applied then return before end
-end
-
 function Utils.releaseSprint()
     if owner and owner.Parent and owner.WalkSpeed == applied and not S.DriftActive then
         owner.WalkSpeed = (S.ForceWalkSpeed and S.WalkSpeed) or (S.TallAnim and 34) or before
@@ -26,7 +22,7 @@ end
 function Utils.updateSprint(hum)
     if owner ~= hum then
         Utils.releaseSprint()
-        owner, before = hum, (Utils.baseWalkSpeed and Utils.baseWalkSpeed(hum)) or (State.bhopSpeedBefore and State.bhopSpeedBefore(hum)) or hum.WalkSpeed
+        owner, before = hum, hum.WalkSpeed
     end
     State.sprintApplied = true
     applied = S.SprintSpeed

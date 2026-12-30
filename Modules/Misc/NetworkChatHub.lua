@@ -184,14 +184,9 @@ function VH.syncChatSession(reload)
             guestName=current.guest_name,guestId=current.user_id,renew=renew,expiry=current.access_expires_at}
         local ok = pcall(function()
             local source = VH.readChatHub()
-            if not enabled() then return end
+            if not State.uiRunning or (not S.NetworkChat and not S.NetworkTags) then return end
             assert(type(source)=="string" and source:find("WASOR_CHAT_V6",1,true))
-            task.wait()
-            if not enabled() then return end
             local run = assert(loadstring(source, "WASOR ChatHub v6"))
-            task.wait()
-            if not enabled() then return end
-            config.hideName = S.ChatHideName == true
             run(config)
             assert(_G.ChatHub_Loaded)
         end)
@@ -220,7 +215,7 @@ UI.registerModule("Misc", "Network Chat Hub", 720, 50, true, S.NetworkChat, func
         if UI.openNetworkTerms then
             UI.openNetworkTerms(function()
                 local m = UI.moduleButtons["Network Chat Hub"]
-                if m and m.SetActive then m.SetActive(true) end
+                if m and m.SetActive then m.SetActive(true, true) end
             end)
         else
             failed("Accept the WASOR network terms first")

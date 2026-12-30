@@ -84,6 +84,7 @@ local currentHistorySubTab = "log"
 local cachedUsersData = {}
 local cachedAdminPool = {}
 local cachedUserIds = {}
+local cachedUserExecutors = {}
 local cachedHistoryData = {}
 local userExecutorsHistory = {}
 local Net: {[string]: any} = {
@@ -235,7 +236,9 @@ end
 
 local lastUsersSignature = ""
 local pendingUsersRedraw = false
-Net.listGeneration = 0
+local pendingOfflineUsers = {}
+local renderedOfflineIndex = 0
+local isRenderingOfflineBatch = false
 
 local spectatingPlayer = nil
 local originalCameraSubject = nil
@@ -537,31 +540,14 @@ function CUI.getAsset(cacheKey, url, localPaths)
     return nil
 end
 
-CUI.assetQueue = {}
-function CUI.requestAsset(key, url, paths, apply)
-    if CUI.cache[key] then apply(CUI.cache[key]); return end
-    local queue = CUI.assetQueue[key]
-    if queue then table.insert(queue, apply); return end
-    queue = {apply}
-    CUI.assetQueue[key] = queue
-    Net.spawn(function()
-        task.wait()
-        if not running then return end
-        local ok, asset = pcall(CUI.getAsset, key, url, paths)
-        CUI.assetQueue[key] = nil
-        if not running or not ok or not asset then return end
-        for _, callback in ipairs(queue) do pcall(callback, asset) end
-    end)
+local function getBaoStickerAsset()
+    return CUI.getAsset("bao", CUI.BAO_URL, CUI.BAO_PATHS)
 end
 
-function CUI.sticker(image, fallback)
-    CUI.requestAsset("bao", CUI.BAO_URL, CUI.BAO_PATHS, function(asset)
-        if image.Parent then
-            image.Image = asset
-            if fallback.Parent then fallback:Destroy() end
-        end
-    end)
-end
+Net.spawn(function()
+    pcall(getBaoStickerAsset)
+    pcall(CUI.getAsset, "carbon_bg", CUI.CARBON_URL, CUI.CARBON_PATHS)
+end)
 
 local function parseIsoToUnix(iso)
     if type(iso) ~= "string" then return 0 end
@@ -955,7 +941,8 @@ function CUI.attachCarbon(parent, yOffset, zIndex, imgTrans)
     img.Visible = false
     img.Parent = parent
     table.insert(CUI.carbonTargets, img)
-    CUI.requestAsset("carbon_bg", CUI.CARBON_URL, CUI.CARBON_PATHS, function(asset)
+    Net.spawn(function()
+        local asset = CUI.getAsset("carbon_bg", CUI.CARBON_URL, CUI.CARBON_PATHS)
         if asset and img and img.Parent then
             img.Image = asset
             local S = _G.WASOR and _G.WASOR.State and _G.WASOR.State.S
@@ -1803,12 +1790,16 @@ do
     baoBStroke.Color = Color3.fromRGB(50, 50, 60)
     baoBStroke.Thickness = 1
 
-    local baoBarLbl = Instance.new("TextLabel", baoBarBtn)
-    baoBarLbl.Size = UDim2.new(1, 0, 1, 0)
-    baoBarLbl.BackgroundTransparency = 1
-    baoBarLbl.Text = "🥟"
-    baoBarLbl.TextSize = 14
-    CUI.sticker(baoBarBtn, baoBarLbl)
+    local baoBarAsset = getBaoStickerAsset()
+    if baoBarAsset then
+        baoBarBtn.Image = baoBarAsset
+    else
+        local baoBarLbl = Instance.new("TextLabel", baoBarBtn)
+        baoBarLbl.Size = UDim2.new(1, 0, 1, 0)
+        baoBarLbl.BackgroundTransparency = 1
+        baoBarLbl.Text = "🥟"
+        baoBarLbl.TextSize = 14
+    end
 
     baoBarBtn.MouseEnter:Connect(function()
         baoBStroke.Color = HubTheme.accent
@@ -3196,7 +3187,6 @@ openUserProfile = function(user)
     Net.avatar(ProfileAvatar, uId, uName, user.profile_id)
     ProfileName.Text = uName
 
-    ProfileExecBadge.Visible = uExec ~= "Unknown"
     ProfileExecBadge.BackgroundColor3 = getExecutorBadgeColor(uExec)
     ProfileExecText.Text = " ⚙️ " .. uExec .. " "
 
@@ -3219,7 +3209,7 @@ openUserProfile = function(user)
     end
 
     local usedExecList = inSameServer and getUserExecutorsList(uName) or {}
-    if #usedExecList == 0 and uExec ~= "Unknown" then
+    if #usedExecList == 0 then
         table.insert(usedExecList, { name = uExec, count = 1 })
     end
 
@@ -3256,9 +3246,9 @@ openUserProfile = function(user)
     if Net.canJoin(user) then serverText="Join available" elseif isOnline and Net.here(user) then serverText="In this server" end
     ProfileDetailsText.Text = string.format(
         "<b>User ID:</b> %s\n<b>Game:</b> %s\n<b>Current Executor:</b> %s\n<b>Executor history:</b> %s\n<b>Location:</b> %s\n<b>Status:</b> %s",
-        tostring(user.profile_id and user.profile_id > 0 and user.profile_id or uId > 0 and uId or "Not shared"),
+        tostring(uId > 0 and uId or "Unknown"),
         sanitizeText(inSameServer and gameName or user.current_game or "Game not shared"),
-        uExec=="Unknown" and (isOnline and "Not shared" or "Offline") or sanitizeText(uExec),
+        sanitizeText(uExec),
         sanitizeText(execHistoryStr),
         serverText,
         isOnline and "<font color='rgb(35,165,90)'>Online</font>" or ("Last seen: " .. tostring(user.updated_at or "Unknown"))
@@ -3294,7 +3284,9 @@ selectTab = function(tab)
     if tab == "users" then
         activeBtn = ChannelUsers
         UsersView.Visible = true
-        refreshUIList(searchQuery~="" and Net.results or cachedUsersData)
+        if pendingUsersRedraw or lastUsersSignature == "" then
+            refreshUIList(searchQuery~="" and Net.results or cachedUsersData)
+        end
         if fetchUsers then fetchUsers(true) end
     elseif tab == "server" then
         activeBtn = ChannelServerChat
@@ -3361,6 +3353,7 @@ local function createUserRow(user, online)
     local uId = tonumber(user.user_id) or 0
     local uExec = uId==UserId and myExecutor or sanitizeExecutor(user.executor)
     if tonumber(user.profile_id) and user.profile_id>0 then cachedUserIds[uName]=user.profile_id end
+    cachedUserExecutors[uId] = uExec
 
     local inSameServer = uId == UserId
     local PlayerRow = Instance.new("Frame")
@@ -3462,7 +3455,6 @@ local function createUserRow(user, online)
     local RowExecBadge = Instance.new("Frame")
     RowExecBadge.Size = UDim2.new(0, 0, 0, 16)
     RowExecBadge.AutomaticSize = Enum.AutomaticSize.X
-    RowExecBadge.Visible = uExec ~= "Unknown"
     RowExecBadge.BackgroundColor3 = getExecutorBadgeColor(uExec)
     RowExecBadge.BorderSizePixel = 0
     RowExecBadge.Parent = NameContainer
@@ -3537,43 +3529,23 @@ local function createUserRow(user, online)
     end
 end
 
-function Net.buildRows(onlineList, offlineList, addOnline)
-    Net.listGeneration += 1
-    local generation = Net.listGeneration
-    Net.spawn(function()
-        local started, built = os.clock(), 0
-        local function ready()
-            if built >= 5 or (built > 0 and os.clock()-started >= 0.002) then
-                task.wait()
-                started, built = os.clock(), 0
-            end
-            if not running or generation ~= Net.listGeneration then return false end
-            if not WindowFrame.Visible or not BodyFrame.Visible or not ScreenGui.Enabled or currentTab ~= "users" then
-                pendingUsersRedraw = true
-                return false
-            end
-            built += 1
-            return true
-        end
-        for _, user in ipairs(onlineList) do
-            if not ready() then return end
-            addOnline(user)
-        end
-        if #offlineList > 0 then
-            if not ready() then return end
-            local title = (IsAdmin or IsSubAdmin) and "Offline Registry (Admin History)" or "Offline Registry"
-            createCategoryHeader(title .. " — " .. #offlineList, Color3.fromRGB(110,115,122))
-            for _, user in ipairs(offlineList) do
-                if not ready() then return end
-                createUserRow(user, false)
-            end
-        end
-    end)
+local function loadNextOfflineBatch(count)
+    if isRenderingOfflineBatch then return end
+    if not pendingOfflineUsers or #pendingOfflineUsers == 0 then return end
+    if renderedOfflineIndex >= #pendingOfflineUsers then return end
+    isRenderingOfflineBatch = true
+    local batchSize = count or 30
+    local stopIndex = math.min(renderedOfflineIndex + batchSize, #pendingOfflineUsers)
+    for i = renderedOfflineIndex + 1, stopIndex do
+        createUserRow(pendingOfflineUsers[i], false)
+    end
+    renderedOfflineIndex = stopIndex
+    isRenderingOfflineBatch = false
 end
 
 refreshUIList = function(data)
     if not data then return end
-    if not WindowFrame.Visible or not BodyFrame.Visible or not ScreenGui.Enabled or currentTab ~= "users" then
+    if not WindowFrame.Visible or currentTab ~= "users" then
         pendingUsersRedraw = true
         return
     end
@@ -3630,7 +3602,7 @@ refreshUIList = function(data)
     end
 
     createCategoryHeader("Online Network — " .. #onlineList, HubTheme.green)
-    Net.buildRows(onlineList, offlineList, function(user)
+    for _, user in ipairs(onlineList) do
         createUserRow(user, true)
 
         local uName = tostring(user.username or "Unknown")
@@ -3663,7 +3635,15 @@ refreshUIList = function(data)
                 TargetSelectorBtn.BackgroundColor3 = HubTheme.cardHover
             end)
         end
-    end)
+    end
+
+    pendingOfflineUsers = offlineList
+    renderedOfflineIndex = 0
+    if #offlineList > 0 then
+        local offlineTitle = (IsAdmin or IsSubAdmin) and ("Offline Registry (Admin History) — " .. #offlineList) or ("Offline Registry — " .. #offlineList)
+        createCategoryHeader(offlineTitle, Color3.fromRGB(110, 115, 122))
+        loadNextOfflineBatch(#offlineList)
+    end
     if searchQuery=="" and not Net.offlineDone then
         local more=Instance.new("TextButton")
         more.Name="OfflinePage"
@@ -3718,13 +3698,11 @@ refreshChatUI = function(messages, adminPool)
     end
 
     local changed = Net.renderedChannel ~= currentTab
-    local repaint = Net.repaintAuthors and not changed
-    Net.repaintAuthors = false
     local scrollEnd = changed or ChatScrolling.AbsoluteCanvasSize.Y - ChatScrolling.AbsoluteWindowSize.Y - ChatScrolling.CanvasPosition.Y < 36
     local keep = {}
     for _, msg in ipairs(messages) do keep[tostring(msg.id)] = true end
     for key, frame in pairs(Net.frames) do
-        if changed or repaint or not keep[key] or deletedMessageIds[key] or not frame.Parent then
+        if changed or not keep[key] or deletedMessageIds[key] or not frame.Parent then
             frame:Destroy()
             Net.frames[key] = nil
         end
@@ -3743,7 +3721,8 @@ refreshChatUI = function(messages, adminPool)
         local isMentioned = string.find(string.lower(displayMsg), "@" .. string.lower(Username), 1, true) ~= nil
         if isMentioned and uName ~= Username then hasMention = true end
 
-        local uExec = msg.user_id==UserId and myExecutor or sanitizeExecutor(msg.executor)
+        local uExec = msg.user_id==UserId and myExecutor or cachedUserExecutors[msg.user_id or uName]
+        uExec = sanitizeExecutor(uExec)
 
         local MsgFrame = Instance.new("Frame")
         MsgFrame.Size = UDim2.new(1, 0, 0, 0)
@@ -3798,7 +3777,7 @@ refreshChatUI = function(messages, adminPool)
                     user_id = msg.user_id or 0,
                     is_admin = (msg.role=="admin" or msg.role=="moderator") or false,
                     updated_at = msg.created_at,
-                    profile_id = msg.profile_id,
+                    current_game = "Unknown",
                     executor = uExec,
                     job_id = msg.job_id or "none",
                     place_id = PlaceId
@@ -3881,7 +3860,6 @@ refreshChatUI = function(messages, adminPool)
         ChatExecBadge.LayoutOrder = 2
         ChatExecBadge.Size = UDim2.new(0, 0, 0, 15)
         ChatExecBadge.AutomaticSize = Enum.AutomaticSize.X
-        ChatExecBadge.Visible = uExec ~= "Unknown"
         ChatExecBadge.BackgroundColor3 = getExecutorBadgeColor(uExec)
         ChatExecBadge.BorderSizePixel = 0
         ChatExecBadge.Parent = HeaderLine
@@ -4047,16 +4025,20 @@ refreshChatUI = function(messages, adminPool)
             stickerImg.BackgroundTransparency = 1
             stickerImg.BorderSizePixel = 0
 
-            stickerImg.Parent = stickerContainer
-            local fallbackLbl = Instance.new("TextLabel")
-            fallbackLbl.Size = UDim2.new(1, 0, 1, 0)
-            fallbackLbl.BackgroundTransparency = 1
-            fallbackLbl.Font = HubTheme.fontBold
-            fallbackLbl.TextSize = 13
-            fallbackLbl.TextColor3 = HubTheme.accent
-            fallbackLbl.Text = "🥟 [Bao Sticker]"
-            fallbackLbl.Parent = stickerContainer
-            CUI.sticker(stickerImg, fallbackLbl)
+            local baoAsset = getBaoStickerAsset()
+            if baoAsset then
+                stickerImg.Image = baoAsset
+                stickerImg.Parent = stickerContainer
+            else
+                local fallbackLbl = Instance.new("TextLabel")
+                fallbackLbl.Size = UDim2.new(1, 0, 1, 0)
+                fallbackLbl.BackgroundTransparency = 1
+                fallbackLbl.Font = HubTheme.fontBold
+                fallbackLbl.TextSize = 13
+                fallbackLbl.TextColor3 = HubTheme.accent
+                fallbackLbl.Text = "🥟 [Bao Sticker]"
+                fallbackLbl.Parent = stickerContainer
+            end
         else
             local MsgText = Instance.new("TextLabel")
             MsgText.LayoutOrder = 3
@@ -4074,7 +4056,7 @@ refreshChatUI = function(messages, adminPool)
         end
     end
 
-    if added and not changed and not repaint and soundEnabled then
+    if added and not changed and soundEnabled then
         playSound(hasMention and "rbxassetid://9114223177" or "rbxassetid://6895079853", hasMention and 0.6 or 0.35)
     end
     if not scrollEnd or not added then return end
@@ -4255,30 +4237,6 @@ function Net.loadDirectory()
         end
     end)
 end
-function Net.syncAuthors(oldMap)
-    local redraw=false
-    for tab,channel in pairs(Net.channels) do
-        for _,msg in ipairs(channel.messages) do
-            local key=tostring(msg.user_id)
-            local live=Net.rosterMap[key]
-            local name,profile,executor=msg.username,msg.profile_id,msg.executor
-            if live then
-                name,profile,executor=live.username,live.profile_id,live.executor
-            elseif oldMap[key] or msg.executor then
-                executor=nil
-            end
-            if name~=msg.username or profile~=msg.profile_id or executor~=msg.executor then
-                msg.username,msg.profile_id,msg.executor=name,profile,executor
-                if tab==Net.renderedChannel then redraw=true end
-            end
-        end
-    end
-    if redraw then
-        Net.repaintAuthors=true
-        local channel=Net.channel()
-        if channel and Net.visible() then refreshChatUI(channel.messages,cachedAdminPool) end
-    end
-end
 function Net.page(query,offline)
     if not Net.identityOK then return nil,"not authenticated" end
     if query~="" or offline then
@@ -4307,16 +4265,8 @@ function Net.page(query,offline)
     else
         for _,change in ipairs(result.changes or {}) do Net.rosterMap[tostring(change.user_id)]=change.user end
     end
-    Net.syncAuthors(oldMap)
     local offlineMap={}
-    for i=#Net.offline,1,-1 do
-        local key=tostring(Net.offline[i].user_id)
-        if Net.rosterMap[key] or offlineMap[key] then
-            table.remove(Net.offline,i)
-        else
-            offlineMap[key]=Net.offline[i]
-        end
-    end
+    for _,u in ipairs(Net.offline) do offlineMap[tostring(u.user_id)]=u end
     for key,u in pairs(oldMap) do
         if not Net.rosterMap[key] and not offlineMap[key] then
             table.insert(Net.offline,{user_id=u.user_id,profile_id=u.profile_id,username=u.username,executor="Undisclosed",current_game="Undisclosed",updated_at="1970-01-01T00:00:00Z"})
@@ -4356,8 +4306,12 @@ function Net.publish(rows,query,offline)
     else
         Net.online=rows
         cachedAdminPool={}
+        cachedUserExecutors={}
         IsAdmin,IsSubAdmin=false,false
         for _,u in ipairs(rows) do
+            local ex=sanitizeExecutor(u.executor)
+            -- Do not infer an executor usage history from presence.
+            cachedUserExecutors[u.user_id]=ex
             if tonumber(u.profile_id) and u.profile_id>0 then cachedUserIds[u.username]=u.profile_id end
             if u.is_admin==true or u.is_sub_admin==true then cachedAdminPool[u.username]=true end
             if tostring(u.user_id)==tostring(UserId) then IsAdmin,IsSubAdmin=u.is_admin==true,u.is_sub_admin==true end
@@ -4380,13 +4334,14 @@ function Net.publish(rows,query,offline)
     if currentTab=="users" and WindowFrame.Visible and query==searchQuery then
         refreshUIList(query~="" and Net.results or merged)
     else
+        pendingUsersRedraw=true
         if currentTab=="history" and not Net.inArchive() and Net.visible() and not Net.historyBusy then refreshHistoryUI(cachedHistoryData) end
     end
 end
 
 fetchUsers = function(force,offline)
-    local needsRoster = (currentTab=="history" or currentTab=="global" or currentTab=="server") and Net.visible()
-    local tagsOnly = not offline and (needsRoster or (VH.State.S.NetworkTags and (not Net.visible() or currentTab~="users" or searchQuery~="" or Net.searchPending)))
+    local historyVisible = currentTab=="history" and Net.visible()
+    local tagsOnly = not offline and (historyVisible or (VH.State.S.NetworkTags and (not Net.visible() or currentTab~="users" or searchQuery~="" or Net.searchPending)))
     if not Net.identityOK or (not tagsOnly and (not Net.visible() or currentTab~="users" or Net.searchPending)) then return end
     if offline and Net.offlineBusy then return end
     if isFetchingUsers then
@@ -4613,7 +4568,6 @@ end)
 local function cleanupSelf(skipGui)
     if not running then return end
     running=false
-    table.clear(CUI.assetQueue)
     Net.clearAvatars()
     if Net.joinFailed then Net.joinFailed:Disconnect() end
     if Net.allowJoin and Net.supportsJoin then
@@ -4674,7 +4628,9 @@ end)
 function Net.refreshVisibleTab()
     if Net.visible() then
         if currentTab == "users" then
-            refreshUIList(searchQuery~="" and Net.results or cachedUsersData)
+            if pendingUsersRedraw or lastUsersSignature == "" then
+                refreshUIList(searchQuery~="" and Net.results or cachedUsersData)
+            end
             if fetchUsers then fetchUsers(true) end
         elseif currentTab == "server" or currentTab == "global" then
             refreshChatUI(Net.channel().messages, cachedAdminPool)
@@ -4788,9 +4744,7 @@ Net.spawn(function()
         end
         if VH.State.S.NetworkTags and VH.runNetworkTagsSync then pcall(VH.runNetworkTagsSync) end
         if Net.visible() and Net.identityOK then
-            if Net.channel() then
-                fetchChat(false)
-                if not VH.State.S.NetworkTags and os.clock()>=(Net.nextUsers or 0) then fetchUsers(false) end
+            if Net.channel() then fetchChat(false)
             elseif currentTab=="users" and os.clock()>=(Net.nextUsers or 0) then fetchUsers(false)
             elseif currentTab=="history" and os.clock()>=(Net.nextHistory or 0) then Net.history()
             end
@@ -4890,7 +4844,7 @@ Net.spawn(function()
     local lastSig = ""
     while running do
         task.wait(0.25)
-        if running and Net.visible() then
+        if running then
             local currentVH = _G.WASOR
             local st = currentVH and currentVH.State
             local curS = st and st.S
